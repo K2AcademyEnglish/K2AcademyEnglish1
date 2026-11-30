@@ -18,7 +18,7 @@
   const S = {
     userKey: '', home: null, admin: null, scope: 'mine', tab: '',
     myPoints: null, sent: null, timer: null,
-    sel: new Set(), nsel: new Set(),
+    sel: new Set(), nsel: new Set(), dupSel: new Set(), dupNotify: true, dup: null,
     form: { amount: '', reason: '' },
     notice: { target: 'managed', title: '', body: '', important: false, days: DEFAULT_NOTICE_DAYS },
     popupShown: new Set(), initTimer: null
@@ -221,7 +221,7 @@
     if (prevId && (!u || prevId !== u.id)) clearHomeCache(prevId);
     if (S.initTimer) { clearTimeout(S.initTimer); S.initTimer = null; }
     S.userKey = key;
-    S.home = null; S.admin = null; S.myPoints = null; S.sent = null; S.perf = null; S.scope = 'mine';
+    S.home = null; S.admin = null; S.myPoints = null; S.sent = null; S.perf = null; S.dup = null; S.dupSel = new Set(); S.dupNotify = true; S.scope = 'mine';
     S.sel.clear(); S.nsel.clear(); S.popupShown.clear();
     S.form = { amount: '', reason: '' };
     S.notice = { target: 'managed', title: '', body: '', important: false, days: DEFAULT_NOTICE_DAYS };
@@ -310,7 +310,7 @@
     }
     const o = ensureOverlay();
     o.classList.add('active');
-    const valid = isManager() ? ['requests', 'points', 'send', 'sent', 'perf'] : ['notices', 'points'];
+    const valid = isManager() ? ['requests', 'points', 'send', 'sent', 'perf', 'dup'] : ['notices', 'points'];
     S.tab = valid.indexOf(tab) !== -1 ? tab : valid[0];
     render();
     loadTab();
@@ -327,6 +327,11 @@
     if (isManager()) {
       if (tab === 'perf') {
         call('adminGetPerf', [auth()]).then(d => { if (key === S.userKey) S.perf = d; after(); }).catch(fail);
+        return;
+      }
+      if (tab === 'dup') {
+        if (S.dup) return;   // 점검은 오래 걸려서 [다시 점검]을 누를 때만 새로 함
+        call('adminCheckVocabDuplicates', [auth()]).then(d => { if (key === S.userKey) S.dup = d; after(); }).catch(fail);
         return;
       }
       if (tab === 'sent') {
@@ -359,13 +364,13 @@
     const mgr = isManager();
     const pendingCount = (S.admin && S.admin.pendingRequests.length) || 0;
     const tabs = mgr
-      ? [['requests', '🎟️ 교환 신청' + (pendingCount ? ` <span class="np-count">${pendingCount}</span>` : '')], ['points', '⭐ 포인트 지급'], ['send', '📢 공지 보내기'], ['sent', '📋 보낸 공지'], ['perf', '⏱ 속도']]
+      ? [['requests', '🎟️ 교환 신청' + (pendingCount ? ` <span class="np-count">${pendingCount}</span>` : '')], ['points', '⭐ 포인트 지급'], ['send', '📢 공지 보내기'], ['sent', '📋 보낸 공지'], ['perf', '⏱ 속도'], ['dup', '🔁 단어 중복']]
       : [['notices', '🔔 알림' + (S.home && S.home.unread ? ` <span class="np-count">${S.home.unread}</span>` : '')], ['points', '⭐ 내 포인트']];
     $('npTitle').textContent = mgr ? '공지 · 포인트 관리' : '알림 · 포인트';
     $('npTabs').innerHTML = tabs.map(t => `<button type="button" class="np-tab ${S.tab === t[0] ? 'on' : ''}" data-np="tab:${t[0]}">${t[1]}</button>`).join('');
     const body = $('npBody');
     const views = mgr
-      ? { requests: viewRequests, points: viewAdminPoints, send: viewSend, sent: viewSent, perf: viewPerf }
+      ? { requests: viewRequests, points: viewAdminPoints, send: viewSend, sent: viewSent, perf: viewPerf, dup: viewDup }
       : { notices: viewNotices, points: viewMyPoints };
     body.innerHTML = views[S.tab]();
     if (document.querySelector('#npOverlay .np-stepper')) stepTickets(0);
@@ -610,7 +615,7 @@
     getMyPoints: '내 포인트', getAllAssignmentsForAdmin: '배부 기록 (관리자)', getAdminQuestionInventory: '문제 목록 (관리자)',
     getManagedStudents: '담당 학생 목록', getRecentAssignmentsForStudent: '최근 과제 (관리자)', loadWeeklyStudentBundle: '주간평가 (관리자)',
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
-    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지'
+    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정'
   };
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';
@@ -643,6 +648,92 @@
           <td class="np-td-time">${esc(r.time)}</td><td>${perfName(r.func)}${r.ok ? '' : ' <span class="np-tag np-tag-no">실패</span>'}</td>
           <td class="np-td-num ${perfColor(r.ms)}">${sec(r.ms)}</td></tr>`).join('')}</tbody></table></div>
       </div>`;
+  }
+
+
+  /* ---------- 🔁 단어 중복 · 중복 포인트 점검 (읽기만 함) ---------- */
+  function viewDup() {
+    const d = S.dup;
+    if (!d) return `<div class="np-hint">학생 단어장 시트와 포인트 내역을 모두 훑는 중입니다. 학생 수에 따라 10~30초 걸릴 수 있습니다.</div>` + loadingHTML();
+    const head = `
+      <div class="np-hint">학생 단어장에서 <b>같은 단어가 두 줄 이상</b> 들어간 경우와, 그 때문에 <b>더 받은 단어 포인트</b>를 보여 줍니다.<br>
+      중복 포인트는 '기록' 시트의 단어 추가 기록으로 계산한 <b>최대 추정치</b>입니다(주간 한도에 걸렸다면 실제로는 덜 받았습니다).
+      포인트 시작일: <b>${esc(d.start || '기록 없음')}</b> · 점검한 학생 ${d.checkedStudents}명. [차감] 버튼을 누르기 전에는 아무것도 바뀌지 않습니다.</div>
+      <div class="np-row np-row-right"><button type="button" class="np-btn np-btn-primary" data-np="dupreload">다시 점검</button></div>`;
+    const multi = (d.multiSheets || []).length ? `
+      <div class="np-section">
+        <div class="np-section-title">⚠️ 단어장 시트가 2개 이상인 학생 (${d.multiSheets.length}명)</div>
+        <div class="np-hint">이름을 바꾸면서 시트가 따로 생긴 경우입니다. 단어를 한 시트로 모으고 남는 시트를 지워 주십시오.</div>
+        <div class="np-table-wrap"><table class="np-table"><tbody>${d.multiSheets.map(m => `<tr>
+          <td><b>${esc(m.name)}</b> <span class="np-muted">${esc(m.id)}</span></td>
+          <td>${m.sheets.map(x => `${esc(x.name)} <span class="np-muted">(${x.words}단어)</span>`).join('<br>')}</td></tr>`).join('')}</tbody></table></div>
+      </div>` : '';
+    const ded = (d.deduct || []);
+    const todo = ded.filter(x => x.total > 0);
+    const dedHtml = ded.length ? `
+      <div class="np-section">
+        <div class="np-section-title">💸 중복으로 더 받은 단어 포인트 차감</div>
+        <div class="np-hint">포인트 시작일부터 학생별로 <b>받은 단어 포인트 − 실제 기록으로 계산한 정상 포인트</b>를 더한 값입니다.
+          이미 정정한 양은 빼고 보여 주며, 차감은 <b>교환 신청 중인 양을 뺀 잔액</b>까지만 합니다. 같은 학생을 다시 차감해도 두 번 빠지지 않습니다.<br>
+          ⚠️ 예전에 '기록' 시트에 기록이 빠진 경우 정상 포인트가 적게 잡힐 수 있으니, 아래 날짜별 표를 보고 확인한 학생만 골라 주십시오.</div>
+        ${todo.length ? `<div class="np-row">
+          <label class="np-check"><input type="checkbox" data-np="dupall" ${todo.every(x => S.dupSel.has(x.id)) ? 'checked' : ''}> 모두 선택</label>
+          <label class="np-check"><input type="checkbox" data-np="dupnotify" ${S.dupNotify ? 'checked' : ''}> 학생에게 알림 보내기</label>
+          <span class="np-muted" data-dupcount>${S.dupSel.size}명 선택됨</span>
+          <button type="button" class="np-btn np-btn-danger" data-np="dupdeduct" style="margin-left:auto">선택한 학생 차감</button>
+        </div>` : ''}
+        <div class="np-table-wrap"><table class="np-table">
+          <thead><tr><td></td><td><b>학생</b></td><td class="np-td-num"><b>더 받은 양</b></td><td class="np-td-num"><b>이미 정정</b></td><td class="np-td-num"><b>차감할 양</b></td><td><b>많이 받은 날</b></td></tr></thead>
+          <tbody>${ded.map(x => `<tr>
+            <td>${x.total > 0 ? `<input type="checkbox" data-np="dupsel:${esc(x.id)}" ${S.dupSel.has(x.id) ? 'checked' : ''}>` : '✅'}</td>
+            <td><b>${esc(x.name)}</b> <span class="np-muted">${esc(x.id)}</span></td>
+            <td class="np-td-num">${x.over}</td><td class="np-td-num">${x.fixed || '-'}</td>
+            <td class="np-td-num ${x.total ? 'np-minus' : ''}">${x.total ? '-' + x.total : '완료'}</td>
+            <td class="np-td-time">${esc((x.days || []).join(', '))}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </div>` : '';
+    const daily = d.daily || [];
+    const bad = daily.filter(r => r.excess > 0);
+    const shown = bad.length ? bad : daily.slice(0, 20);
+    const dailyHtml = `
+      <div class="np-section">
+        <div class="np-section-title">📅 날짜별 단어 포인트 점검 (${esc(d.since || '')} 이후)</div>
+        <div class="np-hint">포인트에 적힌 단어 <b>추가·외움 횟수</b>와 '기록' 시트의 <b>실제 기록</b>을 비교합니다.
+          포인트 쪽이 더 많으면 <span class="np-minus">빨간색</span>으로 표시됩니다(같은 기록이 두 번 적립된 것).
+          외움은 등록 24시간 뒤에만 인정되므로 실제 기록보다 적은 것은 정상입니다.
+          ${bad.length ? `<br><b class="np-minus">이상한 날 ${bad.length}건</b>` : (daily.length ? '<br>이상한 날은 없습니다. 포인트가 많은 순으로 20건을 보여 줍니다.' : '')}</div>
+        ${shown.length ? `<div class="np-table-wrap"><table class="np-table">
+          <thead><tr><td><b>날짜</b></td><td><b>학생</b></td><td class="np-td-num"><b>단어 pt</b></td>
+            <td class="np-td-num"><b>적립된 추가</b></td><td class="np-td-num"><b>실제 추가</b></td>
+            <td class="np-td-num"><b>적립된 외움</b></td><td class="np-td-num"><b>실제 외움</b></td><td class="np-td-num"><b>초과</b></td></tr></thead>
+          <tbody>${shown.map(r => `<tr>
+            <td class="np-td-time">${esc(r.day)}</td><td><b>${esc(r.name)}</b> <span class="np-muted">${esc(r.id)}</span></td>
+            <td class="np-td-num">${r.pts}</td>
+            <td class="np-td-num ${r.overAdd ? 'np-minus' : ''}">${r.add}</td><td class="np-td-num">${r.logAdd}${r.repeatWords ? ` <span class="np-muted">(같은 단어 ${r.repeatWords})</span>` : ''}</td>
+            <td class="np-td-num ${r.overMemo ? 'np-minus' : ''}">${r.memo}</td><td class="np-td-num">${r.logMemo}</td>
+            <td class="np-td-num ${r.excess ? 'np-minus' : ''}">${r.excess ? '+' + r.excess : '-'}</td></tr>`).join('')}</tbody>
+        </table></div>` : '<div class="np-empty np-empty-small">최근 단어 포인트 기록이 없습니다.</div>'}
+      </div>`;
+    if (!d.students.length) return head + dedHtml + dailyHtml + `<div class="np-empty np-empty-small">중복으로 저장된 단어가 없습니다. 👍</div>` + multi;
+    const list = d.students.map(st => `
+      <details class="np-dup">
+        <summary><b>${esc(st.name)}</b> <span class="np-muted">${esc(st.id)}${st.role === 'inactive' ? ' · 휴원' : ''}</span>
+          <span class="np-dup-sum">중복 단어 ${st.dupWords}개 · 남는 줄 ${st.dupRows}줄 ·
+          <span class="${st.extraPts ? 'np-minus' : 'np-muted'}">중복 포인트 ${st.extraPts}pt</span></span></summary>
+        <div class="np-table-wrap"><table class="np-table">
+          <thead><tr><td><b>단어</b></td><td class="np-td-num"><b>줄 수</b></td><td><b>뜻 (시트 줄 번호)</b></td><td><b>추가 기록</b></td><td class="np-td-num"><b>중복pt</b></td></tr></thead>
+          <tbody>${st.words.map(w => `<tr>
+            <td><b>${esc(w.word)}</b></td><td class="np-td-num">${w.count}</td>
+            <td>${w.meanings.map((m, i) => `${esc(m || '(뜻 없음)')} <span class="np-muted">#${w.rows[i]}</span>`).join('<br>')}</td>
+            <td class="np-td-time">${w.adds.length ? w.adds.map(esc).join('<br>') : '<span class="np-muted">기록 없음</span>'}</td>
+            <td class="np-td-num ${w.extraPts ? 'np-minus' : ''}">${w.extraPts}</td></tr>`).join('')}</tbody>
+        </table></div>
+      </details>`).join('');
+    return head + dedHtml + dailyHtml + `
+      <div class="np-section">
+        <div class="np-section-title">중복이 있는 학생 ${d.students.length}명 · 남는 줄 ${d.totalRows}줄 · 중복 포인트 합계 최대 ${d.totalExtra}pt</div>
+        ${list}
+      </div>` + multi;
   }
 
   /* ---------- 입력값 기억 (화면을 다시 그려도 지워지지 않도록) ---------- */
@@ -715,6 +806,16 @@
       tk: () => stepTickets(Number(arg)),
       cancelreq: () => cancelRequest(arg),
       perfreload: () => { S.perf = null; render(); loadTab(); },
+      dupreload: () => { S.dup = null; render(); loadTab(); },
+      dupsel: () => { if (btn.checked) S.dupSel.add(arg); else S.dupSel.delete(arg); _dupCount(); },
+      dupall: () => {
+        const ids = ((S.dup && S.dup.deduct) || []).filter(x => x.total > 0).map(x => x.id);
+        if (btn.checked) ids.forEach(id => S.dupSel.add(id)); else S.dupSel.clear();
+        document.querySelectorAll('[data-np^="dupsel:"]').forEach(c => { c.checked = S.dupSel.has(c.dataset.np.slice(7)); });
+        _dupCount();
+      },
+      dupnotify: () => { S.dupNotify = btn.checked; },
+      dupdeduct: () => deductVocab(btn),
       perfclear: () => showCustomConfirm('속도 기록을 모두 지우시겠습니까?', () => {
         call('adminGetPerf', [auth(), true]).then(d => { S.perf = d; render(); }).catch(e => alertMsg(e.message));
       })
@@ -749,6 +850,24 @@
         S.sel.clear();
         S.form = { amount: '', reason: '' };
         S.admin = null; render(); loadTab();
+      }).catch(() => {});
+    });
+  }
+
+  function _dupCount() { const el = document.querySelector('[data-dupcount]'); if (el) el.textContent = S.dupSel.size + '명 선택됨'; }
+  function deductVocab(btn) {
+    const list = ((S.dup && S.dup.deduct) || []).filter(x => x.total > 0 && S.dupSel.has(x.id));
+    if (!list.length) return alertMsg('차감할 학생을 선택하십시오.');
+    const sum = list.reduce((a, x) => a + x.total, 0);
+    const who = list.length <= 5 ? list.map(x => `${esc(x.name)} -${x.total}pt`).join('<br>') : `${esc(list[0].name)} 외 ${list.length - 1}명`;
+    showCustomConfirm(`단어 포인트 중복 적립분을 차감합니다.<br>${who}<br><b>합계 -${sum}pt</b>${S.dupNotify ? '<br><small>학생에게 정정 알림이 갑니다.</small>' : ''}`, () => {
+      busy(btn, call('adminDeductVocabExcess', [auth(), list.map(x => x.id), S.dupNotify])).then(res => {
+        const rs = (res && res.results) || [];
+        const done = rs.reduce((a, r) => a + r.done, 0);
+        const short = rs.filter(r => r.short > 0);
+        toast(`${rs.length}명 · 총 -${done}pt 차감 완료`, 'success');
+        if (short.length) alertMsg('잔액이 부족해 일부만 차감한 학생: ' + short.map(r => `${r.name}(${r.short}pt 남음)`).join(', '));
+        S.dupSel.clear(); S.dup = null; render(); loadTab();
       }).catch(() => {});
     });
   }

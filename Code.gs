@@ -59,6 +59,8 @@ const PUBLIC_API_ = new Set([
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
   // 속도 기록 (관리자)
   'adminGetPerf',
+  'adminCheckVocabDuplicates',
+  'adminDeductVocabExcess',
   // 문제은행 편집기 (관리자)
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions',
   // 과제 삭제·완료 처리 (관리자 · 배부기록)
@@ -126,6 +128,171 @@ function adminGetPerf(auth, clear) {
              fails: by[f].filter(r => !r[3]).length };
   }).sort((a, b) => b.avg * b.count - a.avg * a.count);
   return { summary: summary, recent: list.slice(-60).reverse().map(r => ({ time: r[0], func: r[1], ms: r[2], ok: !!r[3] })), total: list.length };
+}
+
+/* ===================== [관리자] 단어 중복 · 중복 포인트 점검 =====================
+ * 학생 단어장 시트에서 같은 단어가 두 줄 이상인 경우를 찾고,
+ * '기록' 시트의 단어 추가 기록으로 포인트가 몇 번 더 적립됐는지 추정합니다. (읽기만 함)
+ *  - 포인트 시작일: 포인트내역에서 가장 이른 자동 적립 날짜
+ *  - 중복 포인트 = 포인트 시작 후의 단어 추가 기록 중, 그 단어의 맨 처음 추가를 뺀 횟수
+ *  - 주간 한도(300pt)에 걸려 실제로는 덜 받았을 수 있으므로 '최대' 추정치입니다.
+ */
+function adminCheckVocabDuplicates(auth) {
+  const me = _requireManager_(auth);
+  const tz = Session.getScriptTimeZone();
+  const day = d => d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd') : String(d || '').slice(0, 10);
+  const stamp = d => d instanceof Date ? Utilities.formatDate(d, tz, 'yyyy-MM-dd HH:mm') : String(d || '');
+  const students = me.members.filter(m => m.role !== 'manager');
+  const byId = {}; students.forEach(m => { byId[m.id] = m; });
+
+  // 1) 포인트 시작일부터 '단어' 자동 적립 (학생·날짜별, 적립 때 센 횟수) + 이미 정정(차감)한 양
+  let start = '';
+  const ledger = {};   // id|day → { pts, add, memo, unmemo }
+  const fixed = {};    // 학생ID → 이미 정정한 포인트(양수)
+  let pRows = [];
+  try { pRows = _npRows_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), NP_POINT_HEADERS.length); } catch (e) {}
+  pRows.forEach(r => { const ref = _npStr_(r[10]).split('|'); if (ref[0] === 'AUTO' && ref[1] && (!start || ref[1] < start)) start = ref[1]; });
+  const since = start || Utilities.formatDate(new Date(Date.now() - 21 * 86400000), tz, 'yyyy-MM-dd');
+  try {
+    pRows.forEach(r => {
+      const raw = _npStr_(r[10]), ref = raw.split('|');
+      if (ref[0] === 'FIX' && ref[1] === 'vocab' && ref[2] && _npStr_(r[11]) !== 'Y') {
+        const k = _npStr_(r[2]);
+        fixed[k] = (fixed[k] || 0) - _npNum_(r[4]);
+        return;
+      }
+      if (ref[0] !== 'AUTO' || !ref[1]) return;
+      if (ref[1] < since || _npStr_(r[11]) === 'Y' || (ref[2] !== '단어' && ref[2] !== '단어차감')) return;
+      let c = {}; try { c = JSON.parse('{' + (raw.split('|{')[1] || '')) || {}; } catch (e) {}
+      const k = _npStr_(r[2]) + '|' + ref[1];
+      const L = ledger[k] = ledger[k] || { pts: 0, add: 0, memo: 0, unmemo: 0 };
+      L.pts += _npNum_(r[4]);
+      if (ref[2] === '단어') { L.add += Number(c.add) || 0; L.memo += Number(c.memo) || 0; } else L.unmemo += Number(c.n) || 0;
+    });
+  } catch (e) { console.error('vocab audit ledger', e); }
+
+  // 2) 기록 시트: (학생, 단어)별 추가 시각
+  const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
+  const adds = {};   // id|word → [시각...]
+  const actual = {}; // id|day → 기록 시트의 실제 추가·외움 수
+  const nameToId = {}; students.forEach(m => { if (m.name && !nameToId[m.name]) nameToId[m.name] = m.id; });
+  try {
+    const log = _vocabLogSheet_(ss);
+    const last = log.sheet.getLastRow();
+    if (last > 1) {
+      log.sheet.getRange(2, 1, last - 1, log.idCol).getValues().forEach(r => {
+        const type = String(r[4] || '').trim();
+        if (type !== 'add' && type !== 'memorize') return;
+        const id = String(r[log.idCol - 1] || '').trim() || nameToId[String(r[1] || '').trim()] || '';
+        const w = String(r[2] || '').trim().toLowerCase();
+        if (!id || !w) return;
+        const dkey = id + '|' + day(r[0]);
+        if (day(r[0]) >= since) {
+          const A = actual[dkey] = actual[dkey] || { add: 0, memo: 0, words: {} };
+          if (type === 'add') { A.add++; A.words[w] = (A.words[w] || 0) + 1; } else A.memo++;
+        }
+        if (type !== 'add') return;
+        (adds[id + '|' + w] = adds[id + '|' + w] || []).push(r[0]);
+      });
+    }
+  } catch (e) { console.error('dup log', e); }
+
+  // 3) 학생 단어장 시트 훑기
+  const sheetsById = {};
+  ss.getSheets().forEach(sh => {
+    const m = sh.getName().match(/^(.+?)\((.*)\)$/);
+    if (m && byId[m[1].trim()]) (sheetsById[m[1].trim()] = sheetsById[m[1].trim()] || []).push(sh);
+  });
+  const out = [], multi = [];
+  Object.keys(sheetsById).forEach(id => {
+    const list = sheetsById[id], mem = byId[id];
+    if (list.length > 1) multi.push({ id: id, name: mem.name, sheets: list.map(sh => ({ name: sh.getName(), words: Math.max(0, sh.getLastRow() - 1) })) });
+    const dup = [];
+    let dupRows = 0, extraPts = 0;
+    list.forEach(sh => {
+      const last = sh.getLastRow();
+      if (last < 2) return;
+      const groups = {};
+      sh.getRange(2, 1, last - 1, 2).getValues().forEach((r, i) => {
+        const w = String(r[0] || '').trim().toLowerCase();
+        if (!w) return;
+        (groups[w] = groups[w] || []).push({ row: i + 2, meaning: String(r[1] || '').trim() });
+      });
+      Object.keys(groups).forEach(w => {
+        const g = groups[w];
+        if (g.length < 2) return;
+        const times = (adds[id + '|' + w] || []).slice().sort((a, b) => new Date(a) - new Date(b));
+        const extra = start ? times.slice(1).filter(t => day(t) >= start).length : 0;
+        dup.push({ word: w, count: g.length, sheet: sh.getName(), rows: g.map(x => x.row), meanings: g.map(x => x.meaning),
+                   adds: times.map(stamp), extraPts: extra });
+        dupRows += g.length - 1; extraPts += extra;
+      });
+    });
+    if (dup.length) {
+      dup.sort((a, b) => b.extraPts - a.extraPts || b.count - a.count || (a.word < b.word ? -1 : 1));
+      out.push({ id: id, name: mem.name, role: mem.role, dupWords: dup.length, dupRows: dupRows, extraPts: extraPts, words: dup });
+    }
+  });
+  out.sort((a, b) => b.extraPts - a.extraPts || b.dupRows - a.dupRows);
+
+  // 4) 날짜별 비교: 포인트에 적힌 '단어 추가' 수가 실제 기록보다 많으면 이상
+  const daily = Object.keys(ledger).map(k => {
+    const [id, d] = k.split('|'), L = ledger[k], A = actual[k] || { add: 0, memo: 0, words: {} };
+    const mem = byId[id] || { name: id };
+    const repeat = Object.keys(A.words).filter(w => A.words[w] > 1).length;
+    const repeatAdds = Object.keys(A.words).reduce((n, w) => n + Math.max(0, A.words[w] - 1), 0);
+    // 정상 포인트 = (실제 새 단어 수) + (실제 외움 수, 적립된 만큼까지) − 외움 해제
+    const legit = Math.min(L.add, A.add - repeatAdds) + Math.min(L.memo, A.memo) - L.unmemo;
+    const excess = Math.max(0, L.pts - legit);   // 이 날 더 받은 양(주간 한도로 덜 받은 만큼은 빼고 계산)
+    return { id: id, name: mem.name, day: d, pts: L.pts, add: L.add, memo: L.memo, unmemo: L.unmemo,
+             logAdd: A.add, logMemo: A.memo, repeatWords: repeat, repeatAdds: repeatAdds,
+             overAdd: Math.max(0, L.add - (A.add - repeatAdds)), overMemo: Math.max(0, L.memo - A.memo),
+             legit: legit, excess: excess };
+  }).sort((a, b) => b.excess - a.excess || b.pts - a.pts || (a.day < b.day ? 1 : -1));
+  // 학생별 차감할 양: 날짜를 모두 더해서 계산(자정 무렵 처리가 다음 날로 넘어가도 맞도록)
+  const by = {};
+  daily.forEach(r => {
+    const e = by[r.id] = by[r.id] || { id: r.id, name: r.name, pts: 0, legit: 0, days: [] };
+    e.pts += r.pts; e.legit += r.legit;
+    if (r.excess > 0) e.days.push(r.day.slice(5).replace('-', '/') + ' +' + r.excess);
+  });
+  const deduct = Object.keys(by).map(id => {
+    const e = by[id], over = Math.max(0, e.pts - e.legit), done = fixed[id] || 0;
+    return { id: id, name: e.name, over: over, fixed: done, total: Math.max(0, over - done), days: e.days };
+  }).filter(e => e.total > 0 || e.fixed > 0).sort((a, b) => b.total - a.total);
+
+  return { start: start, since: since, daily: daily, deduct: deduct, checkedStudents: Object.keys(sheetsById).length, students: out, multiSheets: multi,
+           totalExtra: out.reduce((a, s) => a + s.extraPts, 0), totalRows: out.reduce((a, s) => a + s.dupRows, 0) };
+}
+
+// [관리자] 단어 포인트 중복 적립분 차감. 서버에서 다시 계산해서, 고른 학생의 '아직 정정 안 한 초과분'만 뺍니다.
+// 잔액(교환 신청 중인 양 제외)보다 많이 빼지는 않습니다. 날짜별로 'FIX|vocab|날짜' 기록을 남겨 두 번 빠지지 않습니다.
+function adminDeductVocabExcess(auth, studentIds, notify) {
+  const me = _requireManager_(auth);
+  const ids = _arr(studentIds).map(x => String(x).trim()).filter(Boolean);
+  if (!ids.length) throw new Error('학생을 선택하십시오.');
+  const audit = adminCheckVocabDuplicates(auth);
+  const plan = (audit.deduct || []).filter(e => e.total > 0 && ids.indexOf(e.id) >= 0);
+  if (!plan.length) return { ok: true, results: [], message: '차감할 초과 포인트가 없습니다.' };
+  return _withLock_(function () {
+    const st = _pointState_();
+    const now = _nowIso();
+    const ledgerRows = [], noticeRows = [], results = [];
+    plan.forEach(e => {
+      const stu = _npStudent_(me.members, e.id);
+      const avail = Math.max(0, (st.balances[e.id] || 0) - (st.pending[e.id] || 0));
+      const done = Math.min(e.total, avail);
+      const bal = (st.balances[e.id] || 0) - done;
+      if (done > 0) ledgerRows.push([_npId_('P'), now, e.id, stu.name, -done, bal, '차감',
+        '단어 포인트 중복 적립 정정' + (e.days.length ? ' (' + e.days.slice(0, 5).join(', ') + ')' : ''), me.id, me.name, 'FIX|vocab|' + _ptsDay_(), '']);
+      results.push({ id: e.id, name: stu.name, want: e.total, done: done, short: e.total - done, balance: bal });
+      if (done && notify !== false) noticeRows.push(_personalNoticeRow_(me, e.id, '단어 포인트 정정 ' + _fmtPt_(-done),
+        '오류로 단어 포인트가 중복 적립된 부분을 정정했습니다.\n정정: ' + _fmtPt_(-done) + '\n현재 잔액: ' + bal + 'pt'));
+    });
+    if (ledgerRows.length) _npAppend_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), ledgerRows);
+    if (noticeRows.length) _npAppend_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS), noticeRows);
+    return { ok: true, results: results };
+  });
 }
 
 // [속도] 화면이 서버를 깨워 두려고 보내는 요청. 아무것도 읽지 않고 바로 답합니다.
@@ -4567,6 +4734,7 @@ function pointsKick() {
   try { pointsProcessQueue(); } catch (e) { console.error('pointsKick', e); }
   return { ok: true };
 }
+let _PTS_WROTE = false;   // 이번 처리에서 시트에 쓰기 시작했는지 (실패 시 다시 넣을지 판단)
 function pointsProcessQueue() {
   if (!POINT_AUTO_ON) return { ok: true, off: true };
   // 처리기는 한 번에 하나만(공용 잠금은 학생 제출에 쓰이므로 캐시 표식으로 따로 막습니다)
@@ -4579,14 +4747,28 @@ function pointsProcessQueue() {
   try {
     for (let loop = 0; loop < 3; loop++) {
       const qsh = _ptsSheet_(PTS_QUEUE_SHEET, ['시각', '학생ID', '종류', '데이터']);
-      const last = qsh.getLastRow();
-      if (last < 2) break;
-      const n = Math.min(last - 1, 500);
-      const raw = qsh.getRange(2, 1, n, 4).getValues();
-      _ptsProcessEvents_(raw.map(r => ({ time: _npStr_(r[0]), sid: _npStr_(r[1]), kind: _npStr_(r[2]), data: (() => { try { return JSON.parse(r[3] || '{}'); } catch (e) { return {}; } })() })));
-      qsh.deleteRows(2, n);
-      total += n;
-      if (n < 500 && qsh.getLastRow() < 2) break;
+      // [중복 적립 방지] 예전에는 '읽기 → 적립 → 지우기' 순서라, 처리기 두 개가 동시에 돌거나
+      // 적립 뒤 지우기가 실패하면 같은 줄을 두 번 적립했습니다. 이제 잠금 안에서 읽자마자 지웁니다.
+      const raw = _withLock_(() => {
+        const last = qsh.getLastRow();
+        if (last < 2) return [];
+        const n = Math.min(last - 1, 500);
+        const rows = qsh.getRange(2, 1, n, 4).getValues();
+        qsh.deleteRows(2, n);
+        SpreadsheetApp.flush();
+        return rows;
+      }, 10000);
+      if (!raw.length) break;
+      _PTS_WROTE = false;
+      try {
+        _ptsProcessEvents_(raw.map(r => ({ time: _npStr_(r[0]), sid: _npStr_(r[1]), kind: _npStr_(r[2]), data: (() => { try { return JSON.parse(r[3] || '{}'); } catch (e) { return {}; } })() })));
+      } catch (e) {
+        // 아무것도 적기 전에 실패했으면 다시 대기 줄에 넣어 다음에 처리합니다.
+        if (!_PTS_WROTE) { try { _withLock_(() => _npAppend_(qsh, raw.map(r => r.map(v => v instanceof Date ? v : _npCell_(v))))); } catch (e2) { console.error('pts requeue', e2); } }
+        throw e;
+      }
+      total += raw.length;
+      if (raw.length < 500) break;
     }
   } finally {
     if (cache.get('PTS_RUNNING') === token) cache.remove('PTS_RUNNING');
@@ -4695,8 +4877,11 @@ function _ptsProcessEvents_(events) {
       const w = String(d.word || '').toLowerCase().trim();
       if (!w) return;
       const key = sid + '\u0001' + w, i = wIdx[key];
-      const row = [sid, w, Utilities.formatDate(t, _ptsTz_(), 'yyyy-MM-dd HH:mm:ss'), ''];
-      if (i != null) { wRows[i] = row; wDirty.add(i); } else { wIdx[key] = wRows.length; wRows.push(row); wDirty.add(wRows.length - 1); }
+      // 이미 기록이 있는 단어(중복 저장·지웠다 다시 넣기)는 포인트 없음, 암기 기록도 그대로 둠
+      if (i != null) return;
+      wIdx[key] = wRows.length;
+      wRows.push([sid, w, Utilities.formatDate(t, _ptsTz_(), 'yyyy-MM-dd HH:mm:ss'), '']);
+      wDirty.add(wRows.length - 1);
       add(sid, '단어', 1, { add: 1 });
       return;
     }
@@ -4728,6 +4913,7 @@ function _ptsProcessEvents_(events) {
   });
 
   // 상태 시트 저장 (바뀐 줄만 / 새 줄은 뒤에)
+  _PTS_WROTE = true;
   _ptsSaveRows_(qSh, qRows, qDirty, 5);
   _ptsSaveRows_(wSh, wRows, wDirty, 4);
   if (aNew.length) _npAppend_(aSh, aNew);
