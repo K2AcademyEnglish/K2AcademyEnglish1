@@ -221,63 +221,51 @@ function getVocabulary(user) {
 }
 
 function addWordToFormAndSheet(user, word, meaning, opts) {
-  // 잠금은 새 단어장 시트를 만드는 순간만 잡습니다. 단어 추가(appendRow)는 학생 본인 시트에만 씁니다.
+  // [중복 저장 방지] 같은 학생의 저장 요청이 겹치거나(여러 기기·재전송), 저장 직후 오류가 나도
+  // 단어가 두 번 들어가지 않도록 '확인 → 추가'를 잠금 안에서 한 번에 처리합니다.
+  // 같은 단어를 다시 보내면 항상 '이미 있음/뜻 추가'로 끝나므로 다시 보내도 안전합니다.
   try {
     opts = opts || {};
-    word = String(word || '').toLowerCase();
-    
+    word = String(word || '').trim().toLowerCase();
+    meaning = String(meaning || '').split(',').map(m => m.trim()).filter(Boolean).join(', ');
+    if (!word || !meaning) return '오류: 단어와 뜻을 모두 입력해 주십시오.';
+
     const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
-    
-    // ✅ 1. 시트 이름 생성: "ID(이름)" 형식 (표준 함수 사용)
     const sheetName = _makeSheetName(user);
     if (!sheetName) return '오류: 사용자 정보 없음';
 
-    // 2. 시트 가져오기 또는 생성
-    let sheet = _vocabSheet_(ss, user);
-    if (!sheet) {
-      sheet = _withLock_(() => {
-        const again = _vocabSheet_(ss, user);
-        if (again) return again;
+    const result = _withLock_(() => {
+      let sheet = _vocabSheet_(ss, user);
+      if (!sheet) {
         // 5번째 위치(인덱스 4)에 시트 생성. 기존 시트가 4개 이하라면 맨 끝에 생성.
         const targetIndex = Math.min(4, ss.getNumSheets());
-        const created = ss.insertSheet(sheetName, targetIndex);
-        created.appendRow(['단어', '뜻', '외움']);
-        return created;
-      });
-    }
-
-    const data = sheet.getDataRange().getValues();
-    // 3. 중복 단어 확인 및 뜻 합치기 로직
-    for (let i = 1; i < data.length; i++) {
-      // 같은 단어를 찾았을 때
-      if (String(data[i][0] || '').toLowerCase() === word) {
-        
-        // 기존 뜻과 새 뜻을 배열로 분리
-        const existingMeanings = String(data[i][1] || '').split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
-        const inputMeanings = String(meaning || '').split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
-        
-        // 완전히 새로운 뜻만 골라냄
-        const newMeaningsOnly = inputMeanings.filter(m => !existingMeanings.includes(m));
-        if (newMeaningsOnly.length === 0) return '⚠️ 이미 존재하는 단어/뜻입니다.';
-
-        // 뜻 합치기 (기존 + 신규)
-        const allMeanings = Array.from(new Set([...existingMeanings, ...newMeaningsOnly]));
-        const updatedMeaning = allMeanings.join(', ');
-        
-        // 시트에 덮어쓰기
-        sheet.getRange(i + 1, 2).setValue(updatedMeaning);
-        
-        _invalidateVocabCache(user);
-        return '⚠️ 기존 단어에 새로운 뜻을 추가했습니다.';
+        sheet = ss.insertSheet(sheetName, targetIndex);
+        sheet.appendRow(['단어', '뜻', '외움']);
       }
-    }
+      const last = sheet.getLastRow();
+      const data = last > 1 ? sheet.getRange(2, 1, last - 1, 2).getValues() : [];
+      for (let i = 0; i < data.length; i++) {
+        if (String(data[i][0] || '').trim().toLowerCase() !== word) continue;
+        const existingMeanings = String(data[i][1] || '').split(',').map(m => m.trim()).filter(Boolean);
+        const lower = existingMeanings.map(m => m.toLowerCase());
+        const newMeaningsOnly = meaning.split(',').map(m => m.trim()).filter(m => m && lower.indexOf(m.toLowerCase()) < 0);
+        if (!newMeaningsOnly.length) return { msg: '⚠️ 이미 존재하는 단어/뜻입니다.' };
+        sheet.getRange(i + 2, 2).setValue(existingMeanings.concat(newMeaningsOnly).join(', '));
+        SpreadsheetApp.flush();
+        return { msg: '⚠️ 기존 단어에 새로운 뜻을 추가했습니다.' };
+      }
+      sheet.appendRow([word, meaning]);
+      SpreadsheetApp.flush();   // 잠금을 풀기 전에 시트에 확실히 기록 → 다음 요청이 바로 봄
+      return { msg: '✅ 저장 완료', added: true };
+    }, 15000);
 
-    // 4. 중복이 없으면 새 단어 추가
-    sheet.appendRow([word, meaning]);
-    _invalidateVocabCache(user);
-    _appendVocabLog_(user, word, meaning, 'add');
-    _ptsEnqueue_((typeof user === 'object') ? user.id : user, 'vocab_add', { word: word });
-    return '✅ 저장 완료';
+    // 아래는 저장이 끝난 뒤의 부가 작업. 여기서 문제가 생겨도 '저장 실패'로 알리지 않습니다.
+    try { _invalidateVocabCache(user); } catch (e) {}
+    if (result.added) {
+      try { _appendVocabLog_(user, word, meaning, 'add'); } catch (e) {}
+      try { _ptsEnqueue_((typeof user === 'object') ? user.id : user, 'vocab_add', { word: word }); } catch (e) {}
+    }
+    return result.msg;
   } catch (e) {
     return '오류 발생: ' + String(e);
   }
@@ -2355,7 +2343,10 @@ function _vocabSheet_(ss, user) {
     const n = s.getName();
     return n.indexOf(prefix) === 0 && n.charAt(n.length - 1) === ')';
   });
-  if (old.length !== 1) return null;
+  if (!old.length) return null;
+  // 같은 ID의 옛 시트가 여러 개면(이름을 여러 번 바꾼 경우) 단어가 가장 많은 시트를 이어 씁니다.
+  // (예전에는 이때 새 빈 시트를 만들어 단어가 다른 시트로 흩어졌습니다)
+  old.sort((a, b) => b.getLastRow() - a.getLastRow());
   try { old[0].setName(name); } catch (e) {}
   return old[0];
 }

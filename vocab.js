@@ -244,7 +244,7 @@ function fetchDatamuse(type, isMain, opts) {
       displayData.forEach(w => {
         const chip = document.createElement('span');
         chip.textContent = w;
-        chip.style.cssText = 'background:#f3f4f6; padding:6px 12px; border-radius:8px; cursor:pointer; border:1px solid #2b6cb0; font-weight:bold; color:#2b6cb0;';
+        chip.style.cssText = 'background:#f3f4f6; padding:6px 12px; border-radius:8px; cursor:pointer; border:1px solid #005c82; font-weight:bold; color:#005c82;';
         
         chip.onmouseover = function() { this.style.background = '#e5e7eb'; };
         chip.onmouseout = function() { this.style.background = '#f3f4f6'; };
@@ -410,11 +410,24 @@ function rememberMiniWord(word, meaning) {
 }
 
 // 서버 순서 보장 저장 (실패 시 안내)
+// 단어 추가는 서버가 '이미 있음'을 확인하고 넣으므로 다시 보내도 두 번 저장되지 않습니다.
+// 그래서 통신이 끊기거나 서버가 바쁠 때는 조용히 한 번 더 보내 보고, 그래도 안 되면 안내합니다.
+const _VOCAB_RETRY_FUNCS = { addWordToFormAndSheet: 1 };
 function _queueVocabServer(funcName, args, failMsg) {
+  const once = () => gsCall(funcName, args).then(res => {
+    if (typeof res === 'string' && res.indexOf('오류') === 0) throw res;
+    return res;
+  });
+  const retry = err => {
+    if (!_VOCAB_RETRY_FUNCS[funcName]) throw err;
+    return new Promise(r => setTimeout(r, 1500)).then(once);
+  };
   VOCAB_SAVE_CHAIN = VOCAB_SAVE_CHAIN
-    .then(() => gsCall(funcName, args))
-    .then(res => { if (typeof res === 'string' && res.indexOf('오류') === 0) throw res; })
-    .catch(err => { showToast((failMsg || '단어 저장 실패') + ': ' + escapeHTML(String(err)), 'error'); });
+    .then(() => once().catch(retry))
+    .catch(err => {
+      console.error('vocab save', funcName, err);
+      showToast((failMsg || '단어 저장 실패') + ' — 인터넷 연결을 확인하고 다시 저장해 주세요. (같은 단어를 다시 저장해도 두 번 들어가지 않습니다)', 'error');
+    });
 }
 
 /**
@@ -1965,7 +1978,7 @@ function _vtRenderPrint(view) {
           ${viewOpt('both', '문제지 + 정답지')}${viewOpt('sheet', '문제지만')}${viewOpt('key', '정답지만')}
         </select>
         <button type="button" id="vsReshuffle" style="background:#7c3aed; ${btn}">🔀 다시 섞기</button>
-        <button type="button" id="vsPrint" style="background:#2563eb; ${btn}">🖨️ 인쇄하기</button>
+        <button type="button" id="vsPrint" style="background:#0a7bb0; ${btn}">🖨️ 인쇄하기</button>
         <button type="button" id="vsClose" style="background:#dc2626; ${btn}">닫기</button>
       </div>
     </div>
@@ -2084,7 +2097,7 @@ function _vlRender() {
         <select id="vlHide" style="width:auto; margin:0; padding:7px 10px; border-radius:6px; border:none; font-size:14px; font-weight:bold; color:#111827;">
           ${opt('none', '단어 + 뜻 모두')}${opt('meaning', '뜻 가리기 (빈칸)')}${opt('word', '단어 가리기 (빈칸)')}
         </select>
-        <button type="button" id="vlPrint" style="background:#2563eb; ${btn}">🖨️ 인쇄하기</button>
+        <button type="button" id="vlPrint" style="background:#0a7bb0; ${btn}">🖨️ 인쇄하기</button>
         <button type="button" id="vlClose" style="background:#dc2626; ${btn}">닫기</button>
       </div>
     </div>
