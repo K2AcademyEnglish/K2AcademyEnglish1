@@ -61,6 +61,7 @@ const PUBLIC_API_ = new Set([
   'adminGetPerf',
   'adminCheckVocabDuplicates',
   'adminDeductVocabExcess',
+  'adminDiagnoseVocabPoints',
   // 문제은행 편집기 (관리자)
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions',
   // 과제 삭제·완료 처리 (관리자 · 배부기록)
@@ -293,6 +294,52 @@ function adminDeductVocabExcess(auth, studentIds, notify) {
     if (noticeRows.length) _npAppend_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS), noticeRows);
     return { ok: true, results: results };
   });
+}
+
+// [관리자] 학생 한 명의 단어 포인트 진단: 주간 한도, 처리 대기 중인 기록, 최근 7일 추가한 단어 중 포인트 기록이 없는 단어
+function adminDiagnoseVocabPoints(auth, who) {
+  const me = _requireManager_(auth);
+  const q = String(who || '').trim();
+  const stu = me.members.find(m => m.role !== 'manager' && (m.id === q || m.name === q));
+  if (!stu) throw new Error('학생을 찾을 수 없습니다: ' + q);
+  const sid = stu.id, tz = _ptsTz_();
+  const week = _ptsWeekStart_(), since7 = _ptsDay_(new Date(Date.now() - 7 * 86400000));
+  // 주간 한도 사용량 + 최근 단어 포인트 내역
+  let earned = 0; const recent = [];
+  _npRows_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), NP_POINT_HEADERS.length).forEach(r => {
+    if (_npStr_(r[2]) !== sid || _npStr_(r[11]) === 'Y') return;
+    const ref = _npStr_(r[10]).split('|');
+    if (ref[0] === 'AUTO' && ref[1] >= week && PTS_CAPPED[ref[2]] && _npStr_(r[6]) === '자동') earned += _npNum_(r[4]);
+    if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[1]).slice(0, 10) >= week) earned += _npNum_(r[4]);
+    if ((ref[0] === 'AUTO' && (ref[2] === '단어' || ref[2] === '단어차감') && ref[1] >= since7) || (ref[0] === 'FIX' && ref[1] === 'vocab'))
+      recent.push({ time: _npStr_(r[1]), delta: _npNum_(r[4]), reason: _npStr_(r[7]) });
+  });
+  // 아직 처리 안 된 대기 기록
+  const qsh = _ptsSheet_(PTS_QUEUE_SHEET, ['시각', '학생ID', '종류', '데이터']);
+  const ql = qsh.getLastRow();
+  const queued = ql > 1 ? qsh.getRange(2, 1, ql - 1, 3).getValues().filter(r => String(r[1]).trim() === sid).map(r => ({ time: _npStr_(r[0]), kind: _npStr_(r[2]) })) : [];
+  // 포인트 상태에 있는 단어
+  const wsh = _ptsSheet_(PTS_W_SHEET, ['학생ID', '단어', '등록시각', '암기인정']);
+  const known = {};
+  _npRows_(wsh, 4).forEach(r => { if (_npStr_(r[0]) === sid) known[_npStr_(r[1]).toLowerCase().trim()] = _npStr_(r[2]) || '(등록 전 단어)'; });
+  // 최근 7일 '기록' 시트의 단어 추가
+  const added = [];
+  try {
+    const log = _vocabLogSheet_(SpreadsheetApp.openById(VOCAB_SHEET_ID));
+    const last = log.sheet.getLastRow();
+    if (last > 1) log.sheet.getRange(2, 1, last - 1, log.idCol).getValues().forEach(r => {
+      if (String(r[4] || '').trim() !== 'add') return;
+      const id = String(r[log.idCol - 1] || '').trim() || (String(r[1] || '').trim() === stu.name ? sid : '');
+      if (id !== sid) return;
+      const day = r[0] instanceof Date ? Utilities.formatDate(r[0], tz, 'yyyy-MM-dd HH:mm') : String(r[0] || '');
+      if (day.slice(0, 10) < since7) return;
+      const w = String(r[2] || '').trim().toLowerCase();
+      added.push({ time: day, word: w, credited: known[w] || '' });
+    });
+  } catch (e) { console.error('diag log', e); }
+  const missing = added.filter(a => !a.credited && !queued.length);
+  return { id: sid, name: stu.name, week: week, cap: POINT_WEEKLY_CAP, earned: earned, left: Math.max(0, POINT_WEEKLY_CAP - earned),
+           queued: queued, recent: recent.slice(-20).reverse(), added: added.reverse(), missing: missing.length, autoOn: POINT_AUTO_ON };
 }
 
 // [속도] 화면이 서버를 깨워 두려고 보내는 요청. 아무것도 읽지 않고 바로 답합니다.
@@ -4672,6 +4719,10 @@ function _ptsWriteLedger_(items, members) {
       if (ref[0] === 'AUTO' && ref[1] >= week && PTS_CAPPED[ref[2]] && _npStr_(r[11]) !== 'Y' && _npStr_(r[6]) === '자동') {
         earned[sid] = (earned[sid] || 0) + _npNum_(r[4]);
       }
+      // 중복 적립 정정(차감)은 주간 한도 사용량에서도 빼 줍니다 → 정정 후에도 한도에 막히지 않음
+      if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[11]) !== 'Y' && _npStr_(r[1]).slice(0, 10) >= week) {
+        earned[sid] = (earned[sid] || 0) + _npNum_(r[4]);
+      }
     });
     const updates = [], appends = [], notices = [];
     items.forEach(it => {
@@ -4912,13 +4963,14 @@ function _ptsProcessEvents_(events) {
     }
   });
 
-  // 상태 시트 저장 (바뀐 줄만 / 새 줄은 뒤에)
+  // 포인트내역을 먼저 씁니다. 여기서 실패(잠금 대기 초과 등)하면 아무것도 안 쓴 상태라
+  // 대기 줄로 되돌려 다음에 다시 처리합니다. (예전 순서는 상태만 저장되고 포인트가 빠질 수 있었음)
+  _ptsWriteLedger_(_ptsMerge_(items), _npMembers_().list);
   _PTS_WROTE = true;
+  // 상태 시트 저장 (바뀐 줄만 / 새 줄은 뒤에)
   _ptsSaveRows_(qSh, qRows, qDirty, 5);
   _ptsSaveRows_(wSh, wRows, wDirty, 4);
   if (aNew.length) _npAppend_(aSh, aNew);
-  // 포인트내역
-  _ptsWriteLedger_(_ptsMerge_(items), _npMembers_().list);
 }
 // 같은 학생·종류 적립을 합칩니다(주간평가는 과제별로 따로).
 function _ptsMerge_(items) {

@@ -615,7 +615,7 @@
     getMyPoints: '내 포인트', getAllAssignmentsForAdmin: '배부 기록 (관리자)', getAdminQuestionInventory: '문제 목록 (관리자)',
     getManagedStudents: '담당 학생 목록', getRecentAssignmentsForStudent: '최근 과제 (관리자)', loadWeeklyStudentBundle: '주간평가 (관리자)',
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
-    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정'
+    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단'
   };
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';
@@ -652,7 +652,47 @@
 
 
   /* ---------- 🔁 단어 중복 · 중복 포인트 점검 (읽기만 함) ---------- */
+  function viewDiag() {
+    const g = S.diag;
+    let body = '';
+    if (g && g.loading) body = loadingHTML();
+    else if (g && g.error) body = `<div class="np-empty np-empty-small">${esc(g.error)}</div>`;
+    else if (g) {
+      const why = [];
+      if (!g.autoOn) why.push('자동 포인트가 꺼져 있습니다 (POINT_AUTO_ON).');
+      if (g.left <= 0) why.push(`이번 주 한도 ${g.cap}pt를 모두 받아서, 다음 월요일까지 문제·단어·과제완료 포인트가 0입니다.`);
+      if (g.queued.length) why.push(`아직 처리되지 않은 기록이 ${g.queued.length}건 있습니다(가장 오래된 것 ${esc(g.queued[0].time)}). 보통 10분 안에 처리됩니다.`);
+      if (g.missing) why.push(`최근 7일에 추가한 단어 중 <b>${g.missing}개</b>는 포인트 기록이 없습니다(처리 중 빠짐).`);
+      if (!why.length) why.push('이상 없음: 최근 추가한 단어는 모두 포인트 처리가 되었습니다.');
+      body = `
+        <div class="np-hint"><b>${esc(g.name)}</b> <span class="np-muted">${esc(g.id)}</span> ·
+          이번 주(${esc(g.week)}~) 받은 양 <b>${g.earned}</b> / 한도 ${g.cap}pt · 남은 한도 <b>${g.left}pt</b></div>
+        <ul class="np-diag">${why.map(w => `<li>${w}</li>`).join('')}</ul>
+        <div class="np-diag-cols">
+          <div><div class="np-section-title">최근 7일 추가한 단어 (${g.added.length})</div>
+            <div class="np-table-wrap"><table class="np-table"><tbody>${g.added.slice(0, 60).map(a => `<tr>
+              <td class="np-td-time">${esc(a.time)}</td><td><b>${esc(a.word)}</b></td>
+              <td>${a.credited ? '<span class="np-muted">처리됨</span>' : '<span class="np-minus">포인트 기록 없음</span>'}</td></tr>`).join('') || '<tr><td>없음</td></tr>'}</tbody></table></div></div>
+          <div><div class="np-section-title">최근 단어 포인트 내역</div>
+            <div class="np-table-wrap"><table class="np-table"><tbody>${g.recent.map(r => `<tr>
+              <td class="np-td-time">${esc(r.time.slice(5, 16))}</td><td class="np-td-num ${r.delta < 0 ? 'np-minus' : ''}">${r.delta > 0 ? '+' : ''}${r.delta}</td><td>${esc(r.reason)}</td></tr>`).join('') || '<tr><td>없음</td></tr>'}</tbody></table></div></div>
+        </div>`;
+    }
+    return `
+      <div class="np-section np-diag-box">
+        <div class="np-section-title">🔎 학생 한 명 진단 — "단어를 넣었는데 포인트가 안 들어와요"</div>
+        <div class="np-row">
+          <input type="text" class="np-input" data-npf="diagWho" placeholder="학생 이름 또는 ID" value="${esc(S.diagWho || '')}" style="max-width:220px">
+          <button type="button" class="np-btn np-btn-primary" data-np="diag">진단</button>
+        </div>
+        ${body}
+      </div>`;
+  }
+
   function viewDup() {
+    return viewDiag() + viewDupMain();
+  }
+  function viewDupMain() {
     const d = S.dup;
     if (!d) return `<div class="np-hint">학생 단어장 시트와 포인트 내역을 모두 훑는 중입니다. 학생 수에 따라 10~30초 걸릴 수 있습니다.</div>` + loadingHTML();
     const head = `
@@ -815,6 +855,14 @@
         _dupCount();
       },
       dupnotify: () => { S.dupNotify = btn.checked; },
+      diag: () => {
+        const inp = document.querySelector('[data-npf="diagWho"]');
+        const who = ((inp && inp.value) || '').trim();
+        if (!who) return alertMsg('학생 이름 또는 ID를 입력하십시오.');
+        S.diagWho = who; S.diag = { loading: true }; render();
+        call('adminDiagnoseVocabPoints', [auth(), who]).then(g => { S.diag = g; render(); })
+          .catch(e => { S.diag = { error: (e && e.message) || String(e) }; render(); });
+      },
       dupdeduct: () => deductVocab(btn),
       perfclear: () => showCustomConfirm('속도 기록을 모두 지우시겠습니까?', () => {
         call('adminGetPerf', [auth(), true]).then(d => { S.perf = d; render(); }).catch(e => alertMsg(e.message));
