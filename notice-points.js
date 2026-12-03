@@ -615,7 +615,7 @@
     getMyPoints: '내 포인트', getAllAssignmentsForAdmin: '배부 기록 (관리자)', getAdminQuestionInventory: '문제 목록 (관리자)',
     getManagedStudents: '담당 학생 목록', getRecentAssignmentsForStudent: '최근 과제 (관리자)', loadWeeklyStudentBundle: '주간평가 (관리자)',
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
-    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단'
+    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단', adminRunPointsQueue: '포인트 처리'
   };
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';
@@ -661,7 +661,9 @@
       const why = [];
       if (!g.autoOn) why.push('자동 포인트가 꺼져 있습니다 (POINT_AUTO_ON).');
       if (g.left <= 0) why.push(`이번 주 한도 ${g.cap}pt를 모두 받아서, 다음 월요일까지 문제·단어·과제완료 포인트가 0입니다.`);
-      if (g.queued.length) why.push(`아직 처리되지 않은 기록이 ${g.queued.length}건 있습니다(가장 오래된 것 ${esc(g.queued[0].time)}). 보통 10분 안에 처리됩니다.`);
+      if (g.queued.length) why.push(`아직 처리되지 않은 기록이 ${g.queued.length}건 있습니다(가장 오래된 것 ${esc(g.queued[0].time)}, 전체 학생 대기 ${g.totalQueued || 0}건). 보통 10분 안에 처리됩니다.
+        <button type="button" class="np-btn np-btn-primary np-btn-sm" data-np="runqueue">지금 처리</button>`);
+      if (g.lastError) why.push(`<span class="np-minus">최근 처리 오류: ${esc(g.lastError)}</span>`);
       if (g.missing) why.push(`최근 7일에 추가한 단어 중 <b>${g.missing}개</b>는 포인트 기록이 없습니다(처리 중 빠짐).`);
       if (!why.length) why.push('이상 없음: 최근 추가한 단어는 모두 포인트 처리가 되었습니다.');
       body = `
@@ -855,6 +857,12 @@
         _dupCount();
       },
       dupnotify: () => { S.dupNotify = btn.checked; },
+      runqueue: () => {
+        busy(btn, call('adminRunPointsQueue', [auth()])).then(r => {
+          toast(r && r.busy ? '다른 처리가 진행 중입니다. 잠시 후 다시 진단해 주십시오.' : `대기 기록 ${(r && r.processed) || 0}건 처리 완료`, 'success');
+          const b = document.querySelector('[data-np="diag"]'); if (b) b.click();
+        }).catch(e => alertMsg('처리 실패: ' + ((e && e.message) || e)));
+      },
       diag: () => {
         const inp = document.querySelector('[data-npf="diagWho"]');
         const who = ((inp && inp.value) || '').trim();

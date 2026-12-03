@@ -62,6 +62,7 @@ const PUBLIC_API_ = new Set([
   'adminCheckVocabDuplicates',
   'adminDeductVocabExcess',
   'adminDiagnoseVocabPoints',
+  'adminRunPointsQueue',
   // 문제은행 편집기 (관리자)
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions',
   // 과제 삭제·완료 처리 (관리자 · 배부기록)
@@ -338,7 +339,10 @@ function adminDiagnoseVocabPoints(auth, who) {
     });
   } catch (e) { console.error('diag log', e); }
   const missing = added.filter(a => !a.credited && !queued.length);
-  return { id: sid, name: stu.name, week: week, cap: POINT_WEEKLY_CAP, earned: earned, left: Math.max(0, POINT_WEEKLY_CAP - earned),
+  let lastError = '';
+  try { lastError = PropertiesService.getScriptProperties().getProperty('PTS_LAST_ERROR') || ''; } catch (e) {}
+  const totalQueued = Math.max(0, ql - 1);
+  return { lastError: lastError, totalQueued: totalQueued, id: sid, name: stu.name, week: week, cap: POINT_WEEKLY_CAP, earned: earned, left: Math.max(0, POINT_WEEKLY_CAP - earned),
            queued: queued, recent: recent.slice(-20).reverse(), added: added.reverse(), missing: missing.length, autoOn: POINT_AUTO_ON };
 }
 
@@ -4805,7 +4809,10 @@ function pointsProcessQueue() {
         if (last < 2) return [];
         const n = Math.min(last - 1, 500);
         const rows = qsh.getRange(2, 1, n, 4).getValues();
-        qsh.deleteRows(2, n);
+        // 대기 줄을 전부 가져갈 때는 줄을 지우지 않고 내용만 비웁니다.
+        // (시트에 빈 줄이 없으면 '고정되지 않은 행을 모두 삭제할 수 없음' 오류가 나서 처리가 멈췄습니다)
+        if (n >= last - 1) qsh.getRange(2, 1, n, qsh.getLastColumn() || 4).clearContent();
+        else qsh.deleteRows(2, n);
         SpreadsheetApp.flush();
         return rows;
       }, 10000);
@@ -4821,10 +4828,22 @@ function pointsProcessQueue() {
       total += raw.length;
       if (raw.length < 500) break;
     }
+  } catch (e) {
+    // 마지막 오류를 남겨 관리자 진단 화면에서 볼 수 있게 합니다.
+    try { PropertiesService.getScriptProperties().setProperty('PTS_LAST_ERROR', _nowIso() + ' ' + String(e && e.message || e).slice(0, 300)); } catch (e2) {}
+    throw e;
   } finally {
     if (cache.get('PTS_RUNNING') === token) cache.remove('PTS_RUNNING');
   }
+  if (total) { try { PropertiesService.getScriptProperties().deleteProperty('PTS_LAST_ERROR'); } catch (e) {} }
   return { ok: true, processed: total };
+}
+
+// [관리자] 포인트 대기 줄을 지금 바로 처리합니다(진단 화면의 [지금 처리] 버튼).
+function adminRunPointsQueue(auth) {
+  _requireManager_(auth);
+  CacheService.getScriptCache().remove('PTS_RUNNING');
+  return pointsProcessQueue();
 }
 
 function _ptsProcessEvents_(events) {
