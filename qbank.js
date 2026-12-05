@@ -2249,7 +2249,56 @@ const QB_TAGS = [
 ];
 
 // 목록에서 비어 있으면 노란 점으로 알려 줄 칸 (행 번호, 이름)
-const QB_REQUIRED = [[4, '난이도'], [6, 'Box1'], [15, '정답']];
+// 꼭 있어야 하는 칸(빨간 점). 난이도는 나중에 한꺼번에 넣는 경우가 많아 따로(회색 '난이도 –') 보여 줍니다.
+const QB_REQUIRED = [[6, 'Box1'], [15, '정답']];
+function qbNoDiff(w) { return !String(w.v[4] == null ? '' : w.v[4]).trim() && !(w.f && w.f[4]); }
+
+/* ---------- 가져오기 '확인할 점' (그림·표·정답 형식 등) ----------
+ * PDF·한글에서 가져올 때 나온 확인할 점을 저장한 뒤에도 목록에 ⚠로 남깁니다.
+ * 이 컴퓨터(브라우저)에 시트·문항 ID별로 기억하고, [✓ 확인 완료]를 누르면 지웁니다.
+ * 분류 시트에서 시험 시트로 옮기면 새 시트·새 ID로 따라갑니다.
+ */
+const QB_CHK_KEY = 'k2qbchk';
+function qbChkAll() { try { return JSON.parse(localStorage.getItem(QB_CHK_KEY) || '{}') || {}; } catch (e) { return {}; } }
+function qbChkSave(a) { try { Object.keys(a).forEach(k => { if (!a[k] || !Object.keys(a[k]).length) delete a[k]; }); localStorage.setItem(QB_CHK_KEY, JSON.stringify(a)); } catch (e) {} }
+function qbChkGet(sheet, id) { const a = qbChkAll(); return (a[sheet] && a[sheet][id]) || []; }
+function qbChkSet(sheet, id, list) {
+  if (!sheet || !id) return;
+  const a = qbChkAll();
+  a[sheet] = a[sheet] || {};
+  if (list && list.length) a[sheet][id] = list; else delete a[sheet][id];
+  qbChkSave(a);
+}
+function qbChkSheetCount(sheet) { const a = qbChkAll(); return a[sheet] ? Object.keys(a[sheet]).length : 0; }
+// 채워서 해결된 것은 빼고 보여 줍니다.
+function qbChkLive(list, w) {
+  return (list || []).filter(x => {
+    if (/정답.*없습니다/.test(x) && String(w.v[15] || '').trim()) return false;
+    if (/지문이 비어/.test(x) && (String(w.v[6] || '').trim() || w.f[6])) return false;
+    if (/유형을 정하지/.test(x) && String(w.v[2] || '').trim()) return false;
+    return true;
+  });
+}
+function qbChecksOf(it) {
+  const w = QB.work[it.key] || (it.col ? { v: it.col.v, f: it.col.f } : it.draft.base);
+  const list = it.draft ? it.draft.warnings : (QB.sheet ? qbChkGet(QB.sheet.name, String(w.v[0] || '')) : []);
+  return qbChkLive(list, w);
+}
+function qbChkIcon(x) {
+  if (/그림|이미지/.test(x)) return '🖼';
+  if (/표가/.test(x)) return '▦';
+  if (/서술형|우리말|정답/.test(x)) return '✎';
+  if (/유형/.test(x)) return '🏷';
+  if (/묶음|연결|연계/.test(x)) return '🔗';
+  return '⚠';
+}
+function qbChkDone(key) {
+  if (key == null) return;
+  if (qbIsDraft(key)) { const d = QB.drafts.find(x => x.key === key); if (d) d.warnings = []; }
+  else { const w = QB.work[key] || qbOrig(key); if (w) qbChkSet(QB.sheet.name, String(w.v[0] || ''), []); }
+  qbRenderSheetSelect(QB.sheet && QB.sheet.name);
+  qbRenderList(); qbRenderForm();
+}
 function qbMissing(w) {
   return QB_REQUIRED.filter(([r]) => !String(w.v[r] == null ? '' : w.v[r]).trim() && !(w.f && w.f[r])).map(x => x[1]);
 }
@@ -2375,33 +2424,51 @@ function qbRenderShell() {
   page.dataset.ready = '1';
   page.innerHTML = `
   <div class="qb-top">
-    <h2 class="qb-title">🗂 문제은행 편집기</h2>
+    <h2 class="qb-title">문제은행</h2>
+    <nav id="qbSteps" class="qb-steps" aria-label="작업 단계"></nav>
     <span id="qbBusy" class="qb-busy" hidden>처리 중...</span>
-    <span class="qb-top-hint">고친 내용은 [저장]을 눌러야 시트에 들어갑니다. 열을 지우지 않으므로 기존 풀이 기록은 그대로 유지됩니다.</span>
+    <span class="qb-top-save"><span id="qbDirtyInfo">저장할 변경 없음</span>
+      <button type="button" class="qb-btn qb-btn-primary" data-qb="save-all" data-qb-busy disabled title="고친 문항을 모두 시트에 저장합니다 (열을 지우지 않으므로 풀이 기록은 그대로)">모두 저장</button></span>
   </div>
-  <div class="qb-layout">
+  <div class="qb-layout" id="qbLayout">
     <aside class="qb-side">
-      <div class="qb-side-row">
-        <select id="qbSheetSelect" aria-label="시험지 선택"><option value="">시험지(시트) 선택</option></select>
-        <button type="button" class="qb-btn" data-qb="reload-sheets" data-qb-busy title="시트 목록 새로 받기">↻</button>
+      <div class="qb-sheetbox">
+        <button type="button" class="qb-sheet-cur" data-qb="sheet-toggle" aria-expanded="false" aria-controls="qbSheetPanel">
+          <span class="qb-sheet-cur-t"><span class="qb-muted">시험지</span><b id="qbSheetName">시험지를 고르세요</b></span>
+          <span class="qb-sheet-cur-a" id="qbSheetToggleLbl">시트 바꾸기 ▾</span>
+        </button>
+        <div id="qbSheetPanel" class="qb-sheet-panel" hidden>
+          <div class="qb-side-row">
+            <input type="search" id="qbSheetFind" placeholder="시트 찾기" aria-label="시트 찾기">
+            <button type="button" class="qb-btn" data-qb="reload-sheets" data-qb-busy title="시트 목록 새로 받기">↻</button>
+          </div>
+          <select id="qbSheetSelect" aria-label="시험지 선택" hidden><option value="">시험지(시트) 선택</option></select>
+          <div id="qbSheetTree" class="qb-sheet-tree"></div>
+          <button type="button" class="qb-btn qb-btn-sm" data-qb="new-sheet" data-qb-busy>＋ 새 시험지</button>
+        </div>
       </div>
-      <div class="qb-side-row">
-        <button type="button" class="qb-btn qb-btn-primary" data-qb="new-sheet" data-qb-busy>＋ 새 시험지</button>
-        <button type="button" class="qb-btn" data-qb="add" data-qb-busy>＋ 문항 추가</button>
-        <button type="button" class="qb-btn" data-qb="import" data-qb-busy title="문제·정답(해설지)·난이도를 PDF나 글로 가져옵니다">📥 가져오기</button>
+      <div class="qb-side-row qb-side-tools">
+        <button type="button" class="qb-btn qb-btn-sm" data-qb="add" data-qb-busy title="새 문항 추가">＋ 문항</button>
+        <button type="button" class="qb-btn qb-btn-sm" data-qb="import" data-qb-busy title="문제·정답(해설지)·난이도를 PDF·한글·글로 가져옵니다">📥 가져오기</button>
+        <span class="qb-seg qb-viewseg" role="group" aria-label="보기 방식">
+          <button type="button" class="qb-seg-btn" data-qb="view" data-v="list" title="한 문항씩 고치기">하나씩</button>
+          <button type="button" class="qb-seg-btn" data-qb="view" data-v="table" title="여러 문항을 표로 한꺼번에 고치기">표</button>
+        </span>
       </div>
       <div id="qbSrcBar" class="qb-srcbar" hidden></div>
-      <input type="search" id="qbFilter" class="qb-filter" placeholder="문항 찾기 (번호·유형·질문·지문)">
-      <div id="qbList" class="qb-list"><div class="qb-empty">왼쪽 위에서 시험지를 고르세요.</div></div>
-      <div class="qb-savebar">
-        <span id="qbDirtyInfo">저장할 변경 없음</span>
-        <button type="button" class="qb-btn qb-btn-primary" data-qb="save-all" data-qb-busy disabled>모두 저장</button>
+      <div class="qb-side-row qb-findrow">
+        <input type="search" id="qbFilter" class="qb-filter" placeholder="문항 찾기" title="번호·유형·질문·지문으로 찾기 (J / K: 이전·다음 문항)">
+        <select id="qbGroupBy" aria-label="묶어 보기" title="목록 묶어 보기"><option value="auto">묶기: 자동</option><option value="none">묶지 않음</option><option value="exam">시험별</option><option value="tag">출처별</option><option value="type">유형별</option></select>
       </div>
+      <div id="qbListFilter" class="qb-listfilter" role="toolbar" aria-label="문항 걸러 보기"></div>
+      <div id="qbList" class="qb-list"><div class="qb-empty">위에서 시험지를 고르세요.</div></div>
     </aside>
     <section class="qb-main" id="qbMain"><div class="qb-empty">문항을 고르거나 새 문항을 추가하세요.</div></section>
     <section class="qb-prev">
+      <button type="button" class="qb-prev-open" data-qb="prev-toggle" title="미리보기 펼치기">미리보기 ◂</button>
       <div class="qb-prev-head">
         <b>미리보기</b>
+        <button type="button" class="qb-btn qb-btn-sm" data-qb="prev-toggle" title="미리보기를 접어 편집 칸을 넓힙니다">접기 ▸</button>
         <span class="qb-seg" role="tablist">
           <button type="button" class="qb-seg-btn active" data-qb="prev-print" title="과제 출제 후 인쇄할 때와 같은 단 너비·글자 크기">🖨 인쇄 크기</button>
           <button type="button" class="qb-seg-btn" data-qb="prev-online" title="학생 온라인 풀이 화면">💻 온라인</button>
@@ -2418,6 +2485,10 @@ function qbRenderShell() {
 function initQbankPage() {
   qbRenderShell();
   qbBind();
+  try { QB.prevClosed = localStorage.getItem('k2qbPrevClosed') === '1'; QB.groupBy = localStorage.getItem('k2qbGroupBy') || 'auto'; } catch (e) {}
+  qbApplyLayoutState();
+  const gb = document.getElementById('qbGroupBy'); if (gb) gb.value = QB.groupBy || 'auto';
+  if (!QB.sheet) qbSheetPanel(true);
   if (!QB.sheets.length) qbLoadSheets();
   requestAnimationFrame(qbFitLayout);
 }
@@ -2441,6 +2512,66 @@ function qbLoadSheets(keepSel) {
   }).catch(err => showToast('시트 목록을 받지 못했습니다: ' + qbEsc(err.message || err), 'error'))
     .finally(() => qbBusy(false));
 }
+// 시트 고르기: 평소에는 지금 시트 이름 한 줄로 접어 두고, 누르면 학년·종류별 나무 목록이 펼쳐집니다.
+function qbSheetPanel(open) {
+  const pnl = document.getElementById('qbSheetPanel'), btn = document.querySelector('#qbankPage [data-qb="sheet-toggle"]');
+  if (!pnl) return;
+  pnl.hidden = !open;
+  if (btn) btn.setAttribute('aria-expanded', open ? 'true' : 'false');
+  const l = document.getElementById('qbSheetToggleLbl'); if (l) l.textContent = open ? '접기 ▴' : '시트 바꾸기 ▾';
+  if (open) { qbRenderSheetTree(); const f = document.getElementById('qbSheetFind'); if (f && QB.sheets.length > 12) setTimeout(() => f.focus(), 0); }
+}
+function qbSheetKind(n) {
+  if (qbIsStaging(n)) return '분류 시트';
+  if (/^[hm][1-3]_\d{2}_\d{2}(기출|변형)?$/.test(n)) return '모의고사';
+  if (/외부기출$/.test(n)) return '외부기출';
+  if (/^[hm][1-3]_\d{2}_[^_]*[A-Za-z][^_]*/.test(n)) return '교과서·교재';
+  return '기타';
+}
+function qbRecentSheets(add) {
+  let r = [];
+  try { r = JSON.parse(localStorage.getItem('k2qbRecent') || '[]') || []; } catch (e) {}
+  if (add) { r = [add].concat(r.filter(x => x !== add)).slice(0, 4); try { localStorage.setItem('k2qbRecent', JSON.stringify(r)); } catch (e) {} }
+  return r;
+}
+function qbRenderSheetTree() {
+  const box = document.getElementById('qbSheetTree');
+  const nm = document.getElementById('qbSheetName');
+  if (nm) nm.textContent = QB.sheet ? QB.sheet.name : '시험지를 고르세요';
+  if (!box || (document.getElementById('qbSheetPanel') || {}).hidden) return;
+  const find = ((document.getElementById('qbSheetFind') || {}).value || '').trim().toLowerCase();
+  const cur = QB.sheet ? QB.sheet.name : '';
+  const item = s => {
+    const chk = qbChkSheetCount(s.name), miss = QB.missCount[s.name];
+    return `<button type="button" class="qb-st-item${s.name === cur ? ' on' : ''}" data-qb="sheet-open" data-name="${qbAttr(s.name)}" title="${qbAttr(s.name)}">
+      <span class="qb-st-n">${qbEsc(s.name)}</span>${chk ? `<span class="qb-chip qb-chip-chk">${chk}</span>` : ''}${miss ? '<span class="qb-miss-dot" title="빈 칸 있음"></span>' : ''}<span class="qb-st-c">${s.count}</span></button>`;
+  };
+  if (find) {
+    const hits = QB.sheets.filter(s => s.name.toLowerCase().indexOf(find) >= 0);
+    box.innerHTML = hits.length ? hits.slice(0, 80).map(item).join('') : '<div class="qb-empty">찾는 시트가 없습니다.</div>';
+    return;
+  }
+  const recent = qbRecentSheets().map(n => QB.sheets.find(s => s.name === n)).filter(Boolean);
+  const grade = n => { if (qbIsStaging(n)) return '분류'; const m = n.match(/^([hm])([1-3])_/); return m ? (m[1] === 'h' ? '고' : '중') + m[2] : '기타'; };
+  const tree = {};
+  QB.sheets.forEach(s => { const g = grade(s.name), k = qbSheetKind(s.name); ((tree[g] = tree[g] || {})[k] = tree[g][k] || []).push(s); });
+  const order = ['분류', '중1', '중2', '중3', '고1', '고2', '고3', '기타'];
+  const kinds = ['분류 시트', '모의고사', '교과서·교재', '외부기출', '기타'];
+  const curG = cur ? grade(cur) : '';
+  let html = recent.length ? `<div class="qb-st-sec">최근</div>${recent.map(item).join('')}` : '';
+  order.filter(g => tree[g]).forEach(g => {
+    const total = Object.values(tree[g]).reduce((a, l) => a + l.length, 0);
+    html += `<details class="qb-st-g"${g === curG || g === '분류' ? ' open' : ''}><summary>${g === '분류' ? '📦 분류 시트' : g} <span class="qb-muted">${total}</span></summary>`;
+    const ks = kinds.filter(k => tree[g][k]);
+    ks.forEach(k => {
+      const list = tree[g][k];
+      if (g === '분류' || ks.length === 1) { html += list.map(item).join(''); return; }
+      html += `<details class="qb-st-k"${list.some(s => s.name === cur) ? ' open' : ''}><summary>${k} <span class="qb-muted">${list.length}</span></summary>${list.map(item).join('')}</details>`;
+    });
+    html += '</details>';
+  });
+  box.innerHTML = html || '<div class="qb-empty">시트가 없습니다.</div>';
+}
 function qbRenderSheetSelect(keep) {
   const sel = document.getElementById('qbSheetSelect');
   if (!sel) return;
@@ -2449,10 +2580,11 @@ function qbRenderSheetSelect(keep) {
   QB.sheets.forEach(s => { (groups[label(s.name)] = groups[label(s.name)] || []).push(s); });
   const order = ['📦 분류', '중1', '중2', '중3', '고1', '고2', '고3', '기타'];
   sel.innerHTML = '<option value="">시험지(시트) 선택</option>' + order.filter(g => groups[g]).map(g =>
-    `<optgroup label="${g}">` + groups[g].map(s => `<option value="${qbAttr(s.name)}">${QB.missCount[s.name] ? '🟡 ' : ''}${qbEsc(s.name)} (${s.count})</option>`).join('') + '</optgroup>'
+    `<optgroup label="${g}">` + groups[g].map(s => `<option value="${qbAttr(s.name)}">${qbChkSheetCount(s.name) ? '⚠ ' : ''}${QB.missCount[s.name] ? '🔴 ' : ''}${qbEsc(s.name)} (${s.count})</option>`).join('') + '</optgroup>'
   ).join('');
   const want = keep || (QB.sheet && QB.sheet.name) || '';
   if (want) sel.value = want;
+  qbRenderSheetTree();
 }
 function qbOpenSheet(name) {
   const go = () => {
@@ -2461,6 +2593,10 @@ function qbOpenSheet(name) {
     qbBusy(true, name + ' 시트를 여는 중...');
     qbCall('qbLoadSheet', [name]).then(sh => {
       QB.sheet = sh;
+      QB.listFilter = 'all'; QB.groupClosed = {};
+      qbRecentSheets(name);
+      qbSheetPanel(false);
+      qbRenderSheetTree();
       qbRenderList(); qbRenderForm();
     }).catch(err => showToast('시트를 열지 못했습니다: ' + qbEsc(err.message || err), 'error'))
       .finally(() => qbBusy(false));
@@ -2489,11 +2625,7 @@ function qbRenderSrcBar() {
   if (!bar) return;
   if (!QB.sheet) { bar.hidden = true; return; }
   bar.hidden = false;
-  if (qbIsStaging(QB.sheet.name)) {
-    bar.innerHTML = `<span class="qb-muted">📦 분류 시트 · 출제 목록에 나오지 않습니다</span>
-      <button type="button" class="qb-btn qb-btn-sm qb-btn-primary" data-qb="stage-move" data-qb-busy>시험 시트로 옮기기</button>`;
-    return;
-  }
+  if (qbIsStaging(QB.sheet.name)) { bar.hidden = true; return; }   // 분류 시트: 위쪽 단계 '4 시험 시트로 옮기기'로
   const src = qbDefaultSource(QB.sheet.name);
   bar.innerHTML = `<span class="qb-muted">출처</span> <b title="새로 넣는 문항에 이 출처가 들어갑니다">${qbEsc(src || '(없음)')}</b>
     <button type="button" class="qb-btn qb-btn-sm" data-qb="src-edit" data-qb-busy>출처 바꾸기</button>`;
@@ -2538,7 +2670,7 @@ function qbRenderList() {
   qbRenderSrcBar();
   const box = document.getElementById('qbList');
   if (!box) return;
-  if (!QB.sheet) { box.innerHTML = '<div class="qb-empty">왼쪽 위에서 시험지를 고르세요.</div>'; qbUpdateDirty(); return; }
+  if (!QB.sheet) { box.innerHTML = '<div class="qb-empty">위에서 시험지를 고르세요.</div>'; QB.visibleKeys = []; qbRenderSteps(null, 0); qbUpdateDirty(); return; }
   const q = (document.getElementById('qbFilter') || {}).value || '';
   const needle = q.trim().toLowerCase();
   // 난이도·Box1·정답 중 빈 칸이 있는 문항 수 → 시트 고르기 상자에 🟡 표시
@@ -2553,17 +2685,38 @@ function qbRenderList() {
     QB.missCount[QB.sheet.name] = missN;
     const s = QB.sheets.find(x => x.name === QB.sheet.name), sel = document.getElementById('qbSheetSelect');
     const opt = s && sel ? [...sel.options].find(o => o.value === s.name) : null;
-    if (opt) opt.textContent = (missN ? '🟡 ' : '') + s.name + ' (' + s.count + ')';
+    if (opt) opt.textContent = (qbChkSheetCount(s.name) ? '⚠ ' : '') + (missN ? '🔴 ' : '') + s.name + ' (' + s.count + ')';
   } else QB.missCount[QB.sheet.name] = missN;
   const allKeys = new Set(qbListItems().map(it => it.key));
   QB.multi = new Set([...QB.multi].filter(k => allKeys.has(k)));
+  // 걸러 보기: 전체 / ⚠ 확인할 점 / 빈 칸(지문·정답) / 난이도 없음
+  const live = qbListItems().filter(it => !(it.col && (it.col.hidden || it.col.empty)));
+  const wOf = it => QB.work[it.key] || (it.col ? { v: it.col.v, f: it.col.f } : it.draft.base);
+  const isReal = it => { const w = wOf(it); return !(it.col && !w.v[1] && !w.f[1] && !w.v[5]); };
+  const cnt = {
+    all: qbListItems().length,
+    chk: live.filter(it => qbChecksOf(it).length).length,
+    miss: live.filter(it => missOf(it).length).length,
+    diff: live.filter(it => isReal(it) && qbNoDiff(wOf(it))).length
+  };
+  if (!QB.listFilter || (QB.listFilter !== 'all' && !cnt[QB.listFilter])) QB.listFilter = 'all';
+  const fb = document.getElementById('qbListFilter');
+  if (fb) fb.innerHTML = [['all', '전체', ''], ['chk', '⚠ 확인', 'chk'], ['miss', '빈 칸', 'miss'], ['diff', '난이도 –', 'diff']]
+    .filter(([k]) => k === 'all' || cnt[k])
+    .map(([k, t, c]) => `<button type="button" class="qb-lf${c ? ' qb-lf-' + c : ''}${QB.listFilter === k ? ' on' : ''}" data-qb="list-filter" data-f="${k}">${t} <b>${cnt[k]}</b></button>`).join('');
+  const passFilter = it => QB.listFilter === 'chk' ? qbChecksOf(it).length > 0 : QB.listFilter === 'miss' ? missOf(it).length > 0 :
+    QB.listFilter === 'diff' ? (!(it.col && (it.col.hidden || it.col.empty)) && isReal(it) && qbNoDiff(wOf(it))) : true;
   if (QB.sel != null && !allKeys.has(QB.sel)) QB.sel = null;
+  qbRenderSteps(cnt, live.length);
   const many = QB.multi.size > 1;
-  const rows = qbListItems().filter(it => {
+  const shown = qbListItems().filter(it => {
+    if (!passFilter(it)) return false;
     if (!needle) return true;
     const w = QB.work[it.key] || (it.col ? it.col : it.draft.base);
     return w.v.join(' ').toLowerCase().indexOf(needle) >= 0;
-  }).map(it => {
+  });
+  QB.visibleKeys = shown.map(it => it.key);
+  const rowHtml = it => {
     const w = QB.work[it.key] || (it.col ? { v: it.col.v, f: it.col.f } : it.draft.base);
     const chips = [];
     if (it.draft) chips.push(`<span class="qb-chip qb-chip-new">${it.draft.target != null ? qbColLetter(it.draft.target + 1) + '열 채움' : '새 문항'}</span>`);
@@ -2576,14 +2729,92 @@ function qbRenderList() {
     const label = qbShortId(w.v[0]) || (it.col ? qbColLetter(it.col.col + 1) + '열' : '(새 문항)');
     const miss = missOf(it);
     const dot = miss.length ? `<span class="qb-miss-dot" title="비어 있음: ${qbAttr(miss.join(', '))}" aria-label="비어 있음: ${qbAttr(miss.join(', '))}"></span>` : '';
+    const chk = qbChecksOf(it);
+    const chkChip = chk.length ? `<span class="qb-chip qb-chip-chk" title="${qbAttr(chk.join('\n'))}">${[...new Set(chk.map(qbChkIcon))].join('')} ${chk.length}</span>` : '';
+    const noDiff = !(it.col && (it.col.hidden || it.col.empty)) && isReal(it) && qbNoDiff(w);
     const stem = String(w.v[5] || '').replace(/<[^>]+>/g, '').slice(0, 40);
     const picked = many ? QB.multi.has(it.key) : QB.sel === it.key;
     return `<button type="button" class="qb-item${picked ? ' active' : ''}${many && QB.sel === it.key ? ' is-current' : ''}${it.col && it.col.hidden ? ' is-hidden' : ''}" data-qb-item="${qbAttr(it.key)}"${it.col ? ' data-drag="1"' : ''}>
-      <span class="qb-item-top">${dot}<b>${qbEsc(label)}</b><span class="qb-item-type">${qbEsc(w.v[2] || '유형 없음')}</span>${w.v[4] ? `<span class="qb-item-diff">난이도 ${qbEsc(w.v[4])}</span>` : ''}${chips.join('')}</span>
+      <span class="qb-item-top">${dot}<b>${qbEsc(label)}</b><span class="qb-item-type">${qbEsc(w.v[2] || '유형 없음')}</span>${w.v[4] ? `<span class="qb-item-diff">난이도 ${qbEsc(w.v[4])}</span>` : (noDiff ? '<span class="qb-item-diff qb-item-nodiff">난이도 –</span>' : '')}${chkChip}${chips.join('')}</span>
       <span class="qb-item-stem">${qbEsc(stem || '(질문 없음)')}</span></button>`;
-  });
-  box.innerHTML = rows.length ? rows.join('') : '<div class="qb-empty">' + (needle ? '찾는 문항이 없습니다.' : '문항이 없습니다. [＋ 문항 추가]나 [📥 가져오기]로 넣으세요.') + '</div>';
+  };
+  // 묶어 보기: 시험(18행)·출처·유형별로 접는 묶음. 자동 = 시험 정보가 있으면 시험별
+  let gb = QB.groupBy || 'auto';
+  if (gb === 'auto') gb = shown.some(it => String(wOf(it).v[17] || '').trim()) ? 'exam' : 'none';
+  let rows;
+  if (gb === 'none' || !shown.length) rows = shown.map(rowHtml);
+  else {
+    const keyOf = it => { const w = wOf(it); return gb === 'exam' ? qbExamShort(w.v[17]) : gb === 'tag' ? String(w.v[1] || '').trim() || '(출처 없음)' : String(w.v[2] || '').trim() || '(유형 없음)'; };
+    const groups = [], at = {};
+    shown.forEach(it => { const k = keyOf(it); if (!(k in at)) { at[k] = groups.length; groups.push({ k: k, items: [] }); } groups[at[k]].items.push(it); });
+    QB.groupClosed = QB.groupClosed || {};
+    rows = [];
+    groups.forEach(g => {
+      const closed = !!QB.groupClosed[gb + '|' + g.k] && !g.items.some(it => it.key === QB.sel);
+      const nChk = g.items.filter(it => qbChecksOf(it).length).length;
+      rows.push(`<button type="button" class="qb-grp" data-qb="grp-toggle" data-g="${qbAttr(gb + '|' + g.k)}" aria-expanded="${closed ? 'false' : 'true'}"><span>${closed ? '▸' : '▾'} ${qbEsc(g.k)}</span><span class="qb-grp-n">${nChk ? `<span class="qb-grp-chk">확인 ${nChk}</span> / ` : ''}${g.items.length}</span></button>`);
+      if (!closed) g.items.forEach(it => rows.push(rowHtml(it)));
+    });
+  }
+  box.innerHTML = rows.length ? rows.join('') : '<div class="qb-empty">' + (needle || QB.listFilter !== 'all' ? '찾는 문항이 없습니다.' : '문항이 없습니다. [＋ 문항 추가]나 [📥 가져오기]로 넣으세요.') + '</div>';
   qbUpdateDirty();
+}
+// "2024 고1 2학기 기말 광문고등학교 · YBM(박준언)" → "광문고 · 2024 고1 2학기 기말"
+function qbExamShort(exam) {
+  const e = String(exam || '').split(' · ')[0].trim();
+  if (!e) return '(시험 정보 없음)';
+  const m = e.match(/^(.*?)\s*([가-힣A-Za-z]+?)(?:여자)?(고등학교|중학교)$/);
+  if (!m) return e;
+  return m[2] + (m[3] === '고등학교' ? '고' : '중') + ' · ' + m[1];
+}
+// 위쪽 작업 단계: 1 가져오기 → 2 검토(확인할 점) → 3 난이도·정답(표) → 4 시험 시트로 옮기기(분류 시트만)
+function qbRenderSteps(cnt, liveN) {
+  const nav = document.getElementById('qbSteps');
+  if (!nav) return;
+  const staging = QB.sheet && qbIsStaging(QB.sheet.name);
+  const cur = QB.view === 'table' ? 3 : (QB.listFilter === 'chk' ? 2 : 0);
+  const left = cnt ? (cnt.diff + cnt.miss) : 0;
+  const st = [
+    [1, '가져오기', '', 'import'],
+    [2, '검토', cnt && cnt.chk ? String(cnt.chk) : (cnt ? '끝' : ''), 'review'],
+    [3, '난이도·정답', cnt ? (left ? left + ' 남음' : '끝') : '', 'fill'],
+    [4, '시험 시트로 옮기기', staging && liveN ? liveN + '문항' : '', 'move']
+  ];
+  nav.innerHTML = st.map(([n, t, badge, act]) => {
+    const dis = !QB.sheet || (n === 4 && !staging);
+    const hot = n === 2 && cnt && cnt.chk;
+    return `<button type="button" class="qb-step${cur === n ? ' on' : ''}" data-qb="step" data-step="${act}"${dis ? ' disabled' : ''}${n === 4 && !staging ? ' title="분류 시트(분류_…)에서만 씁니다"' : ''}>
+      <span class="qb-step-n">${n}</span>${t}${badge ? ` <span class="qb-step-b${hot ? ' hot' : ''}">${qbEsc(badge)}</span>` : ''}</button>`;
+  }).join('');
+}
+function qbApplyLayoutState() {
+  const lay = document.getElementById('qbLayout');
+  if (!lay) return;
+  lay.classList.toggle('prev-closed', !!QB.prevClosed && QB.view !== 'table');
+  lay.classList.toggle('is-table', QB.view === 'table');
+  document.querySelectorAll('#qbankPage [data-qb="view"]').forEach(b => b.classList.toggle('active', (QB.view || 'list') === b.dataset.v));
+}
+// 지금 목록에 보이는 순서로 이전·다음 문항
+function qbNav(d) {
+  const ks = QB.visibleKeys || [];
+  if (!ks.length) return;
+  let i = ks.indexOf(QB.sel);
+  i = i < 0 ? (d > 0 ? 0 : ks.length - 1) : Math.min(ks.length - 1, Math.max(0, i + d));
+  qbSelect(ks[i]);
+  const el = document.querySelector(`#qbList [data-qb-item="${CSS.escape(ks[i])}"]`);
+  if (el) el.scrollIntoView({ block: 'nearest' });
+}
+function qbChkDoneNext() {
+  const ks = QB.visibleKeys || [], i = ks.indexOf(QB.sel);
+  const next = i >= 0 ? (ks[i + 1] || ks[i - 1] || null) : null;
+  qbChkDone(QB.sel);
+  if (next != null && next !== QB.sel) qbSelect(next);
+}
+function qbStep(act) {
+  if (act === 'import') { qbImportDialog(); return; }
+  if (act === 'review') { QB.view = 'list'; QB.listFilter = 'chk'; qbApplyLayoutState(); qbRenderList(); if (QB.visibleKeys && QB.visibleKeys.length && !QB.visibleKeys.includes(QB.sel)) qbSelect(QB.visibleKeys[0]); else qbRenderForm(); return; }
+  if (act === 'fill') { QB.view = 'table'; QB.listFilter = 'diff'; qbApplyLayoutState(); qbRenderList(); qbRenderForm(); return; }
+  if (act === 'move') qbStageMoveDialog();
 }
 function qbUpdateDirty() {
   const n = qbDirtyKeys().length;
@@ -2627,6 +2858,7 @@ function qbFieldHtml(key, r, w, o) {
 function qbRenderForm() {
   const main = document.getElementById('qbMain');
   if (!main) return;
+  if (QB.view === 'table') { qbRenderTable(main); return; }
   if (QB.multi.size > 1) { qbRenderMultiForm(main); qbRenderPreview(); return; }
   const key = QB.sel;
   const w = key != null ? qbWork(key) : null;
@@ -2641,12 +2873,16 @@ function qbRenderForm() {
   const fields = r => qbFieldHtml(key, r, w, o);
   const showBox = r => w.v[r] || w.f[r] || r === 6 || (w.extraBoxes || 0) >= r - 6;
   const warns = qbValidate(key);
+  const it0 = qbListItems().find(x => x.key === String(key));
+  const checks = it0 ? qbChecksOf(it0) : [];
   main.innerHTML = `
     <div class="qb-sticky">
     <div class="qb-form-head">
       <div><div class="qb-form-title">${qbEsc(qbShortId(w.v[0]) || '(ID 없음)')} <span class="qb-muted">${qbEsc(w.v[2] || '')}</span></div>
         <div class="qb-muted qb-where">${where}</div></div>
       <div class="qb-form-actions">
+        <button type="button" class="qb-btn" data-qb="nav" data-d="-1" title="이전 문항 (K)">← 이전</button>
+        <button type="button" class="qb-btn" data-qb="nav" data-d="1" title="다음 문항 (J)">다음 →</button>
         ${col && !col.empty ? `<button type="button" class="qb-btn" data-qb="${col.hidden ? 'unhide' : 'hide'}" data-qb-busy title="${col.hidden ? '출처를 되살려 출제 목록에 다시 나오게 합니다' : '출처를 메모로 옮겨 출제 목록에서 뺍니다 (열은 지우지 않음)'}">${col.hidden ? '되살리기' : '숨기기'}</button>` : ''}
         ${draft ? '<button type="button" class="qb-btn" data-qb="drop-draft">이 새 문항 버리기</button>' : `<button type="button" class="qb-btn" data-qb="revert" ${qbChangedRows(key).length ? '' : 'disabled'}>되돌리기</button>`}
         <button type="button" class="qb-btn qb-btn-primary" data-qb="save-one" data-qb-busy ${qbIsDirty(key) ? '' : 'disabled'}>저장</button>
@@ -2656,6 +2892,8 @@ function qbRenderForm() {
     <div id="qbToolPop" class="qb-toolpop" hidden></div>
     </div>
     ${col && col.hidden ? `<div class="qb-note">숨긴 문항입니다. 원래 출처: <b>${qbEsc(col.hiddenSource)}</b></div>` : ''}
+    ${checks.length ? `<div class="qb-checks"><div class="qb-checks-head"><b>⚠ 가져오기에서 확인할 점</b><span class="qb-checks-btns"><button type="button" class="qb-btn qb-btn-sm" data-qb="chk-done" title="⚠ 표시만 지웁니다">✓ 확인 완료</button><button type="button" class="qb-btn qb-btn-sm qb-btn-warn" data-qb="chk-next" title="⚠ 표시를 지우고 다음 문항으로">확인 완료하고 다음 →</button></span></div>
+      <ul>${checks.map(x => `<li><span class="qb-chk-ic">${qbChkIcon(x)}</span>${qbEsc(x)}</li>`).join('')}</ul></div>` : ''}
     ${warns.length ? `<div class="qb-warn">${warns.map(x => '• ' + qbEsc(x)).join('<br>')}</div>` : ''}
     <div class="qb-grid4">${fields(0)}${fields(1)}${fields(2)}${fields(4)}</div>
     ${fields(3)}
@@ -2679,6 +2917,103 @@ function qbRenderForm() {
     <datalist id="qbSourceList">${qbSourceOptions()}</datalist>`;
   main.querySelectorAll('textarea.qb-ta').forEach(qbAutoGrow);
   qbRenderPreview();
+}
+/* ---------- 표 보기: 여러 문항을 한꺼번에 ----------
+ * 왼쪽 목록과 같은 걸러 보기·찾기를 따릅니다. 난이도·유형·정답·출처는 칸에서 바로 고치고,
+ * 줄을 골라(Shift로 범위) 위 줄에서 한꺼번에 넣습니다. 저장은 [모두 저장].
+ */
+function qbTableWork(key) { return QB.work[key] || qbOrig(key); }
+// keep: 넣기·고르기 뒤에는 줄을 그대로 둡니다(걸러 보기에서 빠져도 바로 사라지지 않게).
+function qbRenderTable(main, keep) {
+  const all = new Set(qbListItems().filter(it => !(it.col && it.col.empty)).map(it => it.key));
+  const keys = (keep && QB.tableKeys ? QB.tableKeys : (QB.visibleKeys || [])).filter(k => all.has(k));
+  QB.tableKeys = keys;
+  QB.tsel = new Set([...(QB.tsel || [])].filter(k => keys.includes(k)));
+  const types = qbTypeOptions();
+  const nSel = QB.tsel.size;
+  const row = k => {
+    const w = qbTableWork(k), it = qbListItems().find(x => x.key === k);
+    const label = qbShortId(w.v[0]) || (it && it.col ? qbColLetter(it.col.col + 1) + '열' : '(새 문항)');
+    const chk = it ? qbChecksOf(it) : [];
+    const essay = /서술형/.test(w.v[2] || '');
+    const cell = (r, cls, ph) => w.f[r] ? `<span class="qb-muted" title="${qbAttr(w.f[r])}">🔗 연결</span>`
+      : `<input type="text" class="${cls}" data-tbk="${qbAttr(k)}" data-row="${r}" value="${qbAttr(w.v[r] || '')}" placeholder="${ph || ''}" aria-label="${qbAttr(label + ' ' + QB_FIELDS[r].label)}">`;
+    const changed = qbChangedRows(k).length || qbIsDraft(k);
+    const state = [chk.length ? `<span class="qb-chip qb-chip-chk" title="${qbAttr(chk.join('\n'))}">${[...new Set(chk.map(qbChkIcon))].join('')} ${chk.length}</span>` : '',
+      !String(w.v[15] || '').trim() && !w.f[15] ? '<span class="qb-chip qb-chip-off">정답 없음</span>' : '',
+      changed ? '<span class="qb-chip qb-chip-dirty">수정됨</span>' : ''].join('');
+    return `<tr class="${QB.tsel.has(k) ? 'on' : ''}">
+      <td><input type="checkbox" data-tsel="${qbAttr(k)}"${QB.tsel.has(k) ? ' checked' : ''} aria-label="${qbAttr(label)} 고르기"></td>
+      <td><button type="button" class="qb-tb-link" data-qb="tb-open" data-k="${qbAttr(k)}" title="이 문항 열기">${qbEsc(label)}</button></td>
+      <td>${w.f[2] ? '🔗' : `<input type="text" class="qb-tc-type" data-tbk="${qbAttr(k)}" data-row="2" value="${qbAttr(w.v[2] || '')}" list="qbTbTypes" aria-label="유형">`}</td>
+      <td>${cell(4, 'qb-tc-num', '–')}</td>
+      <td>${cell(15, essay ? 'qb-tc-ans wide' : 'qb-tc-ans', '?')}</td>
+      <td><div class="qb-tc-stem" title="${qbAttr(String(w.v[5] || '').replace(/<[^>]+>/g, ''))}">${qbEsc(String(w.v[5] || '').replace(/<[^>]+>/g, '').slice(0, 80))}</div></td>
+      <td>${cell(1, 'qb-tc-src', '')}</td>
+      <td class="qb-tc-state">${state}</td></tr>`;
+  };
+  main.innerHTML = `
+    <div class="qb-tb-bar">
+      <b>${nSel ? '고른 ' + nSel + '문항' : '줄을 고르면 한꺼번에 넣을 수 있어요'}</b>
+      <label>난이도 <input type="text" id="qbTbDiff" class="qb-tc-num" placeholder="1~15"></label>
+      <label>유형 <input type="text" id="qbTbType" class="qb-tc-type" list="qbTbTypes" placeholder="그대로"></label>
+      <label>출처 <input type="text" id="qbTbSrc" class="qb-tc-src" placeholder="그대로"></label>
+      <button type="button" class="qb-btn qb-btn-primary" data-qb="tb-apply"${nSel ? '' : ' disabled'}>한꺼번에 넣기</button>
+      <button type="button" class="qb-btn" data-qb="tb-done"${nSel ? '' : ' disabled'} title="고른 문항의 ⚠ 확인할 점을 지웁니다">확인 완료로 표시</button>
+      <span class="qb-muted">${keys.length}문항 · Shift+클릭으로 범위 고르기 · 칸은 바로 입력 · 저장은 [모두 저장]</span>
+    </div>
+    <datalist id="qbTbTypes">${types}</datalist>
+    <div class="qb-tb-wrap"><table class="qb-tb-table">
+      <thead><tr><th><input type="checkbox" data-tsel="*" aria-label="모두 고르기"${keys.length && nSel === keys.length ? ' checked' : ''}></th><th>문항</th><th>유형</th><th>난이도</th><th>정답</th><th>질문</th><th>출처</th><th>상태</th></tr></thead>
+      <tbody>${keys.length ? keys.map(row).join('') : '<tr><td colspan="8" class="qb-empty">보여 줄 문항이 없습니다. 왼쪽 걸러 보기를 바꿔 보세요.</td></tr>'}</tbody>
+    </table></div>
+    <div class="qb-muted" style="margin-top:6px">서술형 정답: <b>||</b> 빈칸 구분 · <b>/</b> 같은 칸의 다른 정답 · <b>[가/나]</b> 낱말만 바꿔도 정답</div>`;
+}
+function qbTableCell(el) {
+  const k = el.dataset.tbk, r = Number(el.dataset.row);
+  const w = qbWork(k);
+  if (!w || w.f[r]) return;
+  w.v[r] = el.value;
+  const tr = el.closest('tr');
+  if (tr && !tr.querySelector('.qb-chip-dirty')) { const st = tr.querySelector('.qb-tc-state'); if (st) st.insertAdjacentHTML('beforeend', '<span class="qb-chip qb-chip-dirty">수정됨</span>'); }
+  qbUpdateDirty();
+  qbRefreshListItem(k);
+}
+function qbTableSel(el, e) {
+  const keys = [...document.querySelectorAll('#qbMain [data-tsel]')].map(x => x.dataset.tsel).filter(x => x !== '*');
+  QB.tsel = QB.tsel || new Set();
+  if (el.dataset.tsel === '*') { QB.tsel = el.checked ? new Set(keys) : new Set(); }
+  else {
+    const k = el.dataset.tsel;
+    if (e && e.shiftKey && QB.tAnchor != null && keys.includes(QB.tAnchor)) {
+      const a = keys.indexOf(QB.tAnchor), b = keys.indexOf(k);
+      keys.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => { if (el.checked) QB.tsel.add(x); else QB.tsel.delete(x); });
+    } else { if (el.checked) QB.tsel.add(k); else QB.tsel.delete(k); }
+    QB.tAnchor = k;
+  }
+  const y = document.getElementById('qbMain').scrollTop, wrap = document.querySelector('#qbMain .qb-tb-wrap'), wy = wrap ? wrap.scrollTop : 0;
+  qbRenderTable(document.getElementById('qbMain'), true);
+  document.getElementById('qbMain').scrollTop = y;
+  const w2 = document.querySelector('#qbMain .qb-tb-wrap'); if (w2) w2.scrollTop = wy;
+}
+function qbTableApply() {
+  const vals = {};
+  [[4, 'qbTbDiff'], [2, 'qbTbType'], [1, 'qbTbSrc']].forEach(([r, id]) => { const el = document.getElementById(id); const v = el ? el.value.trim() : ''; if (v) vals[r] = v; });
+  if (!Object.keys(vals).length) { showToast('넣을 값(난이도·유형·출처)을 하나 이상 적어 주세요.', 'error'); return; }
+  if (vals[4] && !(Number(vals[4]) >= 1 && Number(vals[4]) <= 15)) { showToast('난이도는 1~15로 적어 주세요.', 'error'); return; }
+  let n = 0, skipped = 0;
+  [...(QB.tsel || [])].forEach(k => { const w = qbWork(k); if (!w) return; let t = false; Object.keys(vals).forEach(r => { if (w.f[r]) { skipped++; return; } w.v[r] = vals[r]; t = true; }); if (t) n++; });
+  qbRenderList(); qbRenderTable(document.getElementById('qbMain'), true);
+  showToast(`${n}문항에 넣었습니다.${skipped ? ' (🔗 연결 칸 ' + skipped + '개는 건너뜀)' : ''} [모두 저장]을 눌러야 시트에 들어갑니다.`, 'info');
+}
+function qbTableDone() {
+  let n = 0;
+  [...(QB.tsel || [])].forEach(k => {
+    if (qbIsDraft(k)) { const d = QB.drafts.find(x => x.key === k); if (d && d.warnings.length) { d.warnings = []; n++; } }
+    else { const w = qbTableWork(k); const id = String(w.v[0] || ''); if (qbChkGet(QB.sheet.name, id).length) { qbChkSet(QB.sheet.name, id, []); n++; } }
+  });
+  qbRenderSheetTree(); qbRenderList(); qbRenderTable(document.getElementById('qbMain'), true);
+  showToast(n ? `${n}문항의 확인할 점을 지웠습니다.` : '고른 문항에 확인할 점이 없습니다.', 'info');
 }
 function qbTypeOptions() {
   const set = new Set(Object.values(QB_STD_TYPES).concat(['불일치', '일치', '지칭', '서술형', '영영풀이']));
@@ -2708,7 +3043,8 @@ function qbValidate(key) {
   }
   if (!val(1)) out.push('출처가 비어 있으면 저장해도 출제 목록에 나오지 않습니다.');
   if (!val(2)) out.push('유형이 비어 있습니다.');
-  if (!val(4)) out.push('난이도가 비어 있습니다.');
+  // 난이도가 빈 것은 목록의 회색 '난이도 –'와 [난이도 없음] 걸러 보기로 알려 줍니다(여기서는 숫자 형식만 확인).
+  if (!val(4)) { /* 비어 있음: 경고 상자에 넣지 않음 */ }
   else if (!w.f[4] && !(Number(w.v[4]) >= 1 && Number(w.v[4]) <= 15)) out.push('난이도는 1~15 사이 숫자로 넣어 주세요.');
   if (!val(15)) out.push('정답이 비어 있습니다.');
   // 태그 짝 확인
@@ -2723,9 +3059,7 @@ function qbValidate(key) {
     });
   }
   if (bad.length) out.push('여닫는 태그 짝이 맞지 않습니다: ' + bad.slice(0, 4).join(', '));
-  const d = QB.drafts.find(x => x.key === key);
-  if (d && d.warnings && d.warnings.length) d.warnings.forEach(x => { if (x === '정답이 없습니다.' && val(15)) return; out.push('[분석] ' + x); });
-  return out;
+  return out;      // 가져오기 분석 결과는 위 '확인할 점' 상자에 따로 보여 줍니다.
 }
 
 /* ---------- 칸 값 읽기 (연결 수식은 지금 화면의 값으로 따라갑니다: 저장 전 문항끼리도 연결이 보이게) ---------- */
@@ -2755,6 +3089,14 @@ function qbVal(key, r, depth) {
 }
 
 /* ---------- 미리보기 ---------- */
+// 인쇄 크기(91mm 단)가 미리보기 칸보다 넓으면 통째로 줄여서 보여 줍니다(줄 바뀜 위치는 그대로).
+function qbFitPaper(box) {
+  const paper = box && box.querySelector('.qb-paper'), pr = paper && paper.querySelector('.qb-print');
+  if (!pr) return;
+  pr.style.zoom = '';
+  const avail = paper.clientWidth - 20, need = pr.offsetWidth;
+  if (need > avail && avail > 80) pr.style.zoom = String(Math.max(0.6, avail / need).toFixed(3));
+}
 function qbRenderPreview() {
   const box = document.getElementById('qbPreview');
   if (!box) return;
@@ -2774,6 +3116,7 @@ function qbRenderPreview() {
       <div class="qb-paper"><div class="qb-print">${ph}</div></div>` +
       (QB.showAns ? `<div class="qb-prev-ans"><b>정답</b> ${/^[1-5]$/.test(ans0) ? '①②③④⑤'[Number(ans0) - 1] : qbEsc(ans0 || '(없음)')}</div>` +
         (val(16) ? `<div class="qb-prev-exp"><b>해설</b><div>${sanitizeInlineHTML(val(16))}</div></div>` : '') : '');
+    qbFitPaper(box);
     return;
   }
   try { html = generateOnlineViewHtml(q).replace(/<div class="op-font-bar">[\s\S]*?<\/div>/, ''); }
@@ -3003,6 +3346,8 @@ function qbSelect(key) {
 
 /* ---------- 여러 문항 고르기 (Shift: 범위 · Ctrl/⌘: 하나씩 더하기·빼기) ---------- */
 function qbClickItem(key, e) {
+  // 표 보기에서 목록을 누르면 그 문항을 하나씩 보기로 엽니다.
+  if (QB.view === 'table' && !e.shiftKey && !e.ctrlKey && !e.metaKey) { QB.view = 'list'; qbApplyLayoutState(); }
   const shown = [...document.querySelectorAll('#qbList [data-qb-item]')].map(x => x.dataset.qbItem);
   const add = e.ctrlKey || e.metaKey;
   if (e.shiftKey && QB.anchor != null && shown.indexOf(QB.anchor) !== -1) {
@@ -3290,6 +3635,11 @@ function qbSave(keys, opt) {
     const savedDrafts = {};
     (res.saved || []).forEach(s => { if (s.temp) savedDrafts[s.temp] = s.col; });
     keys.forEach(k => {
+      if (qbIsDraft(k) && savedDrafts[k] != null) {
+        const d = QB.drafts.find(x => x.key === k), w = QB.work[k];
+        const live = d && w ? qbChkLive(d.warnings, w) : [];
+        if (live.length) qbChkSet(name, String(w.v[0] || ''), live);
+      }
       if (qbIsDraft(k)) { QB.drafts = QB.drafts.filter(d => d.key !== k); delete QB.work[k]; }
       else delete QB.work[k];
     });
@@ -3658,6 +4008,9 @@ function qbStageMoveRun() {
     qbCall('qbMoveQuestions', [name, on.map(r => ({ col: r.col, target: r.target, base: r.base, source: r.source })), { create: true }]).then(res => {
       qbBusy(false);
       qbCloseModal();
+      // 확인할 점을 새 시트·새 ID로 옮깁니다.
+      const idOf = {}; on.forEach(r => { idOf[r.col] = String(r.id || ''); });
+      res.moved.forEach(m => { const old = idOf[m.from], list = old ? qbChkGet(name, old) : []; if (list.length) { qbChkSet(m.target, String(m.id).replace(/^'/, ''), list); qbChkSet(name, old, []); } });
       QB.sheet = res.sheet; QB.work = {}; QB.drafts = []; QB.sel = null; QB.multi = new Set();
       qbRenderList(); qbRenderForm();
       qbAfterBankChange();
@@ -4072,6 +4425,8 @@ function qbBind() {
   qbBindPdfDrop(page);
   page.addEventListener('change', e => {
     if (e.target.id === 'qbSheetSelect') qbOpenSheet(e.target.value);
+    if (e.target.id === 'qbGroupBy') { QB.groupBy = e.target.value; try { localStorage.setItem('k2qbGroupBy', QB.groupBy); } catch (er) {} qbRenderList(); }
+    if (e.target.dataset && e.target.dataset.tbk != null) qbTableCell(e.target);
     if (e.target.id === 'qbShowAns') { QB.showAns = e.target.checked; qbRenderPreview(); }
     if (e.target.id === 'qbPdfFile') { qbImportFiles(e.target.files); e.target.value = ''; }
     const bk = e.target.closest && e.target.closest('[data-bulk]');
@@ -4088,7 +4443,9 @@ function qbBind() {
     }
   });
   page.addEventListener('input', e => {
-    if (e.target.id === 'qbFilter') { qbRenderList(); return; }
+    if (e.target.id === 'qbFilter') { qbRenderList(); if (QB.view === 'table') qbRenderForm(); return; }
+    if (e.target.id === 'qbSheetFind') { qbRenderSheetTree(); return; }
+    if (e.target.dataset && e.target.dataset.tbk != null && e.target.tagName === 'INPUT') { qbTableCell(e.target); return; }
     if (e.target.closest && e.target.closest('#qbStageOut')) { qbStageOnInput(e.target); return; }
     const bk = e.target.closest && e.target.closest('[data-bulk]');
     if (bk && e.target.dataset.b === 'text') { qbBulkRender(Number(bk.dataset.bulk)); return; }
@@ -4103,7 +4460,16 @@ function qbBind() {
     if ((e.shiftKey || e.ctrlKey || e.metaKey) && e.target.closest('[data-qb-item]')) e.preventDefault();
   });
   qbBindDrag(page);
-  window.addEventListener('resize', () => { clearTimeout(QB.fitT); QB.fitT = setTimeout(qbFitLayout, 120); });
+  window.addEventListener('resize', () => { clearTimeout(QB.fitT); QB.fitT = setTimeout(() => { qbFitLayout(); qbFitPaper(document.getElementById('qbPreview')); }, 120); });
+  document.addEventListener('keydown', e => {
+    // J/K: 이전·다음 문항 (입력 중이거나 창이 떠 있으면 무시)
+    if (e.ctrlKey || e.metaKey || e.altKey || !page.offsetParent) return;
+    const t = e.target, tag = t && t.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (t && t.isContentEditable)) return;
+    if (!document.getElementById('qbModal').hidden || QB.view === 'table') return;
+    if (e.key === 'j' || e.key === 'J') { e.preventDefault(); qbNav(1); }
+    else if (e.key === 'k' || e.key === 'K') { e.preventDefault(); qbNav(-1); }
+  });
   page.addEventListener('keydown', e => {
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === 's' || e.key === 'S')) {
@@ -4119,6 +4485,7 @@ function qbBind() {
     if (e.key === 'Escape' && !document.getElementById('qbModal').hidden) qbCloseModal();
   });
   page.addEventListener('click', e => {
+    if (e.target.dataset && e.target.dataset.tsel != null) { qbTableSel(e.target, e); return; }
     const item = e.target.closest('[data-qb-item]');
     if (item) { if (!QB.suppressClick) qbClickItem(item.dataset.qbItem, e); return; }
     const tag = e.target.closest('.qb-tb');
@@ -4155,6 +4522,19 @@ function qbBind() {
     else if (act === 'save-all') qbSave(qbDirtyKeys());
     else if (act === 'save-one' && key != null) qbSave([key]);
     else if (act === 'revert' && key != null) { delete QB.work[key]; qbRenderList(); qbRenderForm(); }
+    else if (act === 'chk-done') qbChkDone(QB.sel);
+    else if (act === 'chk-next') qbChkDoneNext();
+    else if (act === 'nav') qbNav(Number(b.dataset.d));
+    else if (act === 'step') qbStep(b.dataset.step);
+    else if (act === 'sheet-toggle') qbSheetPanel((document.getElementById('qbSheetPanel') || {}).hidden);
+    else if (act === 'sheet-open') { const sel = document.getElementById('qbSheetSelect'); if (sel) sel.value = b.dataset.name; qbOpenSheet(b.dataset.name); }
+    else if (act === 'grp-toggle') { QB.groupClosed = QB.groupClosed || {}; QB.groupClosed[b.dataset.g] = !QB.groupClosed[b.dataset.g]; qbRenderList(); }
+    else if (act === 'prev-toggle') { QB.prevClosed = !QB.prevClosed; try { localStorage.setItem('k2qbPrevClosed', QB.prevClosed ? '1' : '0'); } catch (e) {} qbApplyLayoutState(); if (!QB.prevClosed) qbRenderPreview(); }
+    else if (act === 'view') { QB.view = b.dataset.v === 'table' ? 'table' : 'list'; qbApplyLayoutState(); qbRenderList(); qbRenderForm(); }
+    else if (act === 'tb-apply') qbTableApply();
+    else if (act === 'tb-done') qbTableDone();
+    else if (act === 'tb-open') { QB.view = 'list'; qbApplyLayoutState(); qbSelect(b.dataset.k); }
+    else if (act === 'list-filter') { QB.listFilter = b.dataset.f; qbRenderList(); if (QB.view === 'table') qbRenderForm(); }
     else if (act === 'drop-draft' && key != null) showCustomConfirm('이 새 문항을 버릴까요? (시트에는 아직 저장되지 않았습니다)', () => qbDropDraft(key));
     else if (act === 'stage-move') qbStageMoveDialog();
     else if (act === 'stage-run') qbStageMoveRun();
