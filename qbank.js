@@ -1143,6 +1143,29 @@ function qbHwpGuessType(stem) {
   if (/않은|없는/.test(s)) return '불일치';
   return '';
 }
+// 서술형 정답 → 사이트 채점 형식
+//   빈칸이 여럿이면 || 로 나눔 (학생 화면에 (A)(B)(C) 입력칸이 따로 생김 — 앞의 "(A)"·"(1)"·"ⓐ:" 표시는 뺌)
+//   한 칸의 다른 정답은 / 로 나눔 ("study 또는 try" → "study / try", "classifying(or classification)" → "classifying / classification")
+//   낱말 하나만 바꿔도 되면 [ ] ("would [will]" → "[would/will]", "assess(judge)" → "[assess/judge]")
+//   문장 가운데 괄호 낱말은 넣어도 안 넣어도 정답 ("posted (all) the" → "posted [all/] the")
+function qbHwpEssayAnswer(lines) {
+  const warn = [];
+  const parts = lines.map(x => String(x || '').replace(/<\/?[a-z]+>/g, '').replace(/[“”]/g, '"').replace(/[‘’]/g, "'").trim()).filter(Boolean)
+    .map(l => l.replace(/^\s*(?:\(\s*[A-Za-z0-9]\s*\)|[ⓐ-ⓩ①-⑳㉠-㉻])(?![-–~])\s*[:：,.]?\s*/, ''));   // "(B)-(D)-(A)" 순서 답은 그대로
+  const out = parts.map(l => {
+    let x = l;
+    if (/\S\/\S/.test(x.replace(/\[[^\]]*\]/g, ''))) warn.push('서술형 정답에 띄어 쓰지 않은 / 가 있습니다. / 는 "다른 정답" 구분이라 [가/나]로 고쳐 주세요: ' + l);
+    x = x.replace(/\s*\(\s*or\s+([^)]+)\)/gi, (m, a) => ' / ' + a.trim());
+    x = x.replace(/\s+또는\s+/g, ' / ');
+    x = x.replace(/([A-Za-z']+)\s*\[\s*([A-Za-z' ]+?)\s*\]/g, '[$1/$2]');
+    x = x.replace(/([A-Za-z']+)\(([A-Za-z' ]+)\)/g, '[$1/$2]');
+    x = x.replace(/(\s)\(([A-Za-z' ]+)\)(?=\s+[A-Za-z])/g, '$1[$2/]');
+    if (/\([^)]*\)/.test(x)) warn.push('서술형 정답의 괄호 뜻(다른 정답인지, 빼도 되는지)을 확인해 주세요: ' + l);
+    if (/[가-힣]{2,}/.test(x) && !/[A-Za-z]{3,}/.test(x)) warn.push('우리말 답은 글자가 조금만 달라도 오답이 됩니다. 확인해 주세요.');
+    return x.replace(/\s+/g, ' ').trim();
+  });
+  return { answer: out.join(' || '), warn: warn };
+}
 const QB_HWP_WRITE = /쓰시오|완성하시오|서술하시오|고쳐\s*쓰|배열하시오|찾아\s*(쓰|적)|영작|영어로\s*(옮기|쓰)|조건.*맞게|답하시오\.?$/;
 function qbHwpParse(doc, fileName, opts) {
   opts = opts || {};
@@ -1189,7 +1212,7 @@ function qbHwpParse(doc, fileName, opts) {
       // 묶음 뒤에 "다음 …"으로 시작하는 새 문항이 오면 묶음이 끝난 것입니다("윗글"을 가리키면 묶음 문항).
       // 묶음 문항은 꼬리표가 없거나 "윗글"을 가리킵니다. 제 꼬리표를 단 새 문항이 오면 묶음이 끝납니다.
       if (group && group.head && tg.tag && !/윗\s*글|위\s*글/.test(tg.stem)) group = null;
-      q = { stemRaw: tg.stem, tag: tg.tag, answer: qbHwpAnswer(p.endnote), boxes: [], own: [], options: [], group: group, picture: !!p.picture };
+      q = { stemRaw: tg.stem, tag: tg.tag, answer: qbHwpAnswer(p.endnote), answerLines: p.endnote, boxes: [], own: [], options: [], group: group, picture: !!p.picture };
       if (!q.tag && group) q.tag = group.tag;
       if (group && !group.head) { group.head = q; q.boxes = pending || []; pending = null; }
       items.push(q);
@@ -1271,6 +1294,14 @@ function qbHwpParse(doc, fileName, opts) {
     it.options.slice(0, 5).forEach((o, i) => { v[10 + i] = qbCleanOption(o, type); });
     if (it.options.length > 5) warnings.push('선택지가 5개보다 많습니다.');
     if (it.options.length && it.options.length < 5 && type !== '서술형') warnings.push('선택지를 ' + it.options.length + '개만 찾았습니다.');
+    // 객관식(①~⑤)이 아니면 서술형 채점 형식으로 바꿉니다.
+    if (it.answerLines && !/^[\d,]+$/.test(it.answer || '')) {
+      const ea = qbHwpEssayAnswer(it.answerLines);
+      it.answer = ea.answer;
+      ea.warn.forEach(w => warnings.push(w));
+      // 사이트는 유형이 '서술형'일 때만 글로 채점하므로, 글 답이면 유형을 서술형으로 맞춥니다.
+      if (type !== '서술형') { if (type) warnings.push('정답이 글이라 유형을 "' + type + '" → 서술형으로 바꿨습니다.'); type = '서술형'; v[2] = type; const k = warnings.indexOf('유형을 정하지 못했습니다.'); if (k >= 0) warnings.splice(k, 1); }
+    }
     v[15] = it.answer || '';
     if (!v[15]) warnings.push('정답(미주)이 없습니다.');
     if (!v[6] && !link) warnings.push('지문이 비어 있습니다.');
