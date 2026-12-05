@@ -65,7 +65,7 @@ const PUBLIC_API_ = new Set([
   'adminDiagnoseVocabPoints',
   'adminRunPointsQueue',
   // 문제은행 편집기 (관리자)
-  'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions',
+  'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
   // 과제 삭제·완료 처리 (관리자 · 배부기록)
   'deleteAssignments', 'adminCompleteAssignments',
   // 자동 포인트: 제출 직후 화면이 부르는 처리 신호
@@ -82,7 +82,7 @@ const ADMIN_API_ = new Set([
   'loadWeeklyStudentBundle', 'updateMasterIndex', 'getWeeklyReportData',
   'getQuestionMetaIndex', 'getStudentQuestionStats', 'loadWeeklyStudentStats', 'getAssignmentResult',
   'deleteWord',
-  'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions',
+  'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
   'deleteAssignments', 'adminCompleteAssignments'
 ]);
 
@@ -4711,6 +4711,39 @@ function _qbUsedQids_(qids) {
  * 같은 묶음(장문)의 연결 수식은 함께 옮기면 새 열을 가리키게, 아니면 값으로 바꿉니다.
  */
 function _qbIsStaging_(name) { return /^분류_/.test(String(name || '')); }
+// 분류 시트("분류_…")의 문항 열을 정말로 지웁니다. 분류 시트는 출제 목록에 나오지 않아 풀이 기록이 없으므로 안전합니다.
+// (보통 시트는 열을 지우면 뒤 문항의 QID가 밀리므로 숨기기만 씁니다.)
+// 남는 문항이 지울 열을 수식(=B1 등 묶음 연결)으로 가리키면 지우지 않고 알려 줍니다.
+function qbDeleteStagingCols(name, cols) {
+  _guardDirect_();
+  return _withLock_(() => {
+    const sheet = _qbSheet_(name);
+    if (!_qbIsStaging_(sheet.getName())) throw new Error('분류 시트("분류_"로 시작하는 시트)에서만 지울 수 있습니다. 보통 시트는 숨기기를 쓰십시오.');
+    const last = sheet.getLastColumn();
+    const del = [...new Set((Array.isArray(cols) ? cols : [cols]).map(Number))].filter(c => Number.isSafeInteger(c) && c >= 1 && c < last);
+    if (!del.length) throw new Error('지울 문항을 고르십시오.');
+    const delSet = new Set(del.map(c => c + 1));        // 시트 열 번호(1부터)
+    const nRows = Math.max(QB_ROWS, sheet.getLastRow());
+    const fm = sheet.getRange(1, 1, nRows, last).getFormulas();
+    const colNum = s => s.split('').reduce((a, ch) => a * 26 + ch.charCodeAt(0) - 64, 0);
+    const blocked = [];
+    for (let c = 2; c <= last; c++) {
+      if (delSet.has(c)) continue;
+      for (let r = 0; r < nRows; r++) {
+        const f = fm[r][c - 1];
+        if (!f) continue;
+        const refs = f.toUpperCase().match(/\$?([A-Z]{1,3})\$?\d+/g) || [];
+        if (refs.some(x => delSet.has(colNum(x.replace(/[^A-Z]/g, ''))))) { blocked.push(c - 1); break; }
+      }
+    }
+    if (blocked.length) throw new Error('지울 문항의 지문을 함께 쓰는 문항이 있습니다(묶음). 그 문항도 같이 고르거나 연결을 먼저 푸십시오. (열: ' + blocked.map(c => _qbColLetter_(c + 1)).join(', ') + ')');
+    del.sort((a, b) => b - a).forEach(c => sheet.deleteColumn(c + 1));
+    SpreadsheetApp.flush();
+    try { _qbSyncIndex_(sheet); } catch (e) { console.warn('[qbDeleteStagingCols] 인덱스 갱신 실패: ' + e); }
+    return { ok: true, deleted: del.length, sheet: _qbReadSheet_(sheet) };
+  });
+}
+
 function qbMoveQuestions(fromName, moves, opts) {
   _guardDirect_();
   opts = opts || {};
