@@ -1,9 +1,9 @@
 /* ===================== 문제은행 편집기 (관리자) ===================== */
 #qbankPage { font-family: var(--font-base); }
 #qbankPage .qb-top { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 12px; }
-#qbankPage .qb-title { margin: 0; font-size: 20px; color: #1e3a8a; }
+#qbankPage .qb-title { margin: 0; font-size: 20px; color: #003755; }
 #qbankPage .qb-top-hint { font-size: 12px; color: #64748b; }
-#qbankPage .qb-busy { font-size: 12px; font-weight: 700; color: #1d4ed8; background: #dbeafe; padding: 3px 10px; border-radius: 999px; }
+#qbankPage .qb-busy { font-size: 12px; font-weight: 700; color: #005c82; background: #dbf0fc; padding: 3px 10px; border-radius: 999px; }
 #qbankPage .qb-muted { color: #64748b; font-size: 12px; font-weight: 400; }
 #qbankPage .qb-empty { color: #94a3b8; font-size: 13px; text-align: center; padding: 28px 10px; }
 
@@ -22,9 +22,9 @@ html body #qbankPage button.qb-btn {
   background: #fff !important; color: #334155 !important; border: 1px solid #cbd5e1 !important; border-radius: 8px !important;
   font-size: 13px !important; font-weight: 600; line-height: 1; cursor: pointer; box-shadow: none !important;
 }
-html body #qbankPage button.qb-btn:hover:not(:disabled) { border-color: #2b6cb0 !important; color: #1e40af !important; }
-html body #qbankPage button.qb-btn.qb-btn-primary { background: #2b6cb0 !important; color: #fff !important; border-color: #2b6cb0 !important; }
-html body #qbankPage button.qb-btn.qb-btn-primary:hover:not(:disabled) { background: #1e40af !important; color: #fff !important; }
+html body #qbankPage button.qb-btn:hover:not(:disabled) { border-color: #005c82 !important; color: #004b6d !important; }
+html body #qbankPage button.qb-btn.qb-btn-primary { background: #005c82 !important; color: #fff !important; border-color: #005c82 !important; }
+html body #qbankPage button.qb-btn.qb-btn-primary:hover:not(:disabled) { background: #004b6d !important; color: #fff !important; }
 html body #qbankPage button.qb-btn:disabled { opacity: .45; cursor: default; }
 html body #qbankPage button.qb-btn.qb-btn-sm { height: 26px !important; padding: 0 8px !important; font-size: 12px !important; }
 #qbankPage input[type="text"], #qbankPage input[type="number"], #qbankPage input[type="search"], #qbankPage select, #qbankPage textarea {
@@ -33,7 +33,7 @@ html body #qbankPage button.qb-btn.qb-btn-sm { height: 26px !important; padding:
 }
 #qbankPage input[type="text"], #qbankPage input[type="number"], #qbankPage input[type="search"], #qbankPage select { height: 34px !important; }
 #qbankPage textarea { resize: vertical; min-height: 34px; line-height: 1.55; font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
-#qbankPage input:focus, #qbankPage textarea:focus, #qbankPage select:focus { outline: 2px solid #93c5fd; outline-offset: 0; border-color: #2b6cb0; }
+#qbankPage input:focus, #qbankPage textarea:focus, #qbankPage select:focus { outline: 2px solid #8ccbe8; outline-offset: 0; border-color: #005c82; }
 #qbankPage .qb-check { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: #334155; cursor: pointer; white-space: nowrap; }
 #qbankPage .qb-check input { width: auto !important; margin: 0 !important; }
 
@@ -47,11 +47,11 @@ html body #qbankPage button.qb-item {
   background: #f8fafc !important; color: #111827 !important; border: 1px solid #e2e8f0 !important; border-radius: 8px !important;
   font-size: 13px !important; font-weight: 400; line-height: 1.35; cursor: pointer; box-shadow: none !important;
 }
-html body #qbankPage button.qb-item:hover { border-color: #93c5fd !important; }
-html body #qbankPage button.qb-item.active { background: #eff6ff !important; border-color: #2b6cb0 !important; box-shadow: inset 3px 0 0 #2b6cb0 !important; }
+html body #qbankPage button.qb-item:hover { border-color: #8ccbe8 !important; }
+html body #qbankPage button.qb-item.active { background: #eef8fe !important; border-color: #005c82 !important; box-shadow: inset 3px 0 0 #005c82 !important; }
 html body #qbankPage button.qb-item.is-hidden { opacity: .6; }
 #qbankPage .qb-item-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
-#qbankPage .qb-item-type { font-size: 11px; color: #1e40af; background: #dbeafe; padding: 1px 6px; border-radius: 999px; }
+#qbankPage .qb-item-type { font-size: 11px; color: #004b6d; background: #dbf0fc; padding: 1px 6px; border-radius: 999px; }
 #qbankPage .qb-miss-dot { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: 50%; background: #facc15; box-shadow: inset 0 0 0 1px #ca8a04; }
 #qbankPage .qb-item-diff { font-size: 11px; color: #64748b; }
 #qbankPage .qb-item-stem { font-size: 12px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -81,9 +81,9 @@ html body #qbankPage button.qb-tb {
   background: #fff !important; color: #1f2937 !important; border: 1px solid #d1d5db !important; border-radius: 6px !important;
   font-size: 12px !important; font-weight: 600; line-height: 1; cursor: pointer; box-shadow: none !important;
 }
-html body #qbankPage button.qb-tb:hover { border-color: #2b6cb0 !important; background: #eff6ff !important; }
+html body #qbankPage button.qb-tb:hover { border-color: #005c82 !important; background: #eef8fe !important; }
 #qbankPage .qb-tb-sep { width: 1px; height: 18px; background: #d1d5db; margin: 0 3px; }
-#qbankPage .qb-toolpop { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; background: #fff; border: 1px dashed #93c5fd; border-radius: 8px; padding: 6px; margin: -4px 0 8px; }
+#qbankPage .qb-toolpop { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; background: #fff; border: 1px dashed #8ccbe8; border-radius: 8px; padding: 6px; margin: -4px 0 8px; }
 #qbankPage .qb-toolpop[hidden] { display: none; }
 #qbankPage .qb-toolpop input { flex: 1 1 260px; }
 #qbankPage .qb-field { margin-bottom: 8px; border-radius: 8px; }
@@ -93,7 +93,7 @@ html body #qbankPage button.qb-tb:hover { border-color: #2b6cb0 !important; back
 #qbankPage .qb-grid4 .qb-field { margin-bottom: 8px; }
 #qbankPage .qb-opts { display: grid; grid-template-columns: 1fr; gap: 0; }
 #qbankPage .qb-opts .qb-field { display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: start; gap: 6px; margin-bottom: 5px; }
-#qbankPage .qb-opts .qb-label { margin: 7px 0 0; font-size: 14px; color: #1e40af; }
+#qbankPage .qb-opts .qb-label { margin: 7px 0 0; font-size: 14px; color: #004b6d; }
 #qbankPage .qb-ans-row { display: flex; gap: 4px; align-items: center; }
 #qbankPage .qb-ans-row input { flex: 1 1 auto; }
 html body #qbankPage button.qb-ans {
@@ -101,13 +101,13 @@ html body #qbankPage button.qb-ans {
   background: #fff !important; color: #334155 !important; border: 1px solid #cbd5e1 !important; border-radius: 8px !important;
   font-size: 16px !important; line-height: 1; cursor: pointer; box-shadow: none !important;
 }
-html body #qbankPage button.qb-ans.on { background: #2b6cb0 !important; color: #fff !important; border-color: #2b6cb0 !important; }
+html body #qbankPage button.qb-ans.on { background: #005c82 !important; color: #fff !important; border-color: #005c82 !important; }
 #qbankPage .qb-linked .qb-link-box { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; background: #faf5ff; border: 1px dashed #c4b5fd; border-radius: 8px; padding: 6px 8px; font-size: 12px; }
 #qbankPage .qb-linked code { font-size: 12px; color: #6d28d9; }
 #qbankPage .qb-link-prev { flex: 1 1 100%; color: #64748b; }
 html body #qbankPage button.qb-addbox { margin: 0 0 10px !important; }
 #qbankPage .qb-help { font-size: 12px; color: #475569; margin-top: 10px; line-height: 1.8; }
-#qbankPage .qb-help summary { cursor: pointer; font-weight: 700; color: #1e40af; }
+#qbankPage .qb-help summary { cursor: pointer; font-weight: 700; color: #004b6d; }
 #qbankPage .qb-help code { background: #f1f5f9; padding: 0 4px; border-radius: 4px; }
 
 /* 오른쪽: 미리보기 */
@@ -129,7 +129,7 @@ html body #qbankPage button.qb-seg-btn {
   width: auto !important; height: 28px !important; margin: 0 !important; padding: 0 10px !important; border: 0 !important; border-radius: 0 !important;
   background: #fff !important; color: #475569 !important; font-size: 12px !important; font-weight: 700; cursor: pointer; box-shadow: none !important;
 }
-html body #qbankPage button.qb-seg-btn.active { background: #1e40af !important; color: #fff !important; }
+html body #qbankPage button.qb-seg-btn.active { background: #004b6d !important; color: #fff !important; }
 
 /* 인쇄 크기 미리보기: 과제 출제 인쇄와 같은 값 (A4 좌우 여백 10mm · 2단 · 단 간격 8mm → 한 단 91mm) */
 #qbankPage .qb-paper-note { font-size: 11px; color: #64748b; margin: 2px 0 6px; }
@@ -160,8 +160,8 @@ html body #qbankPage button.qb-seg-btn.active { background: #1e40af !important; 
 #qbankPage .qb-print .exam-opt-text { font-size: 12px; font-family: "Times New Roman", serif; line-height: 1.2; word-break: keep-all; overflow-wrap: break-word; }
 #qbankPage .qb-print img { max-width: 100%; }
 #qbankPage .qb-print .qb-print-other { opacity: .45; }
-#qbankPage .qb-print .qb-print-cur { outline: 2px solid #93c5fd; outline-offset: 2px; border-radius: 2px; }
-#qbankPage .qb-pdf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px; background: #eff6ff; border: 1px dashed #93c5fd; border-radius: 8px; }
+#qbankPage .qb-print .qb-print-cur { outline: 2px solid #8ccbe8; outline-offset: 2px; border-radius: 2px; }
+#qbankPage .qb-pdf-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 8px; background: #eef8fe; border: 1px dashed #8ccbe8; border-radius: 8px; }
 
 /* 창(모달) */
 #qbankPage .qb-modal { position: fixed; inset: 0; z-index: 11500; background: rgba(15, 23, 42, .5); display: flex; align-items: center; justify-content: center; padding: 16px; }
@@ -181,7 +181,7 @@ html body #qbankPage button.qb-x { width: 32px !important; height: 32px !importa
 #qbankPage .qb-paste-in { display: flex; flex-direction: column; gap: 6px; }
 #qbankPage .qb-paste-in textarea { font-family: 'Consolas', 'D2Coding', monospace; font-size: 13px !important; }
 #qbankPage .qb-paste-out { max-height: 62vh; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
-#qbankPage .qb-paste-sum { font-size: 13px; font-weight: 700; color: #1e3a8a; }
+#qbankPage .qb-paste-sum { font-size: 13px; font-weight: 700; color: #003755; }
 #qbankPage .qb-pr { display: flex; gap: 8px; align-items: flex-start; border: 1px solid #e2e8f0; border-radius: 8px; padding: 7px 9px; font-size: 13px; cursor: pointer; }
 #qbankPage .qb-pr input { width: auto !important; margin: 3px 0 0 !important; }
 #qbankPage .qb-pr.has-warn { border-color: #fed7aa; background: #fffbf5; }
@@ -189,20 +189,20 @@ html body #qbankPage button.qb-x { width: 32px !important; height: 32px !importa
 #qbankPage .qb-pr-stem { color: #111827; }
 #qbankPage .qb-ebs-opts { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 0; border-bottom: 1px solid #e2e8f0; margin-bottom: 4px; }
 #qbankPage .qb-ebs-opts .qb-label { margin: 0; }
-#qbankPage .qb-ebs-unit { position: sticky; top: 0; z-index: 1; background: #eff6ff; border-radius: 6px; padding: 4px 8px; margin-top: 8px; font-size: 13px; }
+#qbankPage .qb-ebs-unit { position: sticky; top: 0; z-index: 1; background: #eef8fe; border-radius: 6px; padding: 4px 8px; margin-top: 8px; font-size: 13px; }
 #qbankPage .qb-ebs-unit input, #qbankPage .qb-ebs-opts input[type=checkbox] { width: auto !important; margin: 0 4px 0 0 !important; }
 #qbankPage .qb-pr-warn { display: block; margin-top: 3px; color: #c2410c; font-size: 12px; }
 
 /* 여러 문항 고르기 · 끌어서 순서 바꾸기 */
-html body #qbankPage button.qb-item.is-current { box-shadow: inset 3px 0 0 #1e40af, 0 0 0 1px #2b6cb0 !important; }
+html body #qbankPage button.qb-item.is-current { box-shadow: inset 3px 0 0 #004b6d, 0 0 0 1px #005c82 !important; }
 html body #qbankPage button.qb-item[data-drag] { cursor: grab; }
 body.qb-dragging, body.qb-dragging * { cursor: grabbing !important; user-select: none !important; }
 html body #qbankPage button.qb-item.dragging { opacity: .45; }
-html body #qbankPage button.qb-item.drop-before { box-shadow: inset 0 3px 0 #2563eb !important; }
-html body #qbankPage button.qb-item.drop-after { box-shadow: inset 0 -3px 0 #2563eb !important; }
+html body #qbankPage button.qb-item.drop-before { box-shadow: inset 0 3px 0 #0a7bb0 !important; }
+html body #qbankPage button.qb-item.drop-after { box-shadow: inset 0 -3px 0 #0a7bb0 !important; }
 #qbankPage .qb-multi-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 10px 0; max-height: 96px; overflow-y: auto; }
 #qbankPage .qb-multi-box { border: 1px solid #e2e8f0; border-radius: 10px; padding: 10px 12px; margin-top: 10px; background: #f8fafc; }
-#qbankPage .qb-multi-title { font-weight: 700; color: #1e3a5f; font-size: 13px; margin-bottom: 8px; }
+#qbankPage .qb-multi-title { font-weight: 700; color: #003755; font-size: 13px; margin-bottom: 8px; }
 #qbankPage .qb-multi-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
 #qbankPage .qb-multi-grid label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; font-weight: 700; color: #475569; }
 #qbankPage .qb-multi-grid input { margin: 0 !important; }
@@ -288,7 +288,7 @@ html body #qbankPage button.qb-item.drop-after { box-shadow: inset 0 -3px 0 #256
 /* 가져오기 (탭 하나로) */
 #qbankPage .qb-imp-tabs { display: flex; gap: 4px; padding: 8px 16px 0; border-bottom: 1px solid #e5e7eb; background: #f8fafc; }
 #qbankPage .qb-imp-tabs .qb-seg-btn { border: 1px solid transparent; border-bottom: none; border-radius: 8px 8px 0 0; padding: 8px 16px; background: transparent; font-weight: 700; color: #475569; cursor: pointer; margin-bottom: -1px; }
-#qbankPage .qb-imp-tabs .qb-seg-btn.active { background: #fff; border-color: #e5e7eb; color: #1d4ed8; }
+#qbankPage .qb-imp-tabs .qb-seg-btn.active { background: #fff; border-color: #e5e7eb; color: #005c82; }
 #qbankPage .qb-imp-pane { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; overflow: hidden; }
 #qbankPage .qb-imp-pane[hidden] { display: none; }
 #qbankPage .qb-imp-pane > .qb-modal-body { flex: 1 1 auto; overflow: auto; }
@@ -311,6 +311,13 @@ html body #qbankPage button.qb-item.drop-after { box-shadow: inset 0 -3px 0 #256
 #qbankPage .qb-modal-box.qb-drag-over::after {
   content: '여기에 PDF를 놓으면 읽습니다'; position: absolute; inset: 0; z-index: 5;
   display: flex; align-items: center; justify-content: center;
-  background: rgba(239, 246, 255, .88); border: 3px dashed #3b82f6; border-radius: 12px;
-  color: #1d4ed8; font-size: 22px; font-weight: 800; pointer-events: none;
+  background: rgba(238,248,254, .88); border: 3px dashed #1a8fc4; border-radius: 12px;
+  color: #005c82; font-size: 22px; font-weight: 800; pointer-events: none;
 }
+/* 시험 시트로 옮기기: 교과서별 시트 앞부분·출처 (한글 기출 가져오기) */
+#qbankPage .qb-stage-books { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #f8fafc; }
+#qbankPage .qb-stage-book { display: grid; grid-template-columns: 150px 1fr 1fr; gap: 6px; align-items: center; margin-top: 6px; }
+#qbankPage .qb-stage-book b { font-size: 12.5px; }
+#qbankPage .qb-stage-book input { margin: 0 !important; min-width: 0; padding: 5px 8px !important; font-size: 13px; }
+#qbankPage .qb-stage-book { grid-template-columns: 150px 1fr 1fr 150px; }
+#qbankPage .qb-stage-ref { font-size: 11.5px; }

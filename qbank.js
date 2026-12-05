@@ -259,7 +259,7 @@ function qbParsePaste(text, keyText, opts) {
 
   const minNum = Number(opts.minNum) || 0;
   return items.filter(it => it.num >= minNum).map(it => {
-    const v = new Array(17).fill('');
+    const v = new Array(18).fill('');
     const warnings = [];
     const num = it.num;
     const stem = qbNormalizeStem(it.stemRaw);
@@ -589,7 +589,7 @@ function qbParseEbs(text, opts) {
     qs.forEach((q, i) => {
       const r = parsed.find(x => x.num === nums[i]);
       seq++;
-      if (!r) { out.push({ label: label(q), code: q.code, seq, num: seq, type: '', v: new Array(17).fill(''), link: null, warnings: ['문항을 나누지 못했습니다.'].concat(q.guessed ? ['문항 번호도 읽지 못해 ' + label(q) + '로 추정했습니다.'] : []), unit, test, mode }); prevN = q.n; return; }
+      if (!r) { out.push({ label: label(q), code: q.code, seq, num: seq, type: '', v: new Array(18).fill(''), link: null, warnings: ['문항을 나누지 못했습니다.'].concat(q.guessed ? ['문항 번호도 읽지 못해 ' + label(q) + '로 추정했습니다.'] : []), unit, test, mode }); prevN = q.n; return; }
       if (r.type === '불일치' && /관한/.test(r.v[5]) && !/안내문|광고/.test(r.v[5])) r.v[2] = r.type = '설명문';
       if (r.link) r.link = Object.assign({}, r.link, { head: headSeq });
       prevN = q.n;
@@ -816,6 +816,470 @@ function qbEbsKeyCell(key, label, parts) {
   if (want.length === 1 && want[0][0] === '해석') return want[0][1];
   return want.map(([h, t]) => '<b>[' + h + ']</b> ' + t).join('\n');
 }
+/* ===== QB_HWP_START: 한글(HWP) 학교 기출 시험지 =====
+ * 업체 양식(문항마다 발문 끝 [출처 꼬리표], 정답은 발문의 미주, 지문은 테두리 문단)을 문항별로 나눕니다.
+ *  - HWP 파일 = 복합 문서(CFB) 안의 BodyText/Section*, DocInfo 스트림 (압축: raw deflate)
+ *  - 밑줄·기울임은 글자 모양에서 살리고, 굵게는 문단 일부일 때만 살립니다.
+ *  - 테두리가 이어진 문단은 상자 하나 → Box1~4 (5번째 상자부터는 Box4에 <box>…</box>로 이어 붙임)
+ *  - "다음 글을 읽고 물음에 답하시오"로 시작하는 묶음: 첫 문항이 지문을 갖고, 나머지는 지문·연계를 연결합니다.
+ *    묶음 문항에만 붙는 상자(조건·요약문 등)는 그 문항 질문 칸에 <box>…</box>로 넣습니다(화면은 첫 문항 지문만 보여 주기 때문).
+ */
+function qbCfbOpen(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  const sig = [0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1];
+  if (!sig.every((b, i) => u8[i] === b)) throw new Error('HWP(한글) 파일이 아닙니다. HWPX라면 한글에서 "다른 이름으로 저장 → HWP"로 바꿔 주세요.');
+  const u16 = o => dv.getUint16(o, true), u32 = o => dv.getUint32(o, true);
+  const ssz = 1 << u16(30), mssz = 1 << u16(32);
+  const nfat = u32(44), dirStart = u32(48), miniCut = u32(56), miniFatStart = u32(60), nMini = u32(64), difStart = u32(68), nDif = u32(72);
+  const secOff = i => 512 + i * ssz;
+  const difat = [];
+  for (let i = 0; i < 109; i++) difat.push(u32(76 + i * 4));
+  let x = difStart;
+  for (let k = 0; k < nDif && x < 0xFFFFFFFA; k++) { const o = secOff(x); for (let i = 0; i < ssz / 4 - 1; i++) difat.push(u32(o + i * 4)); x = u32(o + ssz - 4); }
+  const fat = [];
+  difat.slice(0, nfat).forEach(s => { const o = secOff(s); for (let i = 0; i < ssz / 4; i++) fat.push(u32(o + i * 4)); });
+  const chain = (start, table) => { const out = []; let c = start, guard = 0; while (c < 0xFFFFFFFA && guard++ < 1e6) { out.push(c); c = table[c]; } return out; };
+  const readBig = (start, size) => {
+    const ids = chain(start, fat), out = new Uint8Array(ids.length * ssz);
+    ids.forEach((s, i) => out.set(u8.subarray(secOff(s), secOff(s) + ssz), i * ssz));
+    return size == null ? out : out.subarray(0, size);
+  };
+  const dir = readBig(dirStart), ddv = new DataView(dir.buffer, dir.byteOffset, dir.byteLength);
+  const ents = [];
+  for (let i = 0; i < dir.length / 128; i++) {
+    const o = i * 128, nl = ddv.getUint16(o + 64, true);
+    let name = ''; for (let k = 0; k < Math.max(0, nl - 2); k += 2) name += String.fromCharCode(ddv.getUint16(o + k, true));
+    ents.push({ name, type: dir[o + 66], l: ddv.getUint32(o + 68, true), r: ddv.getUint32(o + 72, true), c: ddv.getUint32(o + 76, true), start: ddv.getUint32(o + 116, true), size: ddv.getUint32(o + 120, true) });
+  }
+  const root = ents[0];
+  const ministream = root.size ? readBig(root.start, root.size) : new Uint8Array(0);
+  const minifat = [];
+  if (nMini) chain(miniFatStart, fat).forEach(s => { const o = secOff(s); for (let i = 0; i < ssz / 4; i++) minifat.push(u32(o + i * 4)); });
+  const readMini = (start, size) => {
+    const ids = chain(start, minifat), out = new Uint8Array(ids.length * mssz);
+    ids.forEach((s, i) => out.set(ministream.subarray(s * mssz, (s + 1) * mssz), i * mssz));
+    return out.subarray(0, size);
+  };
+  const paths = {};
+  const walk = (idx, prefix, depth) => {
+    if (idx === 0xFFFFFFFF || idx >= ents.length || depth > 64) return;
+    const e = ents[idx];
+    walk(e.l, prefix, depth + 1); walk(e.r, prefix, depth + 1);
+    const p = prefix + e.name;
+    if (e.type === 2) paths[p] = e;
+    if (e.type === 1) walk(e.c, p + '/', depth + 1);
+    if (e.type === 5) walk(e.c, '', depth + 1);
+  };
+  walk(0, '', 0);
+  return {
+    names: Object.keys(paths),
+    get: p => { const e = paths[p]; if (!e) return null; return e.size < miniCut ? readMini(e.start, e.size) : readBig(e.start, e.size); }
+  };
+}
+// raw deflate 풀기 (순수 JS). 브라우저 DecompressionStream은 HWP 압축 끝의 군더더기 바이트에서 오류를 내며
+// 마지막 조각을 버리므로, 작은 풀기 함수를 직접 둡니다. (시험(node)에서는 window.QB_INFLATE_RAW로 바꿔 끼울 수 있음)
+function qbInflateRaw(u8) {
+  if (typeof window !== 'undefined' && window.QB_INFLATE_RAW) return Promise.resolve(window.QB_INFLATE_RAW(u8));
+  try { return Promise.resolve(qbInflateSync(u8)); } catch (e) { return Promise.reject(e); }
+}
+const QB_INF = (() => {
+  const LBASE = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258];
+  const LEXT = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0];
+  const DBASE = [1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577];
+  const DEXT = [0, 0, 0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7, 8, 8, 9, 9, 10, 10, 11, 11, 12, 12, 13, 13];
+  const CLORD = [16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15];
+  // 허프만 표: counts[len], symbols[] (정규 허프만)
+  const build = (lens, n) => {
+    const counts = new Uint16Array(16), offs = new Uint16Array(16), syms = new Uint16Array(n);
+    for (let i = 0; i < n; i++) counts[lens[i]]++;
+    counts[0] = 0;
+    for (let i = 1; i < 16; i++) offs[i] = offs[i - 1] + counts[i - 1];
+    for (let i = 0; i < n; i++) if (lens[i]) syms[offs[lens[i]]++] = i;
+    return { counts, syms };
+  };
+  const fixedL = (() => { const l = new Uint8Array(288); l.fill(8, 0, 144); l.fill(9, 144, 256); l.fill(7, 256, 280); l.fill(8, 280, 288); return build(l, 288); })();
+  const fixedD = (() => { const l = new Uint8Array(30).fill(5); return build(l, 30); })();
+  return { LBASE, LEXT, DBASE, DEXT, CLORD, build, fixedL, fixedD };
+})();
+function qbInflateSync(src) {
+  const I = QB_INF;
+  let pos = 0, bit = 0, bitCnt = 0;
+  let out = new Uint8Array(Math.max(1024, src.length * 4)), op = 0;
+  const need = n => { if (op + n > out.length) { let sz = out.length * 2; while (sz < op + n) sz *= 2; const o = new Uint8Array(sz); o.set(out.subarray(0, op)); out = o; } };
+  const bits = n => {
+    while (bitCnt < n) { if (pos >= src.length) throw new Error('EOF'); bit |= src[pos++] << bitCnt; bitCnt += 8; }
+    const v = bit & ((1 << n) - 1); bit >>>= n; bitCnt -= n; return v;
+  };
+  const decode = t => {
+    let code = 0, first = 0, index = 0;
+    for (let len = 1; len < 16; len++) {
+      code |= bits(1);
+      const c = t.counts[len];
+      if (code - c < first) return t.syms[index + (code - first)];
+      index += c; first += c; first <<= 1; code <<= 1;
+    }
+    throw new Error('허프만 코드 오류');
+  };
+  try {
+    let last = 0;
+    while (!last) {
+      last = bits(1);
+      const type = bits(2);
+      if (type === 0) {
+        bit = 0; bitCnt = 0;
+        if (pos + 4 > src.length) break;
+        const len = src[pos] | (src[pos + 1] << 8); pos += 4;
+        need(len); out.set(src.subarray(pos, pos + len), op); op += len; pos += len;
+        continue;
+      }
+      let lt, dt;
+      if (type === 1) { lt = I.fixedL; dt = I.fixedD; }
+      else if (type === 2) {
+        const hlit = bits(5) + 257, hdist = bits(5) + 1, hclen = bits(4) + 4;
+        const cl = new Uint8Array(19);
+        for (let i = 0; i < hclen; i++) cl[I.CLORD[i]] = bits(3);
+        const ct = I.build(cl, 19);
+        const lens = new Uint8Array(hlit + hdist);
+        for (let i = 0; i < hlit + hdist;) {
+          const sym = decode(ct);
+          if (sym < 16) lens[i++] = sym;
+          else {
+            let rep = 0, val = 0;
+            if (sym === 16) { val = lens[i - 1]; rep = 3 + bits(2); }
+            else if (sym === 17) rep = 3 + bits(3);
+            else rep = 11 + bits(7);
+            while (rep-- && i < hlit + hdist) lens[i++] = val;
+          }
+        }
+        lt = I.build(lens.subarray(0, hlit), hlit); dt = I.build(lens.subarray(hlit), hdist);
+      } else throw new Error('압축 형식 오류');
+      for (;;) {
+        let sym = decode(lt);
+        if (sym < 256) { need(1); out[op++] = sym; continue; }
+        if (sym === 256) break;
+        sym -= 257;
+        const len = I.LBASE[sym] + bits(I.LEXT[sym]);
+        const ds = decode(dt);
+        const dist = I.DBASE[ds] + bits(I.DEXT[ds]);
+        need(len);
+        for (let k = 0; k < len; k++, op++) out[op] = out[op - dist];
+      }
+    }
+  } catch (e) { if (!op) throw e; }     // 끝의 군더더기에서 멈춰도 그때까지 푼 내용은 씁니다
+  return out.subarray(0, op);
+}
+function qbHwpRecords(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength), out = [];
+  let i = 0;
+  while (i + 4 <= u8.length) {
+    const h = dv.getUint32(i, true); i += 4;
+    let size = (h >>> 20) & 0xFFF;
+    if (size === 0xFFF) { size = dv.getUint32(i, true); i += 4; }
+    out.push({ tag: h & 0x3FF, lvl: (h >>> 10) & 0x3FF, b: u8.subarray(i, i + size) });
+    i += size;
+  }
+  return out;
+}
+const QB_HWP_EXT = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23]);
+// 문단 글자 + 글자 모양(밑줄·기울임·굵게) → '<u>…</u>' 태그가 들어간 한 줄 글
+function qbHwpParaText(b, shapes, charAttr) {
+  const dv = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  const n = b.length >> 1;
+  const chars = [];      // { ch, pos }
+  for (let i = 0; i < n;) {
+    const c = dv.getUint16(i * 2, true);
+    if (c < 32) {
+      if (c === 9) chars.push({ ch: ' ', pos: i });
+      else if (c === 10) chars.push({ ch: '\n', pos: i });
+      else if (c === 24 || c === 30) chars.push({ ch: c === 24 ? '-' : ' ', pos: i });
+      else if (c === 31) chars.push({ ch: ' ', pos: i });
+      i += QB_HWP_EXT.has(c) ? 8 : 1;
+      continue;
+    }
+    // 글 속 <보기>·<조건>이 태그로 읽히지 않게 꺾쇠를 한글 꺾쇠로 바꿉니다.
+    const ch = c === 60 ? '〈' : c === 62 ? '〉' : String.fromCharCode(c);
+    chars.push({ ch: ch, pos: i });
+    i++;
+  }
+  const attrAt = pos => { let a = 0; for (const s of shapes) { if (s.pos <= pos) a = charAttr[s.id] || 0; else break; } return a; };
+  const marks = chars.map(c => { const a = attrAt(c.pos); return { u: ((a >> 2) & 3) === 1 || ((a >> 2) & 3) === 3, i: !!(a & 1), b: !!(a & 2) }; });
+  const vis = chars.map((c, k) => /\S/.test(c.ch) ? k : -1).filter(k => k >= 0);
+  // 굵게가 문단 대부분(90% 이상)이면 문단 서식이라 보고 버립니다.
+  const boldAll = vis.length && vis.filter(k => marks[k].b).length >= vis.length * 0.9;
+  let out = '', open = { u: false, i: false, b: false };
+  const order = ['b', 'i', 'u'];
+  chars.forEach((c, k) => {
+    const m = marks[k], want = { u: m.u, i: m.i, b: m.b && !boldAll };
+    // 공백만 바뀌는 곳에서는 태그를 바꾸지 않습니다(밑줄이 단어 사이 공백까지 이어지게).
+    if (/\s/.test(c.ch)) { out += c.ch; return; }
+    order.slice().reverse().forEach(t => { if (open[t] && !want[t]) { out += '</' + t + '>'; open[t] = false; } });
+    order.forEach(t => { if (!open[t] && want[t]) { out += '<' + t + '>'; open[t] = true; } });
+    out += c.ch;
+  });
+  // 닫는 태그를 끝 공백 앞에
+  const tail = out.match(/\s*$/)[0];
+  out = out.slice(0, out.length - tail.length);
+  order.slice().reverse().forEach(t => { if (open[t]) out += '</' + t + '>'; });
+  return (out + tail).replace(/<(u|i|b)>(\s*)<\/\1>/g, '$2');
+}
+// HWP → 문단 목록: { text, border, endnote(정답 글) | null, header(머리말 글) }
+async function qbHwpRead(buf) {
+  const cfb = qbCfbOpen(new Uint8Array(buf));
+  const fh = cfb.get('FileHeader');
+  if (!fh) throw new Error('HWP 파일 머리를 읽지 못했습니다.');
+  const flags = new DataView(fh.buffer, fh.byteOffset, fh.byteLength).getUint32(36, true);
+  if (flags & 2) throw new Error('암호가 걸린 HWP 파일입니다. 한글에서 암호를 풀고 저장해 주세요.');
+  if (flags & 4) throw new Error('배포용 HWP 파일이라 읽을 수 없습니다.');
+  const comp = !!(flags & 1);
+  const raw = async p => { const d = cfb.get(p); return d && comp ? qbInflateRaw(d) : d; };
+  // 글자 모양(밑줄 등)·문단 테두리
+  const di = qbHwpRecords(await raw('DocInfo'));
+  const charAttr = [], paraBorder = [], borderLines = [];
+  di.forEach(r => {
+    const dv = new DataView(r.b.buffer, r.b.byteOffset, r.b.byteLength);
+    if (r.tag === 21) charAttr.push(r.b.length >= 50 ? dv.getUint32(46, true) : 0);
+    if (r.tag === 25) paraBorder.push(r.b.length >= 34 ? dv.getUint16(32, true) : 0);
+    if (r.tag === 20) borderLines.push([0, 1, 2, 3].map(k => r.b[2 + k * 6]));
+  });
+  const hasBorder = psId => { const bid = paraBorder[psId]; const l = bid > 0 ? borderLines[bid - 1] : null; return !!(l && l.some(x => x)); };
+  const secs = cfb.names.filter(n => /^BodyText\/Section\d+$/.test(n)).sort((a, b) => Number(a.slice(16)) - Number(b.slice(16)));
+  const paras = [], header = [];
+  for (const sp of secs) {
+    const recs = qbHwpRecords(await raw(sp));
+    let cur = null;            // 지금 문단(맨 위 단계)
+    let ctx = null;            // 문단 안 조종(미주·머리말·표)의 { kind, lvl }
+    let innerShapes = [], innerPs = 0;   // (안쪽 문단은 글자 모양 없이 글만 씁니다)
+    for (let k = 0; k < recs.length; k++) {
+      const r = recs[k], dv = new DataView(r.b.buffer, r.b.byteOffset, r.b.byteLength);
+      if (ctx && r.lvl <= ctx.lvl) ctx = null;
+      if (r.tag === 66) {                      // 문단 머리
+        const ps = r.b.length >= 10 ? dv.getUint16(8, true) : 0;
+        if (r.lvl === 0) { cur = { text: '', border: hasBorder(ps), shapes: [], endnote: null, inTable: false }; paras.push(cur); }
+        else innerPs = ps;
+        continue;
+      }
+      if (r.tag === 68) {                      // 글자 모양 위치
+        const sh = [];
+        for (let i = 0; i + 8 <= r.b.length; i += 8) sh.push({ pos: dv.getUint32(i, true), id: dv.getUint32(i + 4, true) });
+        if (r.lvl === 1 && cur && !ctx) cur.shapes = sh; else innerShapes = sh;
+        continue;
+      }
+      if (r.tag === 71) {                      // 조종 머리
+        const id = String.fromCharCode(r.b[3], r.b[2], r.b[1], r.b[0]);
+        if (!ctx) {
+          if (id === 'en  ') { ctx = { kind: 'en', lvl: r.lvl }; if (cur) cur.endnote = []; }
+          else if (id === 'head' || id === 'foot') ctx = { kind: id, lvl: r.lvl };
+          else if (id === 'tbl ') { ctx = { kind: 'tbl', lvl: r.lvl }; if (cur) cur.table = []; }
+          else if (id === 'gso ') { ctx = { kind: 'gso', lvl: r.lvl }; if (cur) cur.picture = true; }
+        }
+        continue;
+      }
+      if (r.tag === 67) {                      // 문단 글자
+        if (ctx) {
+          const t = qbHwpParaText(r.b, [], charAttr).trim();
+          if (ctx.kind === 'en' && cur) cur.endnote.push(t);
+          else if (ctx.kind === 'head') header.push(t);
+          else if (ctx.kind === 'tbl' && cur) cur.table.push(t);
+          else if (ctx.kind === 'gso' && cur && t) (cur.gsoText = cur.gsoText || []).push(t);
+          innerShapes = [];
+        } else if (cur && r.lvl === 1) {
+          cur.rawText = r.b;
+        }
+        continue;
+      }
+    }
+    // 문단 글자는 글자 모양 위치가 함께 있어야 하므로 마지막에 만듭니다.
+    paras.forEach(p => { if (p.rawText) { p.text = qbHwpParaText(p.rawText, p.shapes, charAttr); delete p.rawText; } });
+  }
+  return { paras: paras, header: header.filter(Boolean) };
+}
+
+// 꼬리표 정리: "올림포스 기출1 16강 1번" 등. 문항 끝 [..]만 떼어 냅니다([A]·[B] 같은 지문 표시는 제외).
+function qbHwpTakeTag(stem) {
+  const m = String(stem).match(/^(.*?)\s*\[([^\[\]]{2,60})\]?\s*$/);
+  if (!m || /^[A-E]$/.test(m[2].trim())) return { stem: String(stem).trim(), tag: '' };
+  return { stem: m[1].trim(), tag: m[2].replace(/\s+/g, ' ').trim() };
+}
+// 시험 정보: 머리말 "2024년 고1 영어 2학기 기말기출 광문고등학교" + "YBM(박준언)" (없으면 파일 이름)
+function qbHwpExamInfo(header, fileName) {
+  const h = header.join(' ').replace(/\s+/g, ' ');
+  const fn = String(fileName || '').replace(/\.hwp$/i, '');
+  const year = (h.match(/(20\d{2})\s*년/) || fn.match(/(20\d{2})\s*년/) || [])[1] || '';
+  const grade = (h.match(/([고중])\s*([1-3])/) || fn.match(/([고중])\s*([1-3])/) || []);
+  const term = (h.match(/([12])\s*학기\s*(중간|기말)/) || fn.match(/([12])\s*학기_?\s*(중간|기말)/) || []);
+  const school = (h.match(/([가-힣A-Za-z]+(?:고등학교|여자고등학교|중학교))/) || fn.match(/([가-힣A-Za-z]+(?:고등학교|중학교))/) || [])[1] || '';
+  // 교과서: 머리말 두 번째 줄 "YBM(박준언)" 또는 파일 이름 끝 "영어_YBM박준언" · 부교재만 내는 학교는 "부교재"
+  let book = (header[1] || '').trim();
+  if (!book || book.length > 30) { const fm = fn.match(/_영어_([^_]+)$/) || fn.match(/_(부교재)$/); book = fm ? fm[1] : ''; }
+  const g = grade[1] ? grade[1] + grade[2] : '';
+  const label = [year, g, term[1] ? term[1] + '학기 ' + term[2] : '', school].filter(Boolean).join(' ') + (book ? ' · ' + book : '');
+  return { year: year, grade: g, gradeCode: g ? (g[0] === '고' ? 'h' : 'm') + g[1] : '', term: term[1] ? term[1] + '학기 ' + term[2] : '', school: school, book: book, label: label };
+}
+// 정답(미주) → 정답 칸: ④ → 4, "②, ④" → 2,4, 서술형은 줄을 " / "로
+function qbHwpAnswer(lines) {
+  const t = lines.map(x => String(x || '').replace(/<\/?[a-z]+>/g, '').trim()).filter(Boolean);
+  const all = t.join(' ');
+  if (/^[\s①②③④⑤,·/와과및]+$/.test(all) && /[①②③④⑤]/.test(all)) return [...all.matchAll(/[①②③④⑤]/g)].map(m => '①②③④⑤'.indexOf(m[0]) + 1).join(',');
+  return t.join(' / ');
+}
+// 학교 시험 문구까지 보는 유형 짐작 (모의고사 문구는 qbGuessType이 먼저 봅니다)
+function qbHwpGuessType(stem) {
+  const s = String(stem || '').replace(/<[^>]+>/g, '');
+  if (/들어갈\s*곳|들어가기에\s*가장/.test(s)) return '삽입';
+  if (/어법/.test(s)) return '어법';
+  if (/영영\s*(풀이|뜻풀이|의미)/.test(s)) return '영영풀이';
+  if (/문맥상\s*쓰임|쓰임이\s*적절하지|의미상.*(단어|낱말)|낱말|어휘/.test(s)) return '어휘';
+  if (/나열|배열한\s*것|순서/.test(s)) return '순서';
+  if (/일치하지\s*않는/.test(s)) return '불일치';
+  if (/쓰임이\s*같은/.test(s)) return '어법';
+  const t = qbGuessType(s, 0);
+  if (t) return t;
+  if (/답할\s*수\s*없는|언급되지\s*않은|알\s*수\s*없는/.test(s)) return '불일치';
+  if (/알\s*수\s*있는|답할\s*수\s*있는/.test(s)) return '일치';
+  if (/(들어갈|알맞은).*(말|표현|것)|짝지어진|짝지은/.test(s)) return '빈칸';
+  if (/가리키는/.test(s)) return '지칭';
+  if (/(적절하지|옳지|맞지)\s*않은|어색한|틀린|추론할\s*수\s*없는|벗어난/.test(s)) return '불일치';
+  if (/(적절한|옳은|바르게|맞는)\s*(것|설명|발언|학생)|추론할\s*수\s*있는/.test(s)) return '일치';
+  if (/않은|없는/.test(s)) return '불일치';
+  return '';
+}
+const QB_HWP_WRITE = /쓰시오|완성하시오|서술하시오|고쳐\s*쓰|배열하시오|찾아\s*(쓰|적)|영작|영어로\s*(옮기|쓰)|조건.*맞게|답하시오\.?$/;
+function qbHwpParse(doc, fileName, opts) {
+  opts = opts || {};
+  const info = qbHwpExamInfo(doc.header, fileName);
+  const paras = doc.paras;
+  // 출제 범위 표 다음부터 문항
+  let i0 = paras.findIndex(p => p.table && p.table.some(t => /출제\s*범위/.test(t)));
+  i0 = i0 >= 0 ? i0 + 1 : 0;
+  // 맨 끝 '정답' 쪽: 한글이 미주(정답)를 모아 찍는 쪽의 제목("2024년 고1 … 기말" + "정답")입니다.
+  // 정답은 미주에서 이미 읽으므로, 이 제목부터 끝까지는 문항으로 읽지 않습니다(마지막 문항에 붙지 않게).
+  const plainOf = p => String(p.text || '').replace(/<\/?[a-z]+>/g, '').trim();
+  let iEnd = paras.length;
+  for (let k = paras.length - 1; k >= i0; k--) {
+    if (paras[k].endnote) break;
+    if (/^정\s*답$/.test(plainOf(paras[k]))) {
+      iEnd = k;
+      let t = k - 1;
+      while (t >= i0 && !paras[t].endnote && (!plainOf(paras[t]) || /^20\d{2}\s*년.*(기말|중간|학기)/.test(plainOf(paras[t])))) t--;
+      iEnd = t + 1;
+      break;
+    }
+  }
+  if (iEnd === paras.length) {        // '정답' 글자 없이 시험 제목만 남은 경우
+    let k = paras.length - 1;
+    while (k >= i0 && !paras[k].endnote && !plainOf(paras[k])) k--;
+    if (k >= i0 && !paras[k].endnote && /^20\d{2}\s*년.*(기말|중간|학기)/.test(plainOf(paras[k]))) iEnd = k;
+  }
+  const items = [];
+  let group = null;            // { tag, head: 첫 문항, boxes }
+  let pending = null;          // 묶음 머리말 뒤, 첫 문항 앞의 지문 상자
+  let q = null;
+  let lastBorder = false;
+  const isOpt = t => /^\s*①/.test(t);
+  const isAnswerLine = t => /^\s*(\(?[A-Ea-eⓐ-ⓔ]\)?\s*)?[_＿]{4,}/.test(t) || /^\s*(\([A-E]\)\s*[_＿]{3,}\s*)+$/.test(t) || /^\s*[_＿]{4,}\s*$/.test(t);
+  const isLabel = t => /^\s*[<\[〈＜(]\s*(보기|조건|예시|Example|보 기|조 건)\s*[>\]〉＞)]/.test(t.replace(/<\/?[a-z]+>/g, ''));
+  const pushBox = (list, text, join) => { if (join && list.length && !isLabel(text)) list[list.length - 1] += '\n' + text; else list.push(text); };
+  for (let i = i0; i < iEnd; i++) {
+    const p = paras[i];
+    // 서술형 답 칸 "정답: It ______"은 답 쓰는 틀만 남깁니다("정답:" 글자는 학생 화면에서 헷갈림).
+    const text = String(p.text || '').replace(/\s+$/g, '').replace(/(^|\s)정\s*답\s*[:：]\s*(?=.*[_＿]{3,})/g, '$1');
+    const plain = text.replace(/<\/?[a-z]+>/g, '').trim();
+    if (p.endnote) {                                        // 문항 시작
+      const tg = qbHwpTakeTag(text);
+      // 묶음 뒤에 "다음 …"으로 시작하는 새 문항이 오면 묶음이 끝난 것입니다("윗글"을 가리키면 묶음 문항).
+      // 묶음 문항은 꼬리표가 없거나 "윗글"을 가리킵니다. 제 꼬리표를 단 새 문항이 오면 묶음이 끝납니다.
+      if (group && group.head && tg.tag && !/윗\s*글|위\s*글/.test(tg.stem)) group = null;
+      q = { stemRaw: tg.stem, tag: tg.tag, answer: qbHwpAnswer(p.endnote), boxes: [], own: [], options: [], group: group, picture: !!p.picture };
+      if (!q.tag && group) q.tag = group.tag;
+      if (group && !group.head) { group.head = q; q.boxes = pending || []; pending = null; }
+      items.push(q);
+      lastBorder = false;
+      continue;
+    }
+    if (!plain && !p.table && !p.picture) { lastBorder = false; continue; }
+    if (!p.border && /물음에\s*답하시오|읽고.*답하시오/.test(plain) && !isOpt(plain)) {   // 묶음 머리말
+      const tg = qbHwpTakeTag(text);
+      group = { tag: tg.tag, head: null, intro: tg.stem };
+      pending = []; q = null; lastBorder = false;
+      continue;
+    }
+    if (p.table && !plain) {                                // 표: 칸을 | 로 이어 한 상자로
+      const box = '<table>' + p.table.join(' | ') + '</table>';
+      const into = q ? (q.group && q.group.head !== q ? q.own : q.boxes) : pending;
+      if (into) into.push(box);
+      if (q) q.warn = (q.warn || []).concat(['표가 있습니다. 칸 나눔을 확인해 주세요.']);
+      lastBorder = false; continue;
+    }
+    if (p.picture && !plain) { if (q) q.warn = (q.warn || []).concat(['그림이 있습니다. 그림은 직접 넣어 주세요.']); continue; }
+    if (!q && pending) {                                    // 묶음 지문
+      if (p.border) pushBox(pending, text, lastBorder);
+      else if (/^[↓⇩]$/.test(plain)) pending.push('<c>⇩</c>');
+      else pushBox(pending, text, false);
+      lastBorder = p.border; continue;
+    }
+    if (!q) continue;
+    if (!p.border && (isOpt(plain) || (q.options.length && /^\s*[②③④⑤]/.test(plain)))) {                        // 선택지 (한 줄에 여러 개일 수도)
+      const parts = plain.split(/(?=[①②③④⑤])/).map(s => s.trim()).filter(Boolean);
+      const rawParts = text.split(/(?=[①②③④⑤])/).map(s => s.trim()).filter(Boolean);
+      (rawParts.length === parts.length ? rawParts : parts).forEach(s => q.options.push(s.replace(/^[①②③④⑤]\s*/, '')));
+      lastBorder = false; continue;
+    }
+    if (isAnswerLine(plain) || /^\s*(정답|답)\s*[:：]?\s*[_＿\s]+$/.test(plain)) { lastBorder = false; continue; }   // 서술형 답 쓰는 칸
+    const target = (q.group && q.group.head !== q) ? q.own : q.boxes;
+    if (p.border) pushBox(target, text, lastBorder);
+    else if (/^[↓⇩]$/.test(plain)) target.push('<c>⇩</c>');
+    else if (!target.length && !q.options.length && /[가-힣]/.test(plain) && plain.length < 120 && !/[A-Za-z]{4,}.*[A-Za-z]{4,}/.test(plain)) q.stemRaw += ' ' + text;   // 발문 다음 줄
+    else pushBox(target, text, false);
+    lastBorder = p.border;
+  }
+  // 문항 → 문제은행 칸
+  const base = Number(opts.numBase) || 0;
+  items.forEach((it, k) => { it.num = base + k + 1; });
+  return items.map(it => {
+    const v = new Array(18).fill('');
+    const warnings = (it.warn || []).slice();
+    let stem = qbNormalizeStem(it.stemRaw);
+    const isMember = it.group && it.group.head && it.group.head !== it;
+    let own = it.own || [];
+    let boxes = it.boxes || [];
+    let link = null;
+    if (isMember) {
+      // 묶음 문항에 붙은 긴 글(새 지문)은 따로 서는 문항으로, 짧은 상자는 질문 칸에 넣습니다.
+      const longOwn = own.filter(b => b.replace(/<[^>]+>/g, '').length > 400);
+      if (longOwn.length && !/윗\s*글|위\s*글/.test(it.stemRaw)) { boxes = own; own = []; warnings.push('묶음 문항인데 지문이 따로 있어 연계하지 않고 따로 넣었습니다. 확인해 주세요.'); }
+      else {
+        link = { head: it.group.head.num, rows: [3].concat(it.group.head.boxes.slice(0, 4).map((_, i) => 6 + i)) };
+        if (own.length) stem += own.map(b => '\n<box>' + b + '</box>').join('');
+      }
+    }
+    // 상자 4개 초과: 5번째부터 Box4에 <box>로 이어 붙임
+    if (boxes.length > 4) {
+      const rest = boxes.slice(3);
+      boxes = boxes.slice(0, 3).concat([rest.map(b => /^<c>/.test(b) ? b : '<box>' + b + '</box>').join('\n')]);
+      // (상자 4개 초과는 흔하므로 경고 대신 그대로 이어 붙입니다)
+    }
+    boxes = boxes.map(b => b.replace(/^[ \t\u3000]+/gm, '').trim());
+    boxes.forEach((b, i) => { v[6 + i] = b; });
+    v[5] = stem;
+    // 유형
+    let type = qbHwpGuessType(stem);
+    const passageHasMarks = /[①②③④⑤]/.test(boxes.join('\n'));
+    if (!it.options.length && !passageHasMarks && (QB_HWP_WRITE.test(stem) || !type)) type = '서술형';
+    else if (QB_HWP_WRITE.test(stem) && !it.options.length) type = '서술형';
+    if (!type) { type = it.options.length ? '' : '서술형'; if (!type) warnings.push('유형을 정하지 못했습니다.'); }
+    v[2] = type;
+    it.options.slice(0, 5).forEach((o, i) => { v[10 + i] = qbCleanOption(o, type); });
+    if (it.options.length > 5) warnings.push('선택지가 5개보다 많습니다.');
+    if (it.options.length && it.options.length < 5 && type !== '서술형') warnings.push('선택지를 ' + it.options.length + '개만 찾았습니다.');
+    v[15] = it.answer || '';
+    if (!v[15]) warnings.push('정답(미주)이 없습니다.');
+    if (!v[6] && !link) warnings.push('지문이 비어 있습니다.');
+    v[17] = info.label;
+    return { num: it.num, type: type, v: v, link: link, warnings: warnings, tag: it.tag, exam: info, file: fileName };
+  });
+}
+/* ===== QB_HWP_END ===== */
+
 /* ===== QB_PARSER_END ===== */
 
 /* ===== QB_PDF_START: PDF 파일에서 시험지 글 꺼내기 =====
@@ -1597,21 +2061,120 @@ function qbPrepSchoolExam(text) {
 }
 
 // 꼬리표 → 옮길 시트·새 ID 앞부분·출처
-//   "25년 9월 39번" → h2_25_09기출 · h2_25_09_39_GC · 고2 2025 09월 기출   (학년은 위에서 고른 값)
-//   "1과"          → {교과서}_1기출 · {교과서}_1_GC · {교과서 출처} 1과 기출
+//   "25년 9월 39번" → h2_25_09기출 · h2_25_09_39_GC · 고2 2025 09월 기출   (학년은 위에서 고른 값 또는 18행 '시험'의 학년)
+//   "24년 10월 41~42번", "23년 6월 39번, 20년 9월 39번" → 첫 번째 시험·번호
+//   "1과", "7과 추가 읽기 자료" → {교과서}_1기출 · {교과서}_1_GC · {교과서 출처} 1과 기출   (교과서는 시험의 교과서별로 정할 수 있음)
+//   부교재 "올림포스 기출1 16강 1번" → h1_24_올림포스기출1_16기출 · h1_24_올림포스기출1_16_GC · 고1 2024 올림포스 기출1 16강 기출
+//   "외부지문"·"원서"·"범위외"·"학교프린트" → h1_24_외부기출 · h1_24_외부_GC · 고1 2024 외부지문 기출
+// 18행 '시험'("2024 고1 2학기 기말 ○○고등학교 · YBM(박준언)")에서 학년·연도·교과서를 읽습니다.
+function qbExamParts(exam) {
+  const e = String(exam || '');
+  const y = (e.match(/(20\d{2})/) || [])[1] || '';
+  const g = e.match(/([고중])\s*([1-3])/);
+  const book = (e.split(' · ')[1] || '').trim();
+  return { yy: y ? y.slice(2) : '', grade: g ? (g[1] === '고' ? 'h' : 'm') + g[2] : '', book: book };
+}
+// 부교재 꼬리표 → { key(시트용), name(출처용), unit, unitLabel }
+function qbBookTag(t) {
+  const s = String(t || '').replace(/\s+/g, ' ').trim();
+  const cut = s.search(/\s(?:\d+\s*강|Unit\s*\d+|\d+\s*-\s*\d+|chapter\b|\d+\s*회)/i);
+  let name = cut > 0 ? s.slice(0, cut).trim() : '';
+  let rest = cut > 0 ? s.slice(cut).trim() : '';
+  // "올림포스2 3-4"처럼 책 이름 바로 뒤에 붙은 경우
+  if (!name) { const m = s.match(/^([^\d\s][^\s]*?)\s+(\d+-\d+.*)$/); if (m) { name = m[1]; rest = m[2]; } }
+  if (!name || !/[가-힣A-Za-z]/.test(name)) return null;
+  let unit = '', label = '', m;
+  const hoe = [...rest.matchAll(/(\d+)\s*회/g)];
+  if ((m = rest.match(/^(\d+)\s*강/))) { unit = m[1]; label = unit + '강'; }
+  else if ((m = rest.match(/^Unit\s*(\d+)/i))) { unit = m[1]; label = unit + '강'; }   // 같은 책을 "Unit 12"·"12강"으로 섞어 써서 강으로 맞춥니다
+  else if ((m = rest.match(/^(\d+)\s*-\s*\d+/))) { unit = String(Number(m[1])); label = unit + '강'; }
+  else if ((m = rest.match(/^chapter\s*review\s*(\d+)/i))) { unit = 'CR' + m[1]; label = 'chapter review ' + m[1]; }
+  else if (hoe.length) { unit = hoe[hoe.length - 1][1]; label = unit + '회'; }
+  if (!unit) return null;
+  name = name.replace(/\s*모의고사$/, '');     // "첫단추 독해실전편 모의고사 12회 - 11회" = "첫단추 독해실전편 12회 - 모의고사 3회"
+  return { key: name.replace(/[\s/\\?*\[\]:]/g, ''), name: name, unit: unit, unitLabel: label };
+}
 function qbStageGuess(tag, o) {
   const t = String(tag || '').replace(/\s+/g, ' ').trim();
   const pad = n => String(n).padStart(2, '0');
-  let m = t.match(/^(\d{2})년\s*(\d{1,2})월\s*(\d{1,2})번$/);
-  if (m && o.grade) {
-    const g = o.grade, yy = m[1], mm = pad(m[2]), num = pad(m[3]);
-    return { target: `${g}_${yy}_${mm}기출`, base: `${g}_${yy}_${mm}_${num}_GC`, source: `${g[0] === 'h' ? '고' : '중'}${g[1]} 20${yy} ${mm}월 기출` };
+  const ex = qbExamParts(o.exam);
+  const g = ex.grade || o.grade;      // 18행 '시험'의 학년이 먼저 (중1 시험을 고1 분류 시트에 넣어도 m1로)
+  const gk = g ? (g[0] === 'h' ? '고' : '중') + g[1] : '';
+  let m = t.match(/^(\d{2})년\s*(\d{1,2})월\s*(\d{1,2})/);
+  if (m && g) {
+    const yy = m[1], mm = pad(m[2]), num = pad(m[3]);
+    return { target: `${g}_${yy}_${mm}기출`, base: `${g}_${yy}_${mm}_${num}_GC`, source: `${gk} 20${yy} ${mm}월 기출` };
   }
-  m = t.match(/^(\d{1,2})과$/) || t.match(/^Lesson\s*(\d{1,2})$/i);
-  if (m && o.tb) {
-    return { target: `${o.tb}_${Number(m[1])}기출`, base: `${o.tb}_${Number(m[1])}_GC`, source: `${o.tbLabel ? o.tbLabel + ' ' : ''}${Number(m[1])}과 기출` };
+  // "3과", "3,4과", "3과, 4과", "6~8과", "6과~7과", "7과 추가 읽기 자료" → 첫 과
+  m = t.match(/^(\d{1,2})(?=[\s,~∼\-]*\d*\s*과)/) || t.match(/^Lesson\s*(\d{1,2})$/i);
+  if (m) {
+    const bm = (o.tbMap && ex.book && o.tbMap[ex.book]) || {};
+    const tb = bm.tb || o.tb, label = bm.label || o.tbLabel;
+    const n = Number(m[1]);
+    // 본문·대화문·기타: 과제출제 목록에서 따로 고를 수 있게 출처에 넣습니다.
+    const kind = o.kind ? o.kind + ' ' : '';
+    if (!tb) return { target: '', base: '', source: '' };
+    // 교과서 하나를 한 시트로 모을 때: "m1_25_E1동아(윤)기출"처럼 '기출'로 끝나는 이름을 적으면 그 시트로 모읍니다.
+    if (/기출$/.test(tb)) return { target: tb, base: `${tb.replace(/_?기출$/, '')}_${n}_GC`, source: `${label ? label + ' ' : ''}${n}과 ${kind}기출` };
+    return { target: `${tb}_${n}기출`, base: `${tb}_${n}_GC`, source: `${label ? label + ' ' : ''}${n}과 ${kind}기출` };
+  }
+  const yy = ex.yy;
+  if (/외부|학교\s*프린트|원서|범위\s*외/.test(t) && g && yy) {
+    return { target: `${g}_${yy}_외부기출`, base: `${g}_${yy}_외부_GC`, source: `${gk} 20${yy} 외부지문 기출` };
+  }
+  const bk = qbBookTag(t);
+  if (bk && g && yy) {
+    return { target: `${g}_${yy}_${bk.key}_${bk.unit}기출`, base: `${g}_${yy}_${bk.key}_${bk.unit}_GC`, source: `${gk} 20${yy} ${bk.name} ${bk.unitLabel} 기출` };
   }
   return { target: '', base: '', source: '' };
+}
+// 교과서 문항 나누기: 본문 / 대화문 / 기타
+//  ① 문제은행에 넣어 둔 교과서 본문(원문 시트)과 글이 겹치면 본문 (대본 모양 본문도 본문으로 잡힘)
+//  ② 아니고 "A: … / B: …"처럼 말하는 사람이 있는 줄이 두 줄 이상이거나 질문에 '대화'가 있으면 대화문
+//  ③ 그 밖(문법·어휘 단독 문항, 학교 프린트 글 등)은 기타
+//  본문 시트를 못 찾으면 ①을 건너뛰고, 긴 영어 글을 본문으로 짐작합니다.
+function qbWords(text) {
+  return String(text || '').replace(/<[^>]+>/g, ' ').replace(/[ⓐ-ⓩ①-⑳㉠-㉻]/g, ' ').replace(/\([A-Za-z가-힣]\)/g, ' ')
+    .replace(/[’‘]/g, "'").toLowerCase().match(/[a-z][a-z']*/g) || [];
+}
+function qbGrams(words, n) { const out = []; for (let i = 0; i + n <= words.length; i++) out.push(words.slice(i, i + n).join(' ')); return out; }
+const QB_SPEAKER = /^(?:[A-Z]|[A-Z][a-z]+(?:\s[A-Z][a-z]+)?|M[rs]s?\.\s?[A-Z][a-z]+)\s*:\s*\S/;
+function qbStageKind(pass, stem, ref) {
+  const w = qbWords(pass);
+  if (ref && ref.size && w.length >= 12) {
+    const g = qbGrams(w, 4);
+    const hit = g.filter(x => ref.has(x)).length;
+    if (g.length && hit / g.length >= 0.3) return '본문';
+  }
+  const lines = String(pass || '').replace(/<[^>]+>/g, '').split('\n').map(x => x.trim());
+  if (lines.filter(l => QB_SPEAKER.test(l)).length >= 2 || /대화/.test(String(stem || ''))) return '대화문';
+  if ((!ref || !ref.size) && w.length >= 40) return '본문';
+  return '기타';
+}
+// 교과서 시트 앞부분(또는 '…기출' 시트 이름) → 같은 교과서의 원문 시트들에서 본문 4단어 묶음을 모읍니다.
+function qbStageRefKey(tb) { return String(tb || '').replace(/_?(기출|변형)$/, '').replace(/_\d{1,2}$/, ''); }
+function qbStageEnsureRef(tb) {
+  const key = qbStageRefKey(tb);
+  if (!key || !QB_STAGE) return;
+  QB_STAGE.refs = QB_STAGE.refs || {};
+  if (QB_STAGE.refs[key]) return;
+  const names = QB.sheets.map(x => x.name).filter(n => n.indexOf(key) === 0 && !/(기출|변형)$/.test(n) && !qbIsStaging(n));
+  const ref = QB_STAGE.refs[key] = { set: new Set(), sheets: names, loading: names.length > 0 };
+  if (!names.length) { qbStageRender(); return; }
+  qbStageRender();
+  names.reduce((p, n) => p.then(() => qbCall('qbLoadSheet', [n]).then(sh => {
+    (sh.cols || []).forEach(c => { if (!c.hidden) qbGrams(qbWords([6, 7, 8, 9].map(k => c.v[k]).join(' ')), 4).forEach(x => ref.set.add(x)); });
+  }).catch(() => {})), Promise.resolve()).then(() => {
+    ref.loading = false;
+    if (QB_STAGE && QB_STAGE.refs[key] === ref) qbStageRender();
+  });
+}
+function qbStageRowKind(r) {
+  if (!/^\d{1,2}(?=[\s,~∼\-]*\d*\s*과)/.test(String(r.tag || '').trim())) return '';
+  const bm = (QB_STAGE.tbMap && QB_STAGE.tbMap[qbExamParts(r.exam).book]) || {};
+  const tb = bm.tb || QB_STAGE.tb;
+  const ref = tb && QB_STAGE.refs && QB_STAGE.refs[qbStageRefKey(tb)];
+  return qbStageKind(r.pass, r.stemFull, ref && !ref.loading ? ref.set : null);
 }
 /* ===== QB_KEY_END ===== */
 
@@ -1626,8 +2189,10 @@ const QB_FIELDS = [
   { row: 3, key: 'link', label: '연계' }, { row: 4, key: 'diff', label: '난이도' }, { row: 5, key: 'q', label: '질문' },
   { row: 6, key: 'b1', label: 'Box1' }, { row: 7, key: 'b2', label: 'Box2' }, { row: 8, key: 'b3', label: 'Box3' }, { row: 9, key: 'b4', label: 'Box4' },
   { row: 10, key: 'o1', label: '①' }, { row: 11, key: 'o2', label: '②' }, { row: 12, key: 'o3', label: '③' }, { row: 13, key: 'o4', label: '④' }, { row: 14, key: 'o5', label: '⑤' },
-  { row: 15, key: 'ans', label: '정답' }, { row: 16, key: 'exp', label: '해설' }
+  { row: 15, key: 'ans', label: '정답' }, { row: 16, key: 'exp', label: '해설' },
+  { row: 17, key: 'exam', label: '시험' }
 ];
+const QB_NROWS = QB_FIELDS.length;   // 18칸 (18행 '시험': 학교 기출이 나온 시험, 기록용)
 const QB_TAGS = [
   { t: 'u', label: '<u>밑줄</u>', title: '밑줄 <u>…</u> (Ctrl+U)' },
   { t: 'b', label: '<b>굵게</b>', title: '굵게 <b>…</b> (Ctrl+B)' },
@@ -1693,7 +2258,7 @@ function qbChangedRows(key) {
   const w = QB.work[key], o = qbOrig(key);
   if (!w || !o) return [];
   const rows = [];
-  for (let r = 0; r < 17; r++) if ((w.f[r] || w.v[r]) !== (o.f[r] || o.v[r]) || !!w.f[r] !== !!o.f[r]) rows.push(r);
+  for (let r = 0; r < QB_NROWS; r++) if ((w.f[r] || w.v[r]) !== (o.f[r] || o.v[r]) || !!w.f[r] !== !!o.f[r]) rows.push(r);
   return rows;
 }
 const qbIsDraft = key => String(key).indexOf('d') === 0;
@@ -2247,6 +2812,38 @@ function qbPdfPick() {
   const inp = document.getElementById('qbPdfFile');
   if (inp) inp.click();
 }
+// 고른 파일들: 한글(HWP)이 있으면 한글 시험지로, 아니면 첫 PDF를 읽습니다.
+function qbImportFiles(files) {
+  files = Array.from(files || []);
+  if (!files.length) return;
+  const hwp = files.filter(f => /\.hwp$/i.test(f.name));
+  if (hwp.length) { if (hwp.length < files.length) showToast('한글 파일만 읽었습니다. PDF는 따로 넣어 주세요.', 'info'); qbHwpLoad(hwp); return; }
+  if (files.some(f => /\.hwpx$/i.test(f.name))) { showToast('HWPX는 읽지 못합니다. 한글에서 "다른 이름으로 저장 → 한글 문서(*.hwp)"로 바꿔 주세요.', 'error'); return; }
+  const pdf = files.find(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+  if (!pdf) { showToast('PDF나 한글(HWP) 파일만 넣을 수 있습니다.', 'error'); return; }
+  if (files.length > 1) showToast('PDF는 한 번에 하나씩 읽습니다. 첫 번째 파일만 읽었습니다.', 'info');
+  qbPdfLoad(pdf);
+}
+// 학교 기출 한글 시험지 여러 개 → 문항 목록 (번호는 파일을 이어서 1, 2, 3 …)
+function qbHwpLoad(files) {
+  const status = document.getElementById('qbPdfStatus');
+  const say = m => { if (status) status.innerHTML = m; };
+  say(`한글 파일 ${files.length}개를 읽는 중...`);
+  const all = [], notes = [];
+  let base = 0;
+  files.reduce((p, f) => p.then(() => f.arrayBuffer().then(qbHwpRead).then(doc => {
+    const items = qbHwpParse(doc, f.name, { numBase: base });
+    base += items.length;
+    items.forEach(r => { r.noSlot = true; r.label = (r.exam && r.exam.school ? r.exam.school.replace(/고등학교$/, '고').replace(/중학교$/, '중') : f.name.slice(0, 12)) + ' ' + (r.num - (base - items.length)) + '번'; all.push(r); });
+    notes.push(`${qbEsc(f.name)} · ${items.length}문항`);
+  }).catch(err => { notes.push(`<span style="color:#b91c1c">${qbEsc(f.name)}: ${qbEsc(err.message || err)}</span>`); })), Promise.resolve())
+    .then(() => {
+      say('✅ ' + notes.join('<br>'));
+      QB_EBS = null;
+      QB_PASTE_RESULT = all;
+      qbPasteShowResult();
+    });
+}
 function qbPdfLoad(file) {
   if (!file) return;
   const status = document.getElementById('qbPdfStatus');
@@ -2555,7 +3152,7 @@ function qbReorder(keys, targetKey, after) {
 function qbNewDraft(v, opts) {
   opts = opts || {};
   const key = 'd' + (++QB.seq);
-  const base = { v: (v || new Array(17).fill('')).slice(), f: new Array(17).fill('') };
+  const base = { v: (v || new Array(18).fill('')).slice(), f: new Array(18).fill('') };
   if (!base.v[0]) base.v[0] = qbSuggestId(opts.num);
   if (!base.v[1]) base.v[1] = qbDefaultSource(QB.sheet.name);
   const d = { key: key, base: base, num: opts.num || qbNumOf(base.v[0]), target: opts.target != null ? opts.target : null, link: opts.link || null, warnings: opts.warnings || [] };
@@ -2587,7 +3184,7 @@ function qbBuildItem(key) {
   if (qbIsDraft(key)) {
     const d = QB.drafts.find(x => x.key === key);
     const cells = {};
-    for (let r = 0; r < 17; r++) if (w.f[r] || String(w.v[r] || '') !== '') cells[r] = cell(r);
+    for (let r = 0; r < QB_NROWS; r++) if (w.f[r] || String(w.v[r] || '') !== '') cells[r] = cell(r);
     if (d.target != null) {
       // 비어 있던 틀 칸에 채우기: 원래 칸의 연결 수식은 비어 있는 항목에 한해 그대로 둡니다.
       const o = qbOrig(String(d.target));
@@ -2615,7 +3212,8 @@ function qbResolveLinks(keys) {
     if (!qbIsDraft(k)) return;
     const d = QB.drafts.find(x => x.key === k);
     if (!d.link) return;
-    const headKey = keys.find(x => qbIsDraft(x) && QB.drafts.find(y => y.key === x).num === d.link.head) ||
+    const headKey = (d.link.headKey && keys.includes(d.link.headKey) ? d.link.headKey : null) ||
+      keys.find(x => qbIsDraft(x) && QB.drafts.find(y => y.key === x).num === d.link.head) ||
       Object.keys(colOf).find(x => !qbIsDraft(x) && qbNumOf((QB.work[x] || qbOrig(x)).v[0]) === d.link.head);
     let headCol = headKey != null ? colOf[headKey] : null;
     if (headCol == null) { const c = QB.sheet.cols.find(c => qbNumOf(c.v[0]) === d.link.head); if (c) headCol = c.col; }
@@ -2806,9 +3404,9 @@ function qbPastePaneHtml() {
     <div class="qb-modal-body qb-paste">
       <div class="qb-paste-in">
         <div class="qb-pdf-row">
-          <button type="button" class="qb-btn qb-btn-primary" data-qb="pdf-pick">📄 문제 PDF 고르기</button>
-          <input type="file" id="qbPdfFile" accept="application/pdf,.pdf" hidden>
-          <span class="qb-muted">기울임·밑줄·빈칸·각주·문단까지 살려서 읽습니다 (복사보다 정확). <b>PDF를 이 창에 끌어다 놓아도 됩니다.</b></span>
+          <button type="button" class="qb-btn qb-btn-primary" data-qb="pdf-pick">📄 문제 PDF·한글 고르기</button>
+          <input type="file" id="qbPdfFile" accept="application/pdf,.pdf,.hwp" multiple hidden>
+          <span class="qb-muted">기울임·밑줄·빈칸·각주·문단까지 살려서 읽습니다 (복사보다 정확). <b>파일을 이 창에 끌어다 놓아도 됩니다.</b><br>학교 기출 한글(HWP) 시험지는 여러 개를 한꺼번에 고를 수 있습니다 (정답은 미주에서 읽음).</span>
         </div>
         <div id="qbPdfStatus" class="qb-muted"></div>
         <label class="qb-label" for="qbPasteText">시험지 내용 (PDF 파일이 없으면 한글·PDF에서 복사해 넣기)</label>
@@ -2836,7 +3434,12 @@ function qbPasteParse() {
     QB_PASTE_RESULT.forEach(r => { r.tag = prep.tags[r.num] || ''; (prep.notes[r.num] || []).forEach(w => r.warnings.push(w)); });
   } else
   QB_PASTE_RESULT = qbParsePaste(text, '', { noAnswers: true, joinPdf: document.getElementById('qbPasteJoin').checked, minNum: document.getElementById('qbPasteSkipListen').checked ? 18 : 0 });
+  qbPasteShowResult();
+}
+function qbPasteShowResult() {
+  const out = document.getElementById('qbPasteOut');
   const btn = document.querySelector('#qbModal [data-qb="paste-import"]');
+  if (!out || !btn) return;
   if (!QB_PASTE_RESULT.length) {
     out.innerHTML = '<div class="qb-warn">문항을 찾지 못했습니다. 각 문항이 "18. 다음 글의 …" 처럼 줄 맨 앞의 번호와 한글 질문으로 시작하는지 확인해 주세요.</div>';
     btn.disabled = true; return;
@@ -2849,11 +3452,11 @@ function qbPasteParse() {
     QB_PASTE_RESULT.map((r, i) => {
       const nOpt = r.v.slice(10, 15).filter(Boolean).length;
       const nBox = r.v.slice(6, 10).filter(Boolean).length;
-      const dest = slots[r.num] != null ? `${qbColLetter(slots[r.num] + 1)}열 빈 칸에 채움` : '새 열로 추가';
+      const dest = !r.noSlot && slots[r.num] != null ? `${qbColLetter(slots[r.num] + 1)}열 빈 칸에 채움` : '새 열로 추가';
       return `<label class="qb-pr${r.warnings.length ? ' has-warn' : ''}"><input type="checkbox" data-pi="${i}" checked>
-        <span class="qb-pr-main"><b>${r.num}번</b> <span class="qb-item-type">${qbEsc(r.type || '유형?')}</span>${r.tag ? ` <span class="qb-chip qb-chip-tag">${qbEsc(r.tag)}</span>` : ''}${r.v[15] ? ` <span class="qb-muted">정답 ${'①②③④⑤'[Number(r.v[15]) - 1] || qbEsc(r.v[15])}</span>` : ''} <span class="qb-muted">${dest}</span><br>
+        <span class="qb-pr-main"><b>${qbEsc(r.label || r.num + '번')}</b> <span class="qb-item-type">${qbEsc(r.type || '유형?')}</span>${r.tag ? ` <span class="qb-chip qb-chip-tag">${qbEsc(r.tag)}</span>` : ''}${r.v[15] ? ` <span class="qb-muted">정답 ${'①②③④⑤'[Number(r.v[15]) - 1] || qbEsc(r.v[15])}</span>` : ''} <span class="qb-muted">${dest}</span><br>
         <span class="qb-pr-stem">${qbEsc(r.v[5])}</span><br>
-        <span class="qb-muted">지문 ${nBox}칸 · 선택지 ${nOpt}개${r.link ? ' · 🔗 ' + r.link.head + '번 지문 연결' : ''}</span>
+        <span class="qb-muted">지문 ${nBox}칸 · 선택지 ${nOpt}개${r.link ? ' · 🔗 ' + qbEsc((QB_PASTE_RESULT.find(x => x.num === r.link.head) || {}).label || r.link.head + '번') + ' 지문 연결' : ''}${r.v[17] ? ' · ' + qbEsc(r.v[17]) : ''}</span>
         ${r.warnings.length ? '<span class="qb-pr-warn">' + r.warnings.map(qbEsc).join('<br>') + '</span>' : ''}</span></label>`;
     }).join('');
   btn.disabled = false;
@@ -2877,15 +3480,16 @@ function qbPasteImport() {
   const slots = qbSlotsByNum();
   let first = null;
   const staging = qbIsStaging(QB.sheet && QB.sheet.name);
+  const keyOfNum = {}, made = [];
   picks.forEach(r => {
-    const target = slots[r.num] != null ? slots[r.num] : null;
+    const target = !r.noSlot && slots[r.num] != null ? slots[r.num] : null;
     const v = r.v.slice();
     if (staging && r.tag) v[1] = r.tag;          // 분류 시트: 출처 칸에 원래 꼬리표(예: 25년 9월 39번)
     let d;
     if (target != null) {
       const o = qbOrig(String(target));
       // 틀 칸의 ID·유형은 살리고 분석 결과가 있는 칸만 채웁니다.
-      for (let k = 0; k < 17; k++) if (!v[k] && o.v[k] && !o.f[k]) v[k] = o.v[k];
+      for (let k = 0; k < QB_NROWS; k++) if (!v[k] && o.v[k] && !o.f[k]) v[k] = o.v[k];
       if (o.v[2] && r.type !== o.v[2] && !/장문/.test(o.v[2])) r.warnings = r.warnings.concat(['틀의 유형은 "' + o.v[2] + '", 분석 결과는 "' + r.type + '"입니다. 확인해 주세요.']);
       d = qbNewDraft(v, { num: r.num, target: target, link: r.link, warnings: r.warnings });
       // 틀 칸에 이미 있는 연결 수식은 그대로 둡니다.
@@ -2896,7 +3500,11 @@ function qbPasteImport() {
       d = qbNewDraft(v, { num: r.num, link: r.link, warnings: r.warnings });
     }
     if (!first) first = d.key;
+    keyOfNum[r.num] = d.key;
+    made.push(d);
   });
+  // 한글 시험지: 번호가 파일을 이어 붙인 임시 번호라서, 묶음 첫 문항을 번호 대신 작업본으로 직접 가리킵니다.
+  made.forEach(d => { if (d.link && keyOfNum[d.link.head]) d.link = Object.assign({}, d.link, { headKey: keyOfNum[d.link.head] }); });
   qbCloseModal();
   qbSelect(first);
   showToast(`${picks.length}문항을 가져왔습니다. 하나씩 확인한 뒤 [모두 저장]을 누르세요.`, 'info');
@@ -2914,7 +3522,9 @@ function qbStageMoveDialog() {
   const tbs = [...new Set(QB.sheets.map(s => { const x = s.name.match(/^([hm][1-3]_\d{2}_[^_]*[A-Za-z][^_]*)_\d{1,2}(기출|변형)?$/); return x ? x[1] : ''; }).filter(Boolean))];
   QB_STAGE = {
     grade: gm ? 'h' + (gm[1] || gm[2]) : '', tb: '', tbLabel: '',
-    rows: cols.map(c => ({ col: c.col, on: picked ? picked.has(c.col) : true, tag: String(c.v[1] || ''), id: c.v[0], type: c.v[2], stem: String(c.v[5] || '').replace(/<[^>]+>/g, '').slice(0, 50), touched: false, target: '', base: '', source: '' }))
+    tbMap: {},
+    rows: cols.map(c => ({ col: c.col, on: picked ? picked.has(c.col) : true, tag: String(c.v[1] || ''), exam: String(c.v[17] || ''), id: c.v[0], type: c.v[2], stem: String(c.v[5] || '').replace(/<[^>]+>/g, '').slice(0, 50), stemFull: String(c.v[5] || '').split('<box>')[0],
+      pass: [6, 7, 8, 9].map(k => c.v[k]).join('\n') + '\n' + (String(c.v[5] || '').match(/<box>[\s\S]*?<\/box>/g) || []).join('\n'), touched: false, target: '', base: '', source: '' }))
   };
   qbOpenModal(`
     <div class="qb-modal-head"><b>📦 시험 시트로 옮기기 — ${qbEsc(QB.sheet.name)}</b><button type="button" class="qb-x" data-qb="close-modal" aria-label="닫기">×</button></div>
@@ -2925,6 +3535,7 @@ function qbStageMoveDialog() {
         <datalist id="qbStTbList">${tbs.map(t => `<option value="${qbAttr(t)}">`).join('')}</datalist>
         <label>교과서 출처 이름 <input type="text" id="qbStTbLabel" placeholder="예: 고2 2026 영어2YBM(박)"></label>
       </div>
+      ${qbStageBooksHtml()}
       <div class="qb-muted">꼬리표 "25년 9월 39번" → <b>h2_25_09기출</b> 시트, ID <b>h2_25_09_39_GC001</b>, 출처 "고2 2025 09월 기출" · "1과" → <b>교과서앞부분_1기출</b> 시트. 
         ID 끝 번호는 그 시트의 다음 번호로 자동으로 붙고, 없는 시트는 새로 만듭니다. 칸마다 직접 고칠 수 있습니다.</div>
       <datalist id="qbStSheets">${QB.sheets.filter(s => !qbIsStaging(s.name)).map(s => `<option value="${qbAttr(s.name)}">`).join('')}</datalist>
@@ -2934,11 +3545,31 @@ function qbStageMoveDialog() {
       <button type="button" class="qb-btn qb-btn-primary" data-qb="stage-run" data-qb-busy>옮기기</button></div>`);
   qbStageRender();
 }
+// 시험(18행)마다 교과서가 다르면 교과서별로 시트 앞부분·출처 이름을 따로 받습니다.
+function qbStageBooksHtml() {
+  const books = [...new Set(QB_STAGE.rows.filter(r => /^\s*\d{1,2}\s*과/.test(r.tag)).map(r => qbExamParts(r.exam).book).filter(Boolean))];
+  if (!books.length) return '';
+  return `<div class="qb-stage-books"><div class="qb-muted">교과서별로 정하기 (비우면 위 칸 값을 씁니다)</div>` + books.map(b => {
+    const m = QB_STAGE.tbMap[b] || {};
+    return `<div class="qb-stage-book"><b>${qbEsc(b)}</b>
+      <input type="text" data-stb="tb" data-book="${qbAttr(b)}" value="${qbAttr(m.tb || '')}" list="qbStTbList" placeholder="시트 앞부분 예: h1_24_E1YBM(박)" spellcheck="false">
+      <input type="text" data-stb="label" data-book="${qbAttr(b)}" value="${qbAttr(m.label || '')}" placeholder="출처 이름 예: 고1 2024 영어YBM(박)">
+      <span class="qb-muted qb-stage-ref" data-ref-book="${qbAttr(b)}">${qbStageRefNote(m.tb || QB_STAGE.tb)}</span></div>`;
+  }).join('') + '</div>';
+}
+function qbStageRefNote(tb) {
+  if (!tb) return '';
+  const ref = QB_STAGE.refs && QB_STAGE.refs[qbStageRefKey(tb)];
+  if (!ref) return '';
+  if (ref.loading) return '본문 시트 읽는 중…';
+  return ref.sheets.length ? `본문 비교: ${ref.sheets.length}개 시트` : '⚠ 본문 시트를 못 찾아 글 모양으로 짐작';
+}
 function qbStageFill() {
-  QB_STAGE.rows.forEach(r => { if (!r.touched) Object.assign(r, qbStageGuess(r.tag, QB_STAGE)); });
+  QB_STAGE.rows.forEach(r => { if (!r.touched) { r.kind = qbStageRowKind(r); Object.assign(r, qbStageGuess(r.tag, Object.assign({}, QB_STAGE, { exam: r.exam, kind: r.kind }))); } });
 }
 function qbStageRender() {
   qbStageFill();
+  document.querySelectorAll('#qbStageOut [data-ref-book]').forEach(el => { const m = QB_STAGE.tbMap[el.dataset.refBook] || {}; el.textContent = qbStageRefNote(m.tb || QB_STAGE.tb); });
   const exists = n => QB.sheets.some(s => s.name === n);
   document.getElementById('qbStageRows').innerHTML = `<table class="qb-stage-table"><thead><tr><th><input type="checkbox" data-st="all"${QB_STAGE.rows.every(r => r.on) ? ' checked' : ''}></th>
     <th>문항</th><th>꼬리표</th><th>옮길 시트</th><th>새 ID</th><th>새 출처</th></tr></thead><tbody>` +
@@ -2965,14 +3596,24 @@ function qbStageOnInput(el) {
     QB_STAGE.grade = document.getElementById('qbStGrade').value;
     QB_STAGE.tb = document.getElementById('qbStTb').value.trim();
     QB_STAGE.tbLabel = document.getElementById('qbStTbLabel').value.trim();
+    if (el.id === 'qbStTb') { clearTimeout(QB_STAGE.refTimer); QB_STAGE.refTimer = setTimeout(() => qbStageEnsureRef(QB_STAGE.tb), 600); }
     qbStageRender(); return;
+  }
+  if (el.dataset && el.dataset.stb) {
+    const b = el.dataset.book, m = QB_STAGE.tbMap[b] = QB_STAGE.tbMap[b] || {};
+    m[el.dataset.stb] = el.value.trim();
+    if (el.dataset.stb === 'tb') { clearTimeout(QB_STAGE.refTimer); QB_STAGE.refTimer = setTimeout(() => qbStageEnsureRef(m.tb), 600); }
+    qbStageFill();
+    const tbody = document.querySelectorAll('#qbStageRows tbody tr');
+    QB_STAGE.rows.forEach((r, i) => { const tr = tbody[i]; if (tr) ['target', 'base', 'source'].forEach(k => { const x = tr.querySelector(`[data-st="${k}"]`); if (x) x.value = r[k]; }); });
+    qbStageSum(); return;
   }
   const st = el.dataset && el.dataset.st, i = Number(el.dataset && el.dataset.i);
   if (st === 'all') { QB_STAGE.rows.forEach(r => { r.on = el.checked; }); qbStageRender(); return; }
   const r = QB_STAGE.rows[i];
   if (!r) return;
   if (st === 'on') { r.on = el.checked; el.closest('tr').classList.toggle('is-off', !r.on); qbStageSum(); return; }
-  if (st === 'tag') { r.tag = el.value; r.touched = false; Object.assign(r, qbStageGuess(r.tag, QB_STAGE));
+  if (st === 'tag') { r.tag = el.value; r.touched = false; r.kind = qbStageRowKind(r); Object.assign(r, qbStageGuess(r.tag, Object.assign({}, QB_STAGE, { exam: r.exam, kind: r.kind })));
     const tr = el.closest('tr'); ['target', 'base', 'source'].forEach(k => { tr.querySelector(`[data-st="${k}"]`).value = r[k]; }); qbStageSum(); return; }
   if (st === 'target' || st === 'base' || st === 'source') { r[st] = el.value.trim(); r.touched = true; qbStageSum(); }
 }
@@ -3094,7 +3735,7 @@ function qbEbsImport() {
     let d;
     if (col) {
       const o = qbOrig(String(col.col));
-      for (let k = 0; k < 17; k++) if (!v[k] && o.v[k] && !o.f[k]) v[k] = o.v[k];
+      for (let k = 0; k < QB_NROWS; k++) if (!v[k] && o.v[k] && !o.f[k]) v[k] = o.v[k];
       d = qbNewDraft(v, { num: r.seq, target: col.col, link: link, warnings: r.warnings });
       o.f.forEach((f, k) => { if (f && !v[k]) QB.work[d.key].f[k] = f; });
     } else d = qbNewDraft(v, { num: r.seq, link: link, warnings: r.warnings });
@@ -3382,12 +4023,12 @@ function qbBindPdfDrop(page) {
     const b = box();
     if (!b) return;
     const files = Array.from(e.dataTransfer.files || []);
-    const pdf = files.find(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
-    if (!pdf) { showToast('PDF 파일만 넣을 수 있습니다.', 'error'); return; }
-    if (files.length > 1) showToast('PDF는 한 번에 하나씩 읽습니다. 첫 번째 파일만 읽었습니다.', 'info');
     const tab = b.dataset.tab;
-    if (tab === 'key') qbKeyLoad(pdf);
-    else { if (tab !== 'q') qbImportTab('q'); qbPdfLoad(pdf); }
+    if (tab === 'key') {
+      const pdf = files.find(f => /\.pdf$/i.test(f.name) || f.type === 'application/pdf');
+      if (!pdf) { showToast('해설지는 PDF 파일만 넣을 수 있습니다.', 'error'); return; }
+      qbKeyLoad(pdf);
+    } else { if (tab !== 'q') qbImportTab('q'); qbImportFiles(files); }
   });
 }
 
@@ -3401,7 +4042,7 @@ function qbBind() {
   page.addEventListener('change', e => {
     if (e.target.id === 'qbSheetSelect') qbOpenSheet(e.target.value);
     if (e.target.id === 'qbShowAns') { QB.showAns = e.target.checked; qbRenderPreview(); }
-    if (e.target.id === 'qbPdfFile') { qbPdfLoad(e.target.files && e.target.files[0]); e.target.value = ''; }
+    if (e.target.id === 'qbPdfFile') { qbImportFiles(e.target.files); e.target.value = ''; }
     const bk = e.target.closest && e.target.closest('[data-bulk]');
     if (bk && (e.target.dataset.b === 'start' || e.target.dataset.b === 'skip')) qbBulkRender(Number(bk.dataset.bulk));
     if (e.target.dataset && e.target.dataset.pu != null) {       // EBS: 강 전체 선택/해제

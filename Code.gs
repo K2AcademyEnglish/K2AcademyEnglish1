@@ -3953,8 +3953,19 @@ function adminDeleteNotice(auth, noticeId) {
  * 문항 ID(qid)가 "시트명!열번호"라서, 열을 지우거나 끼워 넣으면 그 뒤 문항의 풀이 기록·과제가 어긋납니다.
  * 그래서 편집기는 ① 열을 지우지 않고 ② 새 문항은 항상 오른쪽 끝에 붙이며 ③ 삭제 대신 '숨기기'(출처를 메모로 옮김)를 씁니다.
  **************************************/
-const QB_ROWS = 17;
-const QB_LABELS = ['ID', '출처', '유형', '연계', '난이도', '질문', 'Box1', 'Box2', 'Box3', 'Box4', 1, 2, 3, 4, 5, '정답', '해설'];
+// 18행 '시험': 학교 기출 문항이 나온 시험(예: 2024 고1 2학기 기말 광문고등학교 · YBM(박준언)). 출제 목록·학생 화면에는 쓰지 않는 기록용.
+const QB_ROWS = 18;
+const QB_LABELS = ['ID', '출처', '유형', '연계', '난이도', '질문', 'Box1', 'Box2', 'Box3', 'Box4', 1, 2, 3, 4, 5, '정답', '해설', '시험'];
+// 예전 시트(17행)도 18행까지 쓸 수 있게 행을 늘리고 A18에 항목 이름을 적습니다.
+function _qbEnsureRows_(sheet) {
+  if (!sheet) return sheet;
+  try {
+    if (sheet.getMaxRows() < QB_ROWS) sheet.insertRowsAfter(sheet.getMaxRows(), QB_ROWS - sheet.getMaxRows());
+    const a = sheet.getRange(QB_ROWS, 1);
+    if (!String(a.getValue() || '').trim()) a.setValue(QB_LABELS[QB_ROWS - 1]);
+  } catch (e) {}
+  return sheet;
+}
 const QB_HIDDEN_NOTE = 'K2_HIDDEN_SOURCE:';
 const QB_NOT_BANK_ = ['양식', 'MasterIndex'];
 
@@ -3963,7 +3974,7 @@ function _qbSheet_(name, mustExist) {
   if (!name || QB_NOT_BANK_.indexOf(name) !== -1) throw new Error('문제은행 시트 이름을 확인하십시오.');
   const sheet = _contentsSS().getSheetByName(name);
   if (!sheet && mustExist !== false) throw new Error('시트를 찾을 수 없습니다: ' + name);
-  return sheet;
+  return _qbEnsureRows_(sheet);
 }
 
 // 시트 목록 + 시트별 문항 수(출제 목록에 보이는 문항 기준)
@@ -3987,6 +3998,7 @@ function qbLoadSheet(name) {
   return _qbReadSheet_(sheet);
 }
 function _qbReadSheet_(sheet) {
+  _qbEnsureRows_(sheet);
   const lastCol = Math.max(sheet.getLastColumn(), 1);
   const range = sheet.getRange(1, 1, QB_ROWS, lastCol);
   const values = range.getValues(), formulas = range.getFormulas();
@@ -4188,6 +4200,7 @@ function qbCreateSheet(name, opts) {
     const sheet = tpl ? ss.insertSheet(name, at, { template: tpl }) : ss.insertSheet(name, at);
     // 양식의 탭 색(빨강)이 따라오지 않게, 규칙에 맞는 색으로 바꿉니다(해당 없으면 색 없음).
     try { sheet.setTabColor(_qbSheetColor_(name)); } catch (e) {}
+    _qbEnsureRows_(sheet);
     // 양식에 들어 있던 예시 문항은 지우고, A열 항목 이름을 맞춥니다.
     if (sheet.getLastColumn() > 1) sheet.getRange(1, 2, Math.max(sheet.getMaxRows(), QB_ROWS), sheet.getLastColumn() - 1).clearContent().clearNote();
     sheet.getRange(1, 1, QB_ROWS, 1).setValues(QB_LABELS.map(x => [x]));
@@ -4726,7 +4739,7 @@ function qbMoveQuestions(fromName, moves, opts) {
     moves.forEach(m => { (byTarget[m.target] = byTarget[m.target] || []).push(m); });
     const result = [];
     Object.keys(byTarget).forEach(tName => {
-      const sh = ss.getSheetByName(tName);
+      const sh = _qbEnsureRows_(ss.getSheetByName(tName));
       const last = Math.max(sh.getLastColumn(), 1);
       const ids = last > 1 ? sh.getRange(1, 2, 1, last - 1).getValues()[0].map(String) : [];
       const nextSeq = {};
