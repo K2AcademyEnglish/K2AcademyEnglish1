@@ -72,11 +72,56 @@ function onAdminVocabStudentChange(id) {
   vocabLoadWordList(true);
 }
 
+/* ===================== [속도] 단어장을 휴대폰에 저장해 두기 =====================
+ * 앱을 다시 열어도 단어장이 서버를 기다리지 않고 바로 보이고, 뒤에서 최신 단어장으로 바뀝니다.
+ * 본인 단어장만 저장하며(선생님이 보는 학생 단어장은 저장하지 않음), 로그아웃하면 지웁니다.
+ */
+const VOCAB_LOCAL_PREFIX = 'k2v:';
+function vocabSaveLocal(user, data) {
+  if (!user || !user.id || !Array.isArray(data) || user !== CURRENT_USER || user.role === 'manager') return;
+  try { localStorage.setItem(VOCAB_LOCAL_PREFIX + user.id, JSON.stringify({ t: Date.now(), v: data })); } catch (e) {}
+}
+function vocabReadLocal(user) {
+  if (!user || !user.id) return null;
+  try {
+    const o = JSON.parse(localStorage.getItem(VOCAB_LOCAL_PREFIX + user.id) || 'null');
+    if (o && Array.isArray(o.v) && Date.now() - o.t < 30 * 86400000) return o.v;
+  } catch (e) {}
+  return null;
+}
+function vocabClearLocal() {
+  try { Object.keys(localStorage).filter(k => k.indexOf(VOCAB_LOCAL_PREFIX) === 0).forEach(k => localStorage.removeItem(k)); } catch (e) {}
+}
+let _vocabLocalTimer = null;
+document.addEventListener('vocab:changed', () => {
+  clearTimeout(_vocabLocalTimer);
+  _vocabLocalTimer = setTimeout(() => { if (Array.isArray(VOCAB_CACHE)) vocabSaveLocal(getActiveVocabUser(), VOCAB_CACHE); }, 800);
+});
+
+/* 저장 대기 중인 단어 수(화면 표시용) */
+let VOCAB_PENDING = 0;
+function _vocabPendingUI() {
+  let el = document.getElementById('vocabSaveStatus');
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'vocabSaveStatus';
+    el.className = 'vocab-save-status';
+    document.body.appendChild(el);
+  }
+  if (VOCAB_PENDING > 0) { el.textContent = '☁️ 단어 저장 중 ' + VOCAB_PENDING + '개'; el.classList.add('on'); el.classList.remove('done'); }
+  else if (el.classList.contains('on')) {
+    el.textContent = '✅ 저장 완료'; el.classList.add('done');
+    clearTimeout(el._t); el._t = setTimeout(() => el.classList.remove('on', 'done'), 1500);
+  }
+}
+
 // 학생 본인 또는 관리자가 선택한 학생의 단어장을 불러오는 통합 함수
 function vocabLoadWordList(forceReload){
   const targetUser = getActiveVocabUser();
   if(!targetUser) return;
   vocabInitTypoOnce();
+  // [속도] 뜻 추천에 쓰는 학원 사전을 단어장을 여는 동안 미리 받아 둡니다(처음 한 번).
+  if (!_vocabDictP) setTimeout(() => { try { vocabDictLoad(); } catch (e) {} }, 1200);
   // 시험 도중 다른 화면에 갔다 오거나 학생을 바꾸면 목록 화면으로 복귀
   const studyBox = document.getElementById('vocabStudy');
   if (studyBox && studyBox.style.display !== 'none' && typeof _vtShowStudy === 'function') { _vtShowStudy(false); studyBox.innerHTML = ''; }
@@ -91,6 +136,22 @@ function vocabLoadWordList(forceReload){
       renderVocabTableFromData(VOCAB_CACHE);
       vocabUpdateStats();
       return;
+  }
+
+  // 1-1. 휴대폰에 저장해 둔 단어장이 있으면 바로 보여 주고, 최신 단어장은 뒤에서 받습니다.
+  if (!forceReload && targetUser === CURRENT_USER && !(typeof VOCAB_PREFETCH !== 'undefined' && VOCAB_PREFETCH)) {
+      const local = vocabReadLocal(targetUser);
+      if (local) {
+          VOCAB_CACHE = local;
+          const statsEl = document.getElementById('vocabStats');
+          const addSecEl = document.getElementById('vocabAddWordSection');
+          if(statsEl) statsEl.style.display = 'block';
+          if(addSecEl) addSecEl.style.display = 'block';
+          renderVocabTableFromData(VOCAB_CACHE);
+          vocabUpdateStats();
+          vocabRefreshInBackground(targetUser);
+          return;
+      }
   }
 
   // 2. 로그인 직후 미리 받기가 진행 중이면 그 결과를 기다립니다(중복 요청 방지)
@@ -119,6 +180,7 @@ function vocabLoadWordList(forceReload){
     if(loadEl) loadEl.classList.remove('active');
     if (getActiveVocabUser() !== targetUser) return; // 그 사이 학생 변경/로그아웃
     VOCAB_CACHE = data; 
+    vocabSaveLocal(targetUser, data);
     renderVocabTableFromData(data);
   }).withFailureHandler(err => {
     if(loadEl) loadEl.classList.remove('active');
@@ -413,6 +475,20 @@ function rememberMiniWord(word, meaning) {
 // 단어 추가는 서버가 '이미 있음'을 확인하고 넣으므로 다시 보내도 두 번 저장되지 않습니다.
 // 그래서 통신이 끊기거나 서버가 바쁠 때는 조용히 한 번 더 보내 보고, 그래도 안 되면 안내합니다.
 const _VOCAB_RETRY_FUNCS = { addWordToFormAndSheet: 1 };
+// 저장해 둔 단어장을 보여 준 뒤 최신 단어장을 받아 바뀐 경우에만 다시 그립니다.
+// 저장 중인 단어가 있으면 그것까지 끝난 뒤에 받습니다(방금 넣은 단어가 사라져 보이지 않도록).
+function vocabRefreshInBackground(user) {
+  VOCAB_SAVE_CHAIN.then(() => gsCall('getVocabulary', [user])).then(data => {
+    if (getActiveVocabUser() !== user || VOCAB_PENDING > 0) return;
+    if (!Array.isArray(data) && !(data && data.error)) return;
+    if (JSON.stringify(data) === JSON.stringify(VOCAB_CACHE)) return;
+    VOCAB_CACHE = data;
+    vocabSaveLocal(user, data);
+    const page = document.getElementById('vocabPage');
+    if (page && page.classList.contains('active')) { renderVocabPage(true); vocabUpdateStats(); }
+  }).catch(() => {});
+}
+
 function _queueVocabServer(funcName, args, failMsg) {
   const once = () => gsCall(funcName, args).then(res => {
     if (typeof res === 'string' && res.indexOf('오류') === 0) throw res;
@@ -422,12 +498,14 @@ function _queueVocabServer(funcName, args, failMsg) {
     if (!_VOCAB_RETRY_FUNCS[funcName]) throw err;
     return new Promise(r => setTimeout(r, 1500)).then(once);
   };
+  VOCAB_PENDING++; _vocabPendingUI();
   VOCAB_SAVE_CHAIN = VOCAB_SAVE_CHAIN
     .then(() => once().catch(retry))
     .catch(err => {
       console.error('vocab save', funcName, err);
       showToast((failMsg || '단어 저장 실패') + ' — 인터넷 연결을 확인하고 다시 저장해 주세요. (같은 단어를 다시 저장해도 두 번 들어가지 않습니다)', 'error');
-    });
+    })
+    .then(() => { VOCAB_PENDING = Math.max(0, VOCAB_PENDING - 1); _vocabPendingUI(); });
 }
 
 /**

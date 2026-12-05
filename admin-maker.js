@@ -70,7 +70,7 @@ function openStudentSelectModal() {
         label.innerHTML = `
             <input type="checkbox" class="student-select-chk" value="${escapeAttr(student.id)}" data-name="${escapeAttr(student.name)}"
                 ${chosen.has(student.id) ? 'checked' : ''}>
-            <span title="${escapeAttr(student.name + ' (' + student.id + ')')}">${escapeHTML(student.name)} <small style="color:#6b7280;">(${escapeHTML(student.id)})</small>${student.id === primaryId ? ' <small style="color:#2b6cb0; font-weight:700;">기준</small>' : ''}</span>`;
+            <span title="${escapeAttr(student.name + ' (' + student.id + ')')}">${escapeHTML(student.name)} <small style="color:#6b7280;">(${escapeHTML(student.id)})</small>${student.id === primaryId ? ' <small style="color:#005c82; font-weight:700;">기준</small>' : ''}</span>`;
         listDiv.appendChild(label);
     });
     const search = document.getElementById('studentSelectSearch');
@@ -449,7 +449,7 @@ function loadInventoryData(opts) {
   if(loadEl) {
     // ★ [수정] 로딩 문구에 학생 이름 포함
     loadEl.querySelector('.loading-text').innerHTML = 
-        `<span style="color:#2b6cb0; font-weight:bold; font-size:1.1em;">${displayName}</span> 학생의 기록을 불러오는 중...`;
+        `<span style="color:#005c82; font-weight:bold; font-size:1.1em;">${displayName}</span> 학생의 기록을 불러오는 중...`;
     loadEl.classList.add('active');
   }
 
@@ -1233,43 +1233,46 @@ function loadAdminHistory() {
     }
   });
   // 저장본이 없을 때만 로딩 문구 표시
-  if (!shown) tbody.innerHTML = '<tr><td colspan="6" style="padding:40px; text-align:center; color:#2b6cb0; font-weight:bold;">📋 배부 기록을 서버에서 가져오는 중입니다...</td></tr>';
+  if (!shown) tbody.innerHTML = '<tr><td colspan="6" style="padding:40px; text-align:center; color:#005c82; font-weight:bold;">📋 배부 기록을 서버에서 가져오는 중입니다...</td></tr>';
 }
 
 // 2-2. 화면 그리기 (서버 통신 X) - 체크박스 변경 시 즉시 실행
-function renderHistoryUI() {
+// [관리자] 배부기록: 정렬·묶어 보기·나눠 그리기(처음 100줄, 스크롤하면 이어서)
+const HISTORY_PAGE = 100;
+let HISTORY_SHOWN = HISTORY_PAGE, HISTORY_FILTERED = [], _historyObs = null;
+function _histPref(id, key) {
+  const el = document.getElementById(id);
+  if (!el) return '';
+  if (!el.dataset.init) {
+    el.dataset.init = '1';
+    try { const v = localStorage.getItem(key); if (v && [...el.options].some(o => o.value === v)) el.value = v; } catch (e) {}
+    el.addEventListener('change', () => { try { localStorage.setItem(key, el.value); } catch (e) {} });
+  }
+  return el.value;
+}
+function _histRate(r) { return r.totalCount ? (r.strictCorrectCount || 0) / r.totalCount : 0; }
+const _HIST_STATUS_ORDER = { '미완료': 0, '진행 중': 1, '오답 수정 중': 2, '완료': 3 };
+function _histTime(r) { const t = new Date(r.date).getTime(); return isNaN(t) ? 0 : t; }
+function renderHistoryUI(keepShown) {
   const tbody = document.getElementById('historyTbody');
-  
   // 필터 상태 읽기
   const searchName = (document.getElementById('historySearchName').value || '').trim().toLowerCase();
   const onlyWeekly = document.getElementById('chkOnlyWeekly') ? document.getElementById('chkOnlyWeekly').checked : false;
   const onlyInProgress = document.getElementById('chkOnlyInProgress') ? document.getElementById('chkOnlyInProgress').checked : false;
   const onlyUnfinished = document.getElementById('chkOnlyUnfinished') ? document.getElementById('chkOnlyUnfinished').checked : false;
-  
+  const sortBy = _histPref('historySort', 'k2_hist_sort') || 'new';
+  const groupBy = _histPref('historyGroup', 'k2_hist_group') || 'none';
+  if (keepShown !== true) HISTORY_SHOWN = HISTORY_PAGE;
   tbody.innerHTML = '';
-  
   if (!ADMIN_HISTORY_CACHE || !ADMIN_HISTORY_CACHE.length) {
+     HISTORY_FILTERED = [];
      tbody.innerHTML = '<tr><td colspan="6" style="padding:20px; text-align:center;">기록이 없습니다.</td></tr>';
      return;
   }
-
-  // 필터링 적용
   let listToRender = ADMIN_HISTORY_CACHE;
-
-  // 1. 이름 검색 필터 (실시간 적용)
-  if (searchName) {
-      listToRender = listToRender.filter(row => 
-          String(row.student || '').toLowerCase().includes(searchName)
-      );
-  }
-
-  // 2. 주간평가 필터 (체크 시 주간평가만 남김)
-  if (onlyWeekly) {
-      listToRender = listToRender.filter(row => row.isWeekly);
-  }
-
-  // 3. 상태 필터 (진행 중 또는 미완료 체크 시 해당 상태들만 남김)
-  // 두 개 다 체크하면 "진행 중 + 미완료" 둘 다 보여줍니다.
+  if (searchName) listToRender = listToRender.filter(row => String(row.student || '').toLowerCase().includes(searchName));
+  if (onlyWeekly) listToRender = listToRender.filter(row => row.isWeekly);
+  // 진행 중 또는 미완료 체크 시 해당 상태들만 (둘 다 체크하면 둘 다)
   if (onlyInProgress || onlyUnfinished) {
       listToRender = listToRender.filter(row => {
           if (onlyInProgress && (row.displayStatus === "진행 중" || row.displayStatus === "오답 수정 중")) return true;
@@ -1277,19 +1280,57 @@ function renderHistoryUI() {
           return false;
       });
   }
-
+  // 정렬 (같으면 최신순)
+  const byNew = (a, b) => _histTime(b) - _histTime(a);
+  const sorters = {
+    new: byNew,
+    old: (a, b) => _histTime(a) - _histTime(b),
+    name: (a, b) => String(a.student || '').localeCompare(String(b.student || ''), 'ko') || byNew(a, b),
+    status: (a, b) => (_HIST_STATUS_ORDER[a.displayStatus] ?? 9) - (_HIST_STATUS_ORDER[b.displayStatus] ?? 9) || byNew(a, b),
+    rate: (a, b) => _histRate(a) - _histRate(b) || byNew(a, b)
+  };
+  listToRender = listToRender.slice().sort(sorters[sortBy] || byNew);
+  // 묶기: 묶음 순서는 정렬에서 처음 나온 순서
+  const groupKey = r => groupBy === 'student' ? String(r.student || '') : groupBy === 'date' ? String(r.date || '').slice(0, 10) : '';
+  if (groupBy !== 'none') {
+    const order = new Map();
+    listToRender.forEach(r => { const k = groupKey(r); if (!order.has(k)) order.set(k, order.size); });
+    listToRender = listToRender.map((r, i) => [r, i]).sort((x, y) => order.get(groupKey(x[0])) - order.get(groupKey(y[0])) || x[1] - y[1]).map(x => x[0]);
+  }
+  HISTORY_FILTERED = listToRender;
   if (listToRender.length === 0) {
       tbody.innerHTML = '<tr><td colspan="6" style="padding:20px; text-align:center;">조건에 맞는 기록이 없습니다.</td></tr>';
       renderHistoryDeleteBar();
       return;
   }
-
   // 지운 과제·사라진 과제는 선택에서 뺍니다.
   [...HISTORY_SELECTED].forEach(id => { if (!ADMIN_HISTORY_CACHE.some(r => r.id === id)) HISTORY_SELECTED.delete(id); });
-
-  // 렌더링 시작
+  // 묶음 머리줄에 쓸 개수
+  const groupInfo = new Map();
+  if (groupBy !== 'none') listToRender.forEach(r => {
+    const k = groupKey(r), g = groupInfo.get(k) || { n: 0, open: 0 };
+    g.n++; if (r.displayStatus !== '완료') g.open++;
+    groupInfo.set(k, g);
+  });
   const fragment = document.createDocumentFragment();
-  listToRender.forEach(row => {
+  let lastGroup = null;
+  listToRender.slice(0, HISTORY_SHOWN).forEach(row => {
+    if (groupBy !== 'none') {
+      const k = groupKey(row);
+      if (k !== lastGroup) {
+        lastGroup = k;
+        const g = groupInfo.get(k);
+        const gtr = document.createElement('tr');
+        gtr.className = 'hist-group-row';
+        gtr.innerHTML = `<td colspan="6"><b>${escapeHTML(k || '(없음)')}</b> <span>${g.n}개${g.open ? ` · 미완료·진행 ${g.open}` : ''}</span>
+          <button type="button" class="hist-group-pick">이 묶음 선택</button></td>`;
+        gtr.querySelector('.hist-group-pick').onclick = () => {
+          listToRender.filter(r => groupKey(r) === k).forEach(r => HISTORY_SELECTED.add(r.id));
+          renderHistoryUI(true);
+        };
+        fragment.appendChild(gtr);
+      }
+    }
     const tr = document.createElement('tr');
     tr.style.borderBottom = '1px solid #eee';
 
@@ -1312,7 +1353,7 @@ function renderHistoryUI() {
 
     let reportBtnHtml = '';
     if (row.isWeekly) {
-        reportBtnHtml = `<button class="btn-report" style="padding:4px 6px; font-size:12px; border:1px solid #7c3aed; background:#fff; color:#7c3aed; border-radius:4px; cursor:pointer; white-space:nowrap;">📈 리포트</button>`;
+        reportBtnHtml = `<button class="btn-report" style="padding:4px 6px; font-size:12px; border:1px solid #003755; background:#fff; color:#003755; border-radius:4px; cursor:pointer; white-space:nowrap;">📈 리포트</button>`;
     }
 
     tr.innerHTML = `
@@ -1326,8 +1367,8 @@ function renderHistoryUI() {
        <td style="padding:10px; text-align:center;">
          <div style="display:flex; gap:4px; justify-content:center; align-items:center;">
             ${reportBtnHtml}
-            <button class="btn-detail" style="padding:4px 6px; font-size:12px; border:1px solid #2b6cb0; background:#fff; color:#2b6cb0; border-radius:4px; cursor:pointer;">📊 결과</button>
-            <button class="btn-reprint" style="padding:4px 6px; font-size:12px; border:1px solid #2b6cb0; background:#fff; color:#2b6cb0; border-radius:4px; cursor:pointer;">🖨️ 재출력</button>
+            <button class="btn-detail" style="padding:4px 6px; font-size:12px; border:1px solid #005c82; background:#fff; color:#005c82; border-radius:4px; cursor:pointer;">📊 결과</button>
+            <button class="btn-reprint" style="padding:4px 6px; font-size:12px; border:1px solid #005c82; background:#fff; color:#005c82; border-radius:4px; cursor:pointer;">🖨️ 재출력</button>
             <button class="btn-reprint-wrong" style="padding:4px 6px; font-size:12px; border:1px solid #dc2626; background:#fff; color:#dc2626; border-radius:4px; cursor:pointer;">오답만</button>
             <button class="btn-del-asg" title="과제 삭제" aria-label="과제 삭제" style="padding:4px 6px; font-size:12px; border:1px solid #d1d5db; background:#fff; color:#6b7280; border-radius:4px; cursor:pointer;">🗑</button>
          </div>
@@ -1347,10 +1388,26 @@ function renderHistoryUI() {
     };
     fragment.appendChild(tr);
   });
+  const rest = listToRender.length - HISTORY_SHOWN;
+  if (rest > 0) {
+    const more = document.createElement('tr');
+    more.className = 'hist-more-row';
+    more.innerHTML = `<td colspan="6"><button type="button">더 보기 (${rest}개 남음)</button></td>`;
+    more.querySelector('button').onclick = () => { HISTORY_SHOWN += HISTORY_PAGE; renderHistoryUI(true); };
+    fragment.appendChild(more);
+  }
   tbody.appendChild(fragment);
   renderHistoryDeleteBar();
+  // '더 보기' 줄이 화면에 들어오면 자동으로 이어서 그립니다.
+  if (_historyObs) { _historyObs.disconnect(); _historyObs = null; }
+  const moreRow = tbody.querySelector('.hist-more-row');
+  if (moreRow && 'IntersectionObserver' in window) {
+    _historyObs = new IntersectionObserver(ents => {
+      if (ents.some(e => e.isIntersecting)) { _historyObs.disconnect(); _historyObs = null; HISTORY_SHOWN += HISTORY_PAGE; renderHistoryUI(true); }
+    }, { rootMargin: '300px' });
+    _historyObs.observe(moreRow);
+  }
 }
-
 /* ---------- 과제 삭제 (배부기록) ---------- */
 const HISTORY_SELECTED = new Set();
 // 선택한 과제가 있으면 표 위에 [선택 삭제] 막대를 띄웁니다. (index.html을 고치지 않도록 스크립트로 만듦)
@@ -1371,15 +1428,20 @@ function renderHistoryDeleteBar() {
   const notDone = [...HISTORY_SELECTED].filter(id => { const r = ADMIN_HISTORY_CACHE.find(x => x.id === id); return r && r.displayStatus !== '완료'; }).length;
   bar.innerHTML = `<b>${n}개 과제 선택</b>
     ${notDone ? `<button type="button" id="btnHistoryDoneSel" title="서술형 등으로 끝내 완료가 안 되는 과제를 완료로 바꿉니다" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #059669; background:#059669; color:#fff; border-radius:6px; cursor:pointer;">✅ 완료 처리 (${notDone})</button>` : ''}
+    <button type="button" id="btnHistoryPrintSel" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #005c82; background:#005c82; color:#fff; border-radius:6px; cursor:pointer;">🖨️ 선택 재출력</button>
+    <button type="button" id="btnHistoryPrintWrongSel" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #dc2626; background:#fff; color:#dc2626; border-radius:6px; cursor:pointer;">오답만 선택 출력</button>
     <button type="button" id="btnHistoryDelSel" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #dc2626; background:#dc2626; color:#fff; border-radius:6px; cursor:pointer;">🗑 선택 삭제</button>
-    <button type="button" id="btnHistorySelAll" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #d1d5db; background:#fff; color:#374151; border-radius:6px; cursor:pointer;">보이는 과제 모두 선택</button>
+    <button type="button" id="btnHistorySelAll" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:1px solid #d1d5db; background:#fff; color:#374151; border-radius:6px; cursor:pointer;">조건에 맞는 과제 모두 선택 (${HISTORY_FILTERED.length})</button>
     <button type="button" id="btnHistorySelClear" style="width:auto; margin:0; padding:5px 10px; font-size:12px; border:0; background:none; color:#6b7280; cursor:pointer;">선택 해제</button>`;
   document.getElementById('btnHistoryDelSel').onclick = () => confirmDeleteAssignments([...HISTORY_SELECTED]);
   const doneBtn = document.getElementById('btnHistoryDoneSel');
   if (doneBtn) doneBtn.onclick = () => confirmCompleteAssignments([...HISTORY_SELECTED]);
   document.getElementById('btnHistorySelAll').onclick = () => {
-    document.querySelectorAll('#historyTbody .chk-history-pick').forEach(c => { c.checked = true; c.dispatchEvent(new Event('change')); });
+    HISTORY_FILTERED.forEach(r => HISTORY_SELECTED.add(r.id));
+    renderHistoryUI(true);
   };
+  document.getElementById('btnHistoryPrintSel').onclick = () => batchPrintAssignments([...HISTORY_SELECTED], false);
+  document.getElementById('btnHistoryPrintWrongSel').onclick = () => batchPrintAssignments([...HISTORY_SELECTED], true);
   document.getElementById('btnHistorySelClear').onclick = () => { HISTORY_SELECTED.clear(); renderHistoryUI(); };
 }
 function confirmDeleteAssignments(ids) {
@@ -1529,6 +1591,102 @@ function doReprintWrongOnly(studentName, qidsStr, originalTitle, originalDate, s
   }).loadRetryData(studentId, qids, assignmentId);
 }
   
+/* ===================== [관리자] 여러 과제 한 번에 인쇄 =====================
+ * 배부기록에서 체크한 과제들을 한 미리보기에 이어 붙여 한 번에 인쇄합니다. 과제마다 새 쪽에서 시작합니다.
+ * 과제지를 하나씩 기존 인쇄 화면(renderQuestionsForPrint)으로 만들고 쪽 나누기까지 끝난 것을 모아 붙입니다.
+ */
+function _wrongOnlyQs(res) {
+  const qs = (res && res.qs) || [], history = (res && res.history) || {};
+  return qs.filter(q => {
+    const record = history[q.qid];
+    if (!record || record.empty) return false;
+    const selected = String(record.selected || '').trim();
+    if (!selected || selected === '-') return false;
+    return (record.isCorrect === false || record.wasWrong === true || (record.wrongCount && record.wrongCount > 0));
+  });
+}
+function _waitPrintReady(zone, timeoutMs) {
+  return new Promise(resolve => {
+    const t0 = Date.now();
+    const tick = () => {
+      const btn = zone.querySelector('#btnPrintAction');
+      if ((btn && !btn.disabled) || Date.now() - t0 > timeoutMs) return resolve();
+      setTimeout(tick, 120);
+    };
+    tick();
+  });
+}
+const BATCH_PRINT_MAX = 40;
+async function batchPrintAssignments(ids, wrongOnly) {
+  const rows = ids.map(id => ADMIN_HISTORY_CACHE.find(r => r.id === id)).filter(Boolean)
+    .sort((a, b) => String(a.student || '').localeCompare(String(b.student || ''), 'ko') || String(a.date).localeCompare(String(b.date)));
+  if (!rows.length) return;
+  if (rows.length > BATCH_PRINT_MAX) { showCustomAlert(`한 번에 ${BATCH_PRINT_MAX}개까지 인쇄할 수 있습니다. (지금 ${rows.length}개 선택)`); return; }
+  await k2Need('print');
+  const zone = document.getElementById('printSection');
+  const loadEl = document.getElementById('loadingOverlay');
+  const setMsg = t => { if (loadEl) { loadEl.querySelector('.loading-text').innerHTML = t; loadEl.classList.add('active'); } };
+  const papers = [], styles = new Set(), skipped = [];
+  try {
+    for (let k = 0; k < rows.length; k++) {
+      const r = rows[k];
+      setMsg(`${wrongOnly ? '오답 ' : ''}과제지 만드는 중... (${k + 1}/${rows.length})`);
+      let qids = r.qids;
+      if (typeof qids === 'string') { try { qids = JSON.parse(qids); } catch (e) { qids = []; } }
+      if (!Array.isArray(qids) || !qids.length) { skipped.push(r.student + ' (문항 없음)'); continue; }
+      let qs;
+      if (wrongOnly) {
+        if (!r.studentId) { skipped.push(r.student + ' (학생 ID 없음)'); continue; }
+        qs = _wrongOnlyQs(await gsCall('loadRetryData', [r.studentId, qids, r.id]));
+        if (!qs.length) { skipped.push(r.student + ' (오답 없음)'); continue; }
+        qs = withOriginalNumbers(qs, qids);
+      } else {
+        qs = await gsCall('getQuestionsByQids', [qids]);
+      }
+      const baseTitle = r.title || (r.student + ' 학생의 과제');
+      const printName = r.studentId ? `${r.student}(${r.studentId})` : r.student;
+      renderQuestionsForPrint(qs, wrongOnly ? baseTitle + ' (오답만)' : baseTitle, r.date, printName, qids, { weekly: !!r.isWeekly });
+      zone.style.visibility = 'hidden';            // 만드는 동안은 보이지 않게 (쪽 나누기 측정은 그대로 됨)
+      await _waitPrintReady(zone, 20000);
+      const paper = document.createElement('div');
+      paper.className = 'k2-batch-paper';
+      [...zone.childNodes].forEach(n => {
+        if (n.nodeType === 1 && n.tagName === 'STYLE') { styles.add(n.textContent); return; }
+        if (n.nodeType === 1 && n.classList.contains('print-controls')) return;
+        paper.appendChild(n);
+      });
+      papers.push(paper);
+    }
+  } catch (e) {
+    if (loadEl) loadEl.classList.remove('active');
+    zone.style.visibility = '';
+    closePrintPreview();
+    showCustomAlert('인쇄 준비 실패: ' + escapeHTML(String(e && e.message || e)));
+    return;
+  }
+  if (loadEl) loadEl.classList.remove('active');
+  if (!papers.length) { zone.style.visibility = ''; closePrintPreview(); showCustomAlert('인쇄할 과제지가 없습니다.<br>' + skipped.map(escapeHTML).join('<br>')); return; }
+  zone.innerHTML = `
+    <div class="print-controls no-print" style="position: fixed; top: 0; left: 0; right: 0; background: #374151; color: white; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 10000; box-shadow: 0 2px 10px rgba(0,0,0,0.2);">
+      <div style="font-size: 16px; font-weight: bold;">🖨️ 과제지 ${papers.length}개 ${wrongOnly ? '(오답만) ' : ''}미리보기${skipped.length ? ` <span style="font-weight:normal; font-size:13px; opacity:.85;">· 빠진 과제 ${skipped.length}개</span>` : ''}</div>
+      <div style="display:flex; gap:10px;">
+        <button id="btnBatchPrint" style="white-space:nowrap; background: #0a7bb0; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px;">🖨️ 모두 인쇄</button>
+        <button onclick="closePrintPreview()" style="background: #dc2626; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px;">닫기</button>
+      </div>
+    </div>
+    <div class="print-controls no-print" style="height: 60px;"></div>`;
+  styles.forEach(t => { const st = document.createElement('style'); st.textContent = t; zone.appendChild(st); });
+  const extra = document.createElement('style');
+  extra.textContent = `@media print { #printSection .k2-batch-paper + .k2-batch-paper { break-before: page; page-break-before: always; } }
+    @media screen { #printSection .k2-batch-paper + .k2-batch-paper { border-top: 4px solid #94a3b8; margin-top: 24px; padding-top: 16px; } }`;
+  zone.appendChild(extra);
+  papers.forEach(p => zone.appendChild(p));
+  zone.style.visibility = '';
+  zone.scrollTop = 0;
+  document.getElementById('btnBatchPrint').onclick = () => setTimeout(() => window.print(), 300);
+  if (skipped.length) showToast('빠진 과제: ' + skipped.join(', '), 'info');
+}
+
 function showAssignmentDetail(studentId, qidsStr, title, assignmentId) {
   const modal = document.getElementById('adminDetailModal');
   const body = document.getElementById('adminDetailBody');
@@ -1623,7 +1781,7 @@ function showAssignmentDetail(studentId, qidsStr, title, assignmentId) {
             <td style="padding:8px; border:1px solid #ddd; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${q.type || '-'}</td>
             <td style="padding:8px; border:1px solid #ddd; font-size:11px;">${q.extId || q.qid || '-'}</td>
             <td style="padding:8px; border:1px solid #ddd; text-align:center; font-weight:bold;">${q.difficulty || '-'}</td>
-            <td style="padding:8px; border:1px solid #ddd; color:#2b6cb0; word-break:break-all;">${displayCorrect}</td>
+            <td style="padding:8px; border:1px solid #ddd; color:#005c82; word-break:break-all;">${displayCorrect}</td>
             <td style="padding:8px; border:1px solid #ddd; word-break:break-all;">${displaySelected}</td>
             <td style="padding:8px; border:1px solid #ddd; text-align:center; font-weight:bold; color:${textColor};">${resultTxt}</td>
             <td style="padding:8px; border:1px solid #ddd; text-align:center;">${record?.wrongCount || 0}회</td>
@@ -1841,7 +1999,7 @@ function toggleRecentAssignmentDetail(studentId, qidsStr, assignmentId, detailDi
             <td style="padding:5px 4px; border:1px solid #ddd; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${q.type || '-'}</td>
             <td style="padding:5px 4px; border:1px solid #ddd; font-size:10.5px; word-break:break-all;">${q.extId || q.qid || '-'}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold;">${q.difficulty || '-'}</td>
-            <td style="padding:5px 4px; border:1px solid #ddd; color:#2b6cb0; word-break:break-all;">${displayCorrect}</td>
+            <td style="padding:5px 4px; border:1px solid #ddd; color:#005c82; word-break:break-all;">${displayCorrect}</td>
             <td style="padding:5px 4px; border:1px solid #ddd; word-break:break-all;">${displaySelected}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold; color:${textColor};">${resultTxt}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center;">${record?.wrongCount || 0}회</td>
@@ -2690,8 +2848,8 @@ function submitWeeklyFinal() {
     });
 }
 
-// [추가] 배부 기록 조회 버튼 자동 바인딩
-document.addEventListener('DOMContentLoaded', function() {
+// [추가] 배부 기록 조회 버튼 자동 바인딩 (이 파일은 관리자 로그인 뒤에 받으므로 이미 화면이 준비돼 있을 수 있음)
+(document.readyState === 'loading' ? (fn => document.addEventListener('DOMContentLoaded', fn)) : (fn => fn()))(function() {
   const btnHistorySearch = document.getElementById('btnSearchHistory') || document.getElementById('btnLoadHistory');
   if (btnHistorySearch) {
     btnHistorySearch.onclick = loadAdminHistory;
@@ -2709,34 +2867,7 @@ document.addEventListener('DOMContentLoaded', function() {
  * 문항 목록은 학생과 무관하므로 브라우저에 저장해 두고, 서버의 인덱스 버전이 바뀐 경우에만 새로 받습니다.
  * 학생을 바꿀 때는 그 학생의 풀이 통계(작은 데이터)만 받아 합칩니다.
  */
-const QMETA_KEY = 'qmeta';
-let QMETA_MEM = null;      // { version, rows, checked }
-let QMETA_PENDING = null;
-
-function loadQuestionMeta() {
-  if (QMETA_MEM && QMETA_MEM.checked) return Promise.resolve(QMETA_MEM.rows); // 이번 접속에서 확인 완료
-  if (QMETA_PENDING) return QMETA_PENDING;
-  const saved = swrRead(QMETA_KEY, 'global');
-  const known = (saved && saved.v && Array.isArray(saved.v.rows)) ? saved.v.version : '';
-  QMETA_PENDING = gsCall('getQuestionMetaIndex', [known]).then(res => {
-    if (res && res.unchanged && known) {
-      QMETA_MEM = { version: known, rows: saved.v.rows, checked: true };
-    } else if (res && Array.isArray(res.rows)) {
-      QMETA_MEM = { version: res.version, rows: res.rows, checked: true };
-      swrWrite(QMETA_KEY, 'global', { version: res.version, rows: res.rows });
-    } else {
-      throw new Error('문항 목록 형식 오류');
-    }
-    return QMETA_MEM.rows;
-  });
-  QMETA_PENDING.then(() => { QMETA_PENDING = null; }, () => { QMETA_PENDING = null; });
-  return QMETA_PENDING;
-}
-
-function invalidateQuestionMeta() {
-  QMETA_MEM = null;
-  swrInvalidate(QMETA_KEY, 'global');
-}
+// (문항 목록 loadQuestionMeta · invalidateQuestionMeta 는 학생 화면도 쓰므로 api-utils.js로 옮겼습니다)
 
 // 서버 getAdminQuestionInventory와 같은 모양의 행으로 합칩니다.
 function buildInventoryRows(metaRows, qstats, acounts, alast) {

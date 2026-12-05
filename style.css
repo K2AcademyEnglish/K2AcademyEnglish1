@@ -2682,3 +2682,49 @@ h1, h2 { color: var(--k2-navy); }
 input[type="text"]:focus, input[type="number"]:focus, input[type="password"]:focus, select:focus, textarea:focus {
   outline: none; border-color: var(--k2-sky) !important; box-shadow: 0 0 0 3px rgba(10,123,176,.15);
 }
+
+/* 단어 저장 상태 (vocab.js) */
+.vocab-save-status { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translate(-50%, 20px); z-index: 9000;
+  padding: 7px 14px; border-radius: 999px; background: #003755; color: #fff; font-size: 13px; font-weight: 600;
+  box-shadow: 0 4px 14px rgba(0,0,0,.18); opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; }
+.vocab-save-status.on { opacity: .95; transform: translate(-50%, 0); }
+.vocab-save-status.done { background: #047857; }
+
+/* OMR 받는 동안 보이는 틀 (student-quiz.js renderOMRSkeleton) */
+.omr-skel { padding: 18px 14px; max-width: 720px; margin: 0 auto; }
+.omr-skel-title { font-size: 18px; font-weight: 800; color: var(--k2-navy, #003755); margin-bottom: 6px; }
+.omr-skel-hint { font-size: 13px; color: #64748b; margin-bottom: 14px; }
+.omr-skel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px 18px; }
+.omr-skel-row { display: flex; align-items: center; gap: 8px; padding: 6px 4px; border-bottom: 1px solid #eef2f6; }
+.omr-skel-no { width: 26px; font-weight: 700; color: #94a3b8; font-size: 14px; }
+.omr-skel-dot { width: 24px; height: 24px; border-radius: 50%; background: linear-gradient(90deg, #eef2f6 0%, #f8fafc 50%, #eef2f6 100%); background-size: 200% 100%; animation: omrSkel 1.2s ease-in-out infinite; }
+@keyframes omrSkel { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* 배부기록: 정렬·묶기·더 보기 (admin-maker.js renderHistoryUI) */
+#adminHistoryView select.hist-select { width: auto; margin: 0; height: 36px; padding: 0 10px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 13px; background: #fff; }
+#historyTbody tr.hist-group-row td { background: #eef8fe; color: #003755; padding: 8px 12px; border-top: 2px solid #bde4f9; font-size: 13px; text-align: left; }
+#historyTbody tr.hist-group-row td span { color: #475569; margin-left: 6px; }
+#historyTbody tr.hist-group-row button.hist-group-pick { float: right; width: auto; height: auto; margin: 0; padding: 3px 10px; font-size: 12px; border: 1px solid #005c82; background: #fff; color: #005c82; border-radius: 6px; cursor: pointer; }
+#historyTbody tr.hist-more-row td { text-align: center; padding: 12px; }
+#historyTbody tr.hist-more-row button { width: auto; margin: 0 auto; padding: 8px 18px; border: 1px solid #cbd5e1; background: #fff; color: #334155; border-radius: 8px; cursor: pointer; font-size: 13px; }
+
+/* ===================== 휴대폰 화면 정리 (S9) ===================== */
+/* 단어장 보기 설정 줄: 정렬 칸과 가리기 버튼 높이·모양 맞춤 */
+html body #vocabPage.panel .vp-opts { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+html body #vocabPage.panel .vp-opts select#vpSort { width: auto !important; min-width: 108px; height: 34px !important; margin: 0 !important; padding: 0 28px 0 10px !important;
+  border: 1px solid #cbd5e1 !important; border-radius: 8px !important; font-size: 13px !important; background-color: #fff; color: #334155; }
+html body #vocabPage.panel .vp-opts button.vp-toggle { height: 34px !important; }
+@media (max-width: 480px) {
+  html body #vocabPage.panel .vp-toolbar { flex-wrap: wrap; }
+  html body #vocabPage.panel .vp-toolbar #vocabSearchInput { flex: 1 1 100% !important; min-width: 0; }
+  html body #vocabPage.panel .vp-toolbar .vp-btn-primary, html body #vocabPage.panel .vp-toolbar .vp-btn-study { flex: 1 1 0; }
+  html body #vocabPage.panel .vp-opts { width: 100%; }
+  html body #vocabPage.panel .vp-opts select#vpSort { flex: 1 1 auto; }
+  /* 휴대폰 상단 바: 오른쪽 버튼이 많을 때 줄어들도록 */
+  #globalHeader .header-right, #globalHeader .auth-area { gap: 6px !important; }
+}
+/* 버튼 누를 때 반응(모든 화면 공통) */
+button:active:not(:disabled) { transform: translateY(1px); }
+/* 학생 과제 카드: 누를 수 있는 느낌 */
+#assignmentList .question-card { transition: box-shadow .15s; }
+#assignmentList .question-card:hover { box-shadow: 0 4px 14px rgba(0, 55, 85, .10); }

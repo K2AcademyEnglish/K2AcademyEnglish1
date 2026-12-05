@@ -37,6 +37,7 @@ ${safe ? `<script>
 // (관리자 전용 함수는 여기와 아래 ADMIN_API_ 두 곳 모두에 넣어야 합니다. 한쪽만 넣으면 화면에서 거절되거나 누구나 부를 수 있게 됩니다.)
 const PUBLIC_API_ = new Set([
   'doLogin', 'getManagedStudents',
+  'getStudentBootstrap',
   // 서버 깨우기 (가장 가벼운 요청)
   'ping',
   // 단어장
@@ -104,8 +105,44 @@ function _guardDirect_() {
  */
 const PERF_KEY = 'PERF_LOG_V1', PERF_MAX = 400;
 let _PERF_T0_ = 0, _PERF_FUNC_ = '';
+// [속도 기록 보관] 한 시간 동안의 기능별 요약을 기억했다가, 시간이 바뀌면 '속도기록' 시트에 한 줄씩 남깁니다.
+// (예전에는 6시간 뒤 사라져서 수업 시간끼리 비교하기 어려웠음) 시트는 60일이 지난 줄을 지웁니다.
+const PERF_SHEET = '속도기록';
+function _perfHourAgg_(cache, func, ms, ok) {
+  const tz = Session.getScriptTimeZone(), hour = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH');
+  let agg = null;
+  try { agg = JSON.parse(cache.get('PERF_HOUR') || 'null'); } catch (e) { agg = null; }
+  if (agg && agg.h !== hour) {
+    const prev = agg;
+    agg = null;
+    try {
+      _withLock_(() => {
+        // 다른 요청이 이미 옮겼으면 건너뜀
+        const again = JSON.parse(cache.get('PERF_HOUR') || 'null');
+        if (!again || again.h !== prev.h) return;
+        cache.remove('PERF_HOUR');
+        const sh = _npSheet_(PERF_SHEET, ['시각', '기능', '횟수', '평균ms', '최대ms', '실패']);
+        const rows = Object.keys(again.f).map(k => { const v = again.f[k]; return [again.h + ':00', k, v[0], Math.round(v[1] / v[0]), v[2], v[3]]; });
+        if (rows.length) _npAppend_(sh, rows);
+        // 60일 지난 줄 정리 (위쪽이 오래된 줄)
+        const last = sh.getLastRow();
+        if (last > 3000) {
+          const cut = Utilities.formatDate(new Date(Date.now() - 60 * 86400000), tz, 'yyyy-MM-dd');
+          const col = sh.getRange(2, 1, last - 1, 1).getValues();
+          let n = 0; while (n < col.length && String(col[n][0]).slice(0, 10) < cut) n++;
+          if (n > 0 && n < col.length) sh.deleteRows(2, n);
+        }
+      }, 3000);
+    } catch (e) {}
+  }
+  if (!agg) agg = { h: hour, f: {} };
+  const v = agg.f[func] || (agg.f[func] = [0, 0, 0, 0]);
+  v[0]++; v[1] += ms; if (ms > v[2]) v[2] = ms; if (!ok) v[3]++;
+  try { cache.put('PERF_HOUR', JSON.stringify(agg), 21600); } catch (e) {}
+}
 function _perfLog_(func, ms, ok) {
   if (func === 'adminGetPerf' || func === 'ping') return;
+  try { _perfHourAgg_(CacheService.getScriptCache(), func, ms, ok); } catch (e) {}
   try {
     const cache = CacheService.getScriptCache();
     let list = [];
@@ -129,7 +166,25 @@ function adminGetPerf(auth, clear) {
     return { func: f, count: ms.length, avg: avg, median: ms[Math.floor(ms.length / 2)], max: ms[ms.length - 1],
              fails: by[f].filter(r => !r[3]).length };
   }).sort((a, b) => b.avg * b.count - a.avg * a.count);
-  return { summary: summary, recent: list.slice(-60).reverse().map(r => ({ time: r[0], func: r[1], ms: r[2], ok: !!r[3] })), total: list.length };
+  // 지난 7일: 날짜·기능별 요약 ('속도기록' 시트)
+  const daily = [];
+  try {
+    const sh = _logSS().getSheetByName(PERF_SHEET);
+    if (sh && sh.getLastRow() > 1) {
+      const since = Utilities.formatDate(new Date(Date.now() - 7 * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
+      const map = {};
+      sh.getRange(2, 1, sh.getLastRow() - 1, 6).getValues().forEach(r => {
+        const day = String(r[0]).slice(0, 10);
+        if (day < since) return;
+        const k = day + '|' + r[1], m = map[k] || (map[k] = { day: day, func: String(r[1]), count: 0, sum: 0, max: 0, fails: 0 });
+        const c = Number(r[2]) || 0;
+        m.count += c; m.sum += (Number(r[3]) || 0) * c; m.max = Math.max(m.max, Number(r[4]) || 0); m.fails += Number(r[5]) || 0;
+      });
+      Object.keys(map).forEach(k => { const m = map[k]; daily.push({ day: m.day, func: m.func, count: m.count, avg: m.count ? Math.round(m.sum / m.count) : 0, max: m.max, fails: m.fails }); });
+      daily.sort((a, b) => (a.day < b.day ? 1 : a.day > b.day ? -1 : b.count * b.avg - a.count * a.avg));
+    }
+  } catch (e) {}
+  return { daily: daily, summary: summary, recent: list.slice(-60).reverse().map(r => ({ time: r[0], func: r[1], ms: r[2], ok: !!r[3] })), total: list.length };
 }
 
 /* ===================== [관리자] 단어 중복 · 중복 포인트 점검 =====================
@@ -452,7 +507,7 @@ function addWordToFormAndSheet(user, word, meaning, opts) {
     const sheetName = _makeSheetName(user);
     if (!sheetName) return '오류: 사용자 정보 없음';
 
-    const result = _withLock_(() => {
+    const result = _withKeyLock_('VOCAB_' + String((typeof user === 'object' ? user.id : user) || '').trim().toLowerCase(), () => {
       let sheet = _vocabSheet_(ss, user);
       if (!sheet) {
         // 5번째 위치(인덱스 4)에 시트 생성. 기존 시트가 4개 이하라면 맨 끝에 생성.
@@ -1524,6 +1579,22 @@ function _resultContext_(userOrId, assignmentId) {
 }
 
 // 시트 끝에 행을 추가하는 순간처럼 꼭 필요한 구간만 잠급니다. (학생끼리 오래 기다리지 않도록)
+// 학생 한 명 단위의 가벼운 잠금(캐시 표식). 같은 학생의 요청끼리만 차례를 지키고, 다른 학생·답안 제출은 막지 않습니다.
+// 정해진 시간 안에 못 잡으면 그냥 진행합니다(이 잠금은 '같은 단어 두 번 저장'을 줄이는 용도).
+function _withKeyLock_(key, fn, waitMs) {
+  const cache = CacheService.getScriptCache(), k = 'KLOCK_' + key, me = Utilities.getUuid();
+  const until = Date.now() + (waitMs || 8000);
+  let got = false;
+  while (Date.now() < until) {
+    if (!cache.get(k)) {
+      cache.put(k, me, 30);
+      Utilities.sleep(40);
+      if (cache.get(k) === me) { got = true; break; }
+    }
+    Utilities.sleep(120 + Math.floor(Math.random() * 120));
+  }
+  try { return fn(); } finally { if (got && cache.get(k) === me) cache.remove(k); }
+}
 function _withLock_(fn, waitMs) {
   const lock = LockService.getScriptLock();
   if (!lock.tryLock(waitMs || 20000)) throw new Error('저장 요청이 몰려 있습니다. 잠시 후 다시 시도하십시오.');
@@ -1785,6 +1856,7 @@ function logAttempt(payload) {
       }
     }, 30000);
     logCommitted=true;count=rows.length;
+    if (rows.length) _qsTouch_(user.id);
     if (attemptKey) { try { cache.put(attemptKey,String(count),21600); } catch(e) {} }
     // 자동 포인트: 답안만 대기열에 적습니다(채점은 서버가 다시 함 → pointsProcessQueue)
     if (rows.length) {
@@ -2027,6 +2099,7 @@ function createAssignment(targetUserObj, filterSummary, qids, isWeekly) {
 
     // 인쇄용 문항 본문은 잠금을 푼 뒤 읽어 함께 전달 (1-Trip 유지)
     const qs = getQuestionsByQids(qids);
+    _qsTouch_();
     return { success: true, assignmentId: assignmentId, qs: qs, title: title };
   } catch (e) {
     return { error: String(e && e.message ? e.message : e) };
@@ -2065,6 +2138,7 @@ function createBulkAssignments(userList, title, qids) {
     }
 
     const qs = getQuestionsByQids(qids);
+    _qsTouch_();
     return { success: true, count: userList.length, qs: qs };
   } catch (e) {
     return { error: String(e && e.message ? e.message : e) };
@@ -2516,6 +2590,27 @@ function doLogin(inputId, includeManagedStudents, password) {
     }
   }
   return { error: 'ID를 찾을 수 없습니다.' };
+}
+
+/* ===================== [속도] 학생 로그인 묶음 =====================
+ * 로그인 직후 화면이 따로따로 묻던 것(과제 목록·문제 필터·단어장·맨 위 과제 OMR)을 한 번에 돌려줍니다.
+ * 하나가 실패해도 나머지는 보내고, 화면은 빠진 것만 예전 방식으로 다시 묻습니다.
+ */
+function getStudentBootstrap(user) {
+  if (!user || !user.id) return {};
+  const out = {};
+  try { out.assignments = getAllMyAssignments(user); } catch (e) { out.assignments = null; }
+  try { out.filters = getSourceFiltersAndTypes(); } catch (e) { out.filters = null; }
+  try { out.vocab = getVocabulary(user); } catch (e) { out.vocab = null; }
+  try {
+    const a = out.assignments && out.assignments.active && out.assignments.active[0];
+    if (a && a.id) {
+      let qids = a.qids;
+      if (typeof qids === 'string') qids = JSON.parse(qids);
+      if (Array.isArray(qids) && qids.length) out.first = { id: a.id, data: loadRetryData(user, qids, a.id, 'omr') };
+    }
+  } catch (e) { out.first = null; }
+  return out;
 }
 
 // 관리자가 담당하는 학생 목록 가져오기
@@ -3039,7 +3134,30 @@ function getQuestionMetaIndex(knownVersion) {
 }
 
 // 학생 로그를 한 번만 훑어 (1) 문항별 최근 과제 기준 풀이 상태 (2) 유형별 정답률을 함께 계산합니다.
+/* [속도] 학생 풀이 통계 기억: 그 학생이 새로 답을 내거나(학생별 버전) 과제가 새로 나가거나 지워질 때(전체 버전),
+ * 또는 날짜가 바뀔 때(7일·30일 기준이 달라짐)만 다시 계산합니다. 과제출제에서 학생을 다시 고를 때 바로 뜹니다. */
+function _qsTouch_(studentId) {
+  try {
+    const c = CacheService.getScriptCache();
+    if (studentId) c.put('QS_VER_' + String(studentId).trim().toLowerCase(), Utilities.getUuid(), 21600);
+    else c.put('QS_VER', Utilities.getUuid(), 21600);
+  } catch (e) {}
+}
 function _studentQuestionStats_(studentIdInput, days) {
+  const sid = String(studentIdInput || '').trim().toLowerCase();
+  let key = '';
+  try {
+    key = 'QSTAT_' + sid + '_' + (Number(days) || 0) + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd') +
+          '_' + _cacheVer_('QS_VER') + '_' + _cacheVer_('QS_VER_' + sid);
+    if (key.length > 200) key = '';
+    const hit = key ? _getLargeCache(key) : null;
+    if (hit) return JSON.parse(hit);
+  } catch (e) { key = ''; }
+  const r = _studentQuestionStatsRaw_(studentIdInput, days);
+  if (key) { try { _putLargeCache(key, JSON.stringify(r)); } catch (e) {} }
+  return r;
+}
+function _studentQuestionStatsRaw_(studentIdInput, days) {
   const targetId = String(studentIdInput || '').trim().toLowerCase();
   const minTime = (days && days > 0) ? new Date(Date.now() - days * 24 * 3600 * 1000) : null;
   const sessionStats = {};
@@ -3217,6 +3335,7 @@ function _npCell_(v) {
 }
 function _npAppend_(sh, rows) {
   if (!rows.length) return;
+  _npTouchFor_(sh);
   const start = sh.getLastRow() + 1;
   const need = start + rows.length - 1 - sh.getMaxRows();
   if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
@@ -3373,6 +3492,57 @@ function _personalNoticeRow_(actor, studentId, title, body) {
 }
 
 /* ---------- 포인트 내부 ---------- */
+/* ===================== [속도] 포인트·알림 요약 기억 =====================
+ * 학생 홈은 3분마다 열립니다. 그때마다 포인트내역·알림 시트 전체를 읽지 않도록 요약을 기억해 둡니다.
+ * 포인트·교환·알림·읽음 시트에 무엇이든 쓰면 '버전'이 바뀌어, 다음 요청에서 새로 계산합니다.
+ * (잔액을 깎는 작업(타로·교환·차감)은 정확해야 하므로 기억한 값이 아니라 항상 시트를 직접 읽습니다)
+ */
+function _ptsTouch_() { try { CacheService.getScriptCache().put('PTS_VER', Utilities.getUuid(), 21600); } catch (e) {} }
+function _npTouch_() { try { CacheService.getScriptCache().put('NP_VER', Utilities.getUuid(), 21600); } catch (e) {} }
+function _npTouchFor_(sh) {
+  try {
+    const n = sh.getName();
+    if (n === NP_POINT_SHEET || n === NP_EXCHANGE_SHEET) _ptsTouch_();
+    else if (n === NP_NOTICE_SHEET || n === NP_READ_SHEET) _npTouch_();
+  } catch (e) {}
+}
+function _cacheVer_(key) {
+  const cache = CacheService.getScriptCache();
+  let v = cache.get(key);
+  if (!v) { v = Utilities.getUuid(); cache.put(key, v, 21600); }
+  return v;
+}
+// 학생별 잔액·교환 대기·이번 주 받은 양 (읽기 전용 화면용, 최대 10분 기억)
+function _ptsSummary_() {
+  const cache = CacheService.getScriptCache();
+  const ver = _cacheVer_('PTS_VER'), week = _ptsWeekStart_();
+  try {
+    const hit = JSON.parse(cache.get('PTS_SUM') || 'null');
+    if (hit && hit.ver === ver && hit.week === week) return hit;
+  } catch (e) {}
+  const bal = {}, pending = {}, earned = {}, weekly = {};
+  _npRows_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), NP_POINT_HEADERS.length).forEach(r => {
+    const sid = _npStr_(r[2]);
+    if (!sid) return;
+    const d = _npNum_(r[4]);
+    bal[sid] = (bal[sid] || 0) + d;
+    if (_npStr_(r[11]) === 'Y') return;
+    const ref = _npStr_(r[10]).split('|');
+    if (ref[0] === 'AUTO' && ref[1] >= week) {
+      if (PTS_CAPPED[ref[2]]) earned[sid] = (earned[sid] || 0) + d;
+      else if (ref[2] === '주간평가') weekly[sid] = (weekly[sid] || 0) + d;
+    }
+    if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[1]).slice(0, 10) >= week) earned[sid] = (earned[sid] || 0) + d;
+  });
+  _npRows_(_npSheet_(NP_EXCHANGE_SHEET, NP_EXCHANGE_HEADERS), NP_EXCHANGE_HEADERS.length).forEach(r => {
+    const sid = _npStr_(r[2]);
+    if (sid && _npStr_(r[5]) === '대기') pending[sid] = (pending[sid] || 0) + _npNum_(r[4]);
+  });
+  const out = { ver: ver, week: week, bal: bal, pending: pending, earned: earned, weekly: weekly };
+  try { const js = JSON.stringify(out); if (js.length < 95000) cache.put('PTS_SUM', js, 600); } catch (e) {}
+  return out;
+}
+
 function _pointState_() {
   const balances = {}, pending = {};
   _npRows_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), NP_POINT_HEADERS.length).forEach(r => {
@@ -3427,6 +3597,12 @@ function getStudentHome(user) {
   const members = _npMembers_().list;
   const me = _npStudent_(members, _npUserId_(user));
   const today = _npDay_(0);
+  // [속도] 알림·포인트가 바뀌지 않았으면 기억한 결과를 그대로 돌려줍니다(3분마다 오는 확인 요청용).
+  const cache = CacheService.getScriptCache();
+  const hkey = 'HOME_' + me.id + '_' + today + '_' + _cacheVer_('NP_VER') + '_' + _cacheVer_('PTS_VER');
+  if (hkey.length < 240) {
+    try { const hit = cache.get(hkey); if (hit) return JSON.parse(hit); } catch (e) {}
+  }
 
   const readSet = {};
   _npRows_(_npSheet_(NP_READ_SHEET, NP_READ_HEADERS), 2).forEach(r => {
@@ -3441,14 +3617,16 @@ function getStudentHome(user) {
     .sort((a, b) => a.time < b.time ? 1 : (a.time > b.time ? -1 : 0))
     .slice(0, 60);
 
-  const st = _pointState_();
-  return {
+  const sum = _ptsSummary_();
+  const home = {
     notices: notices,
     unread: notices.filter(n => !n.read).length,
-    points: { balance: st.balances[me.id] || 0, pending: st.pending[me.id] || 0, unit: POINT_EXCHANGE_UNIT },
+    points: { balance: sum.bal[me.id] || 0, pending: sum.pending[me.id] || 0, unit: POINT_EXCHANGE_UNIT },
     week: _ptsWeekInfo_(me.id),
     tarot: { on: TAROT_ON, cost: TAROT_COST }
   };
+  if (hkey.length < 240) { try { const js = JSON.stringify(home); if (js.length < 95000) cache.put(hkey, js, 600); } catch (e) {} }
+  return home;
 }
 
 function markNoticesRead(user, noticeIds) {
@@ -3506,6 +3684,7 @@ function cancelPointExchange(user, requestId) {
     if (idx < 0) throw new Error('신청 내역을 찾을 수 없습니다.');
     if (_npStr_(rows[idx][5]) !== '대기') throw new Error('이미 처리된 신청입니다.');
     sh.getRange(idx + 2, 6, 1, 5).setNumberFormat('@').setValues([['취소', id, '본인', _nowIso(), '']]);
+    _ptsTouch_();
     return { ok: true };
   });
 }
@@ -3655,6 +3834,7 @@ function adminCancelPointEntry(auth, entryId) {
     const newBal = bal - e.delta;
     if (newBal < 0) throw new Error('학생이 이미 포인트를 사용해서 취소할 수 없습니다. (현재 잔액 ' + bal + 'pt)');
     sh.getRange(idx + 2, 12).setNumberFormat('@').setValue('Y');
+    _ptsTouch_();
     _npAppend_(sh, [[_npId_('P'), _nowIso(), e.studentId, e.studentName, -e.delta, newBal, '취소', '취소: ' + e.reason, me.id, me.name, e.id, '']]);
     _npAppend_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS),
       [_personalNoticeRow_(me, e.studentId, '포인트 내역 취소 ' + _fmtPt_(-e.delta), '취소된 내역: ' + e.reason + '\n현재 잔액: ' + newBal + 'pt')]);
@@ -3691,6 +3871,7 @@ function adminResolveExchange(auth, requestId, approve, memo) {
     }
     sh.getRange(idx + 2, 6, 1, 5).setNumberFormat('@')
       .setValues([[approve ? '승인' : '거절', me.id, me.name, now, _npCell_(note)]]);
+    _ptsTouch_();
     _npAppend_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS), [noticeRow]);
     return { ok: true, approved: !!approve, balance: balance };
   });
@@ -3761,6 +3942,7 @@ function adminDeleteNotice(auth, noticeId) {
     const idx = rows.findIndex(r => _npStr_(r[0]) === String(noticeId));
     if (idx < 0) throw new Error('알림을 찾을 수 없습니다.');
     sh.getRange(idx + 2, 12).setNumberFormat('@').setValue('삭제');
+    _npTouch_();
     return { ok: true };
   });
 }
@@ -4364,6 +4546,7 @@ function adminDeleteStudent(auth, id, opts) {
       nt.shared.forEach(x => nt.sheet.getRange(x.row, 7).setValue(x.ids.filter(v => v !== id).join(',')));
       done.notices = _stDeleteRows_(nt.sheet, nt.only, false) + nt.shared.length;
     }, 30000);
+    _ptsTouch_(); _npTouch_();
     const vs = _stVocabSheets_(id);
     done.vocabWords = 0;
     vs.forEach(v => { done.vocabWords += Math.max(0, v.getLastRow() - 1); v.getParent().deleteSheet(v); });
@@ -4428,6 +4611,7 @@ function deleteAssignments(ids, opts) {
     });
   }
   try { const c = CacheService.getScriptCache(); c.removeAll(ids.map(aId => 'ASGN_ROW_v1_' + aId).filter(k => k.length <= 250)); } catch (e) {}
+  _qsTouch_();
   return done;
 }
 
@@ -4768,6 +4952,7 @@ function _ptsWriteLedger_(items, members) {
       if (i < origLen) sh.getRange(i + 2, 1, 1, NP_POINT_HEADERS.length).setNumberFormat('@').setValues([rows[i].map(_npCell_)]);
     });
     _npAppend_(sh, appends);
+    if (updates.length) _ptsTouch_();
     // 주간 한도 알림: 이번 주 처음 걸렸을 때 한 번
     Object.keys(out).forEach(sid => {
       if (!out[sid].capped) return;
@@ -5100,16 +5285,8 @@ function pointsDaily() {
 
 /* ---------- 학생 화면용: 이번 주 받은 양 ---------- */
 function _ptsWeekInfo_(studentId) {
-  const week = _ptsWeekStart_();
-  let earned = 0, weekly = 0;
-  _npRows_(_npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS), NP_POINT_HEADERS.length).forEach(r => {
-    if (_npStr_(r[2]) !== studentId || _npStr_(r[11]) === 'Y') return;
-    const ref = _npStr_(r[10]).split('|');
-    if (ref[0] !== 'AUTO' || ref[1] < week) return;
-    if (PTS_CAPPED[ref[2]]) earned += _npNum_(r[4]);
-    else if (ref[2] === '주간평가') weekly += _npNum_(r[4]);
-  });
-  return { on: POINT_AUTO_ON, earned: earned, cap: POINT_WEEKLY_CAP, weekly: weekly, weekStart: week };
+  const sum = _ptsSummary_();
+  return { on: POINT_AUTO_ON, earned: sum.earned[studentId] || 0, cap: POINT_WEEKLY_CAP, weekly: sum.weekly[studentId] || 0, weekStart: sum.week };
 }
 
 /* ---------- 관리자: 서술형 등으로 끝내 완료가 안 되는 과제를 '완료' 처리 ---------- */

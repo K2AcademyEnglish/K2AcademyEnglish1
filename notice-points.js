@@ -608,7 +608,7 @@
 
   /* ---------- 관리자: 속도 기록 ---------- */
   const PERF_NAMES = {
-    doLogin: '로그인', getStudentHome: '학생 홈 (알림·포인트)', getAllMyAssignments: '과제 목록',
+    doLogin: '로그인', getStudentHome: '학생 홈 (알림·포인트)', getStudentBootstrap: '학생 로그인 묶음', getAllMyAssignments: '과제 목록',
     loadRetryData: '과제 OMR 열기', logAttempt: '답안 저장', getQuestionsByQids: '문항 본문 불러오기',
     getAssignmentResult: '과제 결과 (관리자)', getVocabulary: '단어장', getWrongStats: '오답 통계', getWrongNote: '오답노트',
     getQuestionsByFilter: '문제 뽑기', getSourceFiltersAndTypes: '문제 범위 목록', markNoticesRead: '알림 읽음 표시',
@@ -620,6 +620,27 @@
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';
   const perfColor = ms => ms >= 5000 ? 'np-minus' : (ms >= 2500 ? 'np-warn' : 'np-plus');
+  // 지난 7일 날짜별 요약('속도기록' 시트). 개선 전후·요일별 비교용
+  function perfDaily(d) {
+    const rows = (d && d.daily) || [];
+    if (!rows.length) return '';
+    const days = [...new Set(rows.map(r => r.day))];
+    return `
+      <div class="np-section">
+        <div class="np-section-title">지난 7일 (날짜별 · 한 시간마다 기록)</div>
+        ${days.map(day => {
+          const rs = rows.filter(r => r.day === day).slice(0, 8);
+          return `<details class="np-dup"${day === days[0] ? ' open' : ''}><summary><b>${esc(day)}</b>
+              <span class="np-dup-sum">${rs.reduce((a, r) => a + r.count, 0)}건</span></summary>
+            <div class="np-table-wrap"><table class="np-table">
+              <thead><tr><td><b>기능</b></td><td class="np-td-num"><b>횟수</b></td><td class="np-td-num"><b>평균</b></td><td class="np-td-num"><b>최대</b></td><td class="np-td-num"><b>실패</b></td></tr></thead>
+              <tbody>${rs.map(r => `<tr><td>${perfName(r.func)}</td><td class="np-td-num">${r.count}</td>
+                <td class="np-td-num ${perfColor(r.avg)}">${sec(r.avg)}</td><td class="np-td-num ${perfColor(r.max)}">${sec(r.max)}</td>
+                <td class="np-td-num ${r.fails ? 'np-minus' : ''}">${r.fails}</td></tr>`).join('')}</tbody>
+            </table></div></details>`;
+        }).join('')}
+      </div>`;
+  }
   function viewPerf() {
     const d = S.perf;
     if (!d) return loadingHTML();
@@ -630,7 +651,7 @@
         <button type="button" class="np-btn np-btn-ghost" data-np="perfclear">기록 지우기</button>
         <button type="button" class="np-btn np-btn-primary" data-np="perfreload">새로고침</button>
       </div>`;
-    if (!d.total) return head + `<div class="np-empty np-empty-small">아직 기록이 없습니다. 학생들이 사용하면 쌓입니다.</div>`;
+    if (!d.total) return head + `<div class="np-empty np-empty-small">아직 기록이 없습니다. 학생들이 사용하면 쌓입니다.</div>` + perfDaily(d);
     return head + `
       <div class="np-section">
         <div class="np-section-title">기능별 평균 (${d.total}건)</div>
@@ -642,6 +663,7 @@
             <td class="np-td-num ${perfColor(r.max)}">${sec(r.max)}</td><td class="np-td-num ${r.fails ? 'np-minus' : ''}">${r.fails}</td></tr>`).join('')}</tbody>
         </table></div>
       </div>
+      ${perfDaily(d)}
       <div class="np-section">
         <div class="np-section-title">최근 기록</div>
         <div class="np-table-wrap"><table class="np-table"><tbody>${d.recent.map(r => `<tr>

@@ -280,7 +280,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
   const logoUrl = 'https://' + 'i.imgur.com/NVHBqH2.png';
 
   const pageLayoutHTML = `
-    <div class="k2-mode ${isWeekly ? 'wk-mode' : 'as-mode'}" style="position: relative; width: 100%; height: auto; --k2c: ${isWeekly ? '#1e3a5f' : '#2b6cb0'}; --k2l: ${isWeekly ? '#e8eef5' : '#e6f0fa'};">
+    <div class="k2-mode ${isWeekly ? 'wk-mode' : 'as-mode'}" style="position: relative; width: 100%; height: auto; --k2c: ${isWeekly ? '#003755' : '#005c82'}; --k2l: ${isWeekly ? '#e6f1f7' : '#e6f0fa'};">
       <div class="print-running-header no-print-img-bug">
         <span class="running-title-txt">${runningTitle}</span>
       </div>
@@ -305,7 +305,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
   printStyle.innerHTML = `
     /* 출력용 강력한 색상 보존 */
     #printSection .txt-red { color: #dc2626 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    #printSection .txt-blue { color: #2b6cb0 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    #printSection .txt-blue { color: #005c82 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     #printSection .txt-green { color: #059669 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
     #printSection .txt-orange { color: #d97706 !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 
@@ -574,7 +574,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
         font-size: 14px !important; font-weight: 800 !important; margin-right: 8px !important;
         -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important;
     }
-    #printSection .wk-qr-cap { font-size: 8pt !important; color: #1e3a5f !important; }
+    #printSection .wk-qr-cap { font-size: 8pt !important; color: #003755 !important; }
     /* 선택지 번호(①~⑤)를 본문보다 작게 */
     #printSection .k2-mode .exam-opt-num { font-size: 10.5px !important; font-weight: normal !important; width: auto !important; margin-right: 4px !important; }
     #printSection .k2-mode .exam-q-range-title { border-left: 4px solid var(--k2c); padding-left: 8px; }
@@ -620,7 +620,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
           if (loadedCount >= totalImages) {
               k2PaginateExam(printZone);
               printBtn.disabled = false;
-              printBtn.style.background = '#2563eb';
+              printBtn.style.background = '#0a7bb0';
               printBtn.style.cursor = 'pointer';
               printBtn.innerHTML = '🖨️ 인쇄하기';
               printBtn.onclick = () => { setTimeout(() => { window.print(); }, 500); };
@@ -906,7 +906,7 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
       <div style="font-size: 16px; font-weight: bold;">🖥️ 정답지 미리보기</div>
       <div style="display:flex; gap:10px;">
         <button id="btnBackToQuestions" style="background: #059669; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">📄 문제지 보기</button>
-        <button onclick="window.print()" style="background: #2563eb; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">🖨️ 인쇄하기</button>
+        <button onclick="window.print()" style="background: #0a7bb0; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">🖨️ 인쇄하기</button>
         <button onclick="closePrintPreview()" style="background: #dc2626; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">닫기</button>
       </div>
     </div>
@@ -1108,7 +1108,7 @@ if(loadEl) {
                 <div style="display:flex; gap:6px;">
                   <button onclick="shareKakao(${jsArgAttr(assignmentId)}, ${jsArgAttr(res.meta.name)}, ${jsArgAttr(res.meta.score)})" style="background: #FEE500; color: #000; ${btnStyle}">💬 카톡 공유</button>
                   <button onclick="downloadReportImage(${jsArgAttr(res.meta.title)}, ${jsArgAttr(res.meta.name)}, this)" style="background: #10b981; color: white; ${btnStyle}">🖼️ 이미지 저장</button>
-                  <button onclick="window.print()" style="background: #2563eb; color: white; ${btnStyle}">🖨️ 인쇄</button>
+                  <button onclick="window.print()" style="background: #0a7bb0; color: white; ${btnStyle}">🖨️ 인쇄</button>
                   <button onclick="closePrintPreview()" style="background: #dc2626; color: white; ${btnStyle}">닫기</button>
                 </div>
               </div>
@@ -1139,7 +1139,7 @@ if(loadEl) {
             
             levelUIHtml = `
               <div style="margin: 38px 0 26px 0;">
-                  <div style="position: relative; width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(to right, #3b82f6, #10b981, #f59e0b, #ef4444); box-shadow: inset 0 1px 3px rgba(0,0,0,0.2);">
+                  <div style="position: relative; width: 100%; height: 12px; border-radius: 6px; background: linear-gradient(to right, #1a8fc4, #10b981, #f59e0b, #ef4444); box-shadow: inset 0 1px 3px rgba(0,0,0,0.2);">
                       
                       <div style="position: absolute; left: ${percent}%; top: 50%; transform: translate(-50%, -50%); z-index: 10; display: flex; flex-direction: column; align-items: center;">
                           <div class="rp-dark" style="position: absolute; bottom: 18px; background: #111827; color: #fff; font-size: 13px; font-weight: bold; padding: 6px 10px; border-radius: 6px; white-space: nowrap; box-shadow: 0 4px 6px rgba(0,0,0,0.3);">
@@ -1220,8 +1220,8 @@ if(loadEl) {
         const reportHTML = `
           <style>
              #reportPaper { font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif; }
-             #reportPaper .rp-sec { font-size:15px; font-weight:800; color:#1e3a5f; margin:0 0 8px; display:flex; align-items:baseline; gap:8px; }
-             #reportPaper .rp-sec:before { content:''; display:inline-block; width:4px; height:14px; background:#1e3a5f; border-radius:2px; transform:translateY(2px); }
+             #reportPaper .rp-sec { font-size:15px; font-weight:800; color:#003755; margin:0 0 8px; display:flex; align-items:baseline; gap:8px; }
+             #reportPaper .rp-sec:before { content:''; display:inline-block; width:4px; height:14px; background:#003755; border-radius:2px; transform:translateY(2px); }
              #reportPaper .rp-score { background:#f1f5f9; border-radius:10px; padding:12px 20px; display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
              #reportPaper .rp-prev { font-size:13px; color:#4b5563; white-space:nowrap; }
              #reportPaper .rp-types { display:grid; grid-template-columns:1fr 1fr; gap:6px 28px; }
@@ -1231,11 +1231,11 @@ if(loadEl) {
              #reportPaper .rp-type-name { width:74px; flex-shrink:0; font-weight:700; color:#111827; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
              #reportPaper .rp-bar { flex:1; height:10px; background:#e5e7eb; border-radius:5px; position:relative; overflow:visible; }
              #reportPaper .rp-bar > b { display:block; height:100%; border-radius:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-             #reportPaper .rp-cum-mark { position:absolute; top:-3px; width:3px; height:16px; background:#1e3a5f; border-radius:1px; transform:translateX(-50%); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+             #reportPaper .rp-cum-mark { position:absolute; top:-3px; width:3px; height:16px; background:#003755; border-radius:1px; transform:translateX(-50%); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
              #reportPaper .rp-cum-mark-inline { position:relative; display:inline-block; top:3px; height:12px; transform:none; }
              #reportPaper .rp-type-cnt { width:34px; text-align:right; color:#6b7280; flex-shrink:0; }
              #reportPaper .rp-type-cnt b { color:#111827; }
-             #reportPaper .rp-cum { width:36px; text-align:right; color:#1e3a5f; font-size:11px; font-weight:700; flex-shrink:0; }
+             #reportPaper .rp-cum { width:36px; text-align:right; color:#003755; font-size:11px; font-weight:700; flex-shrink:0; }
              #reportPaper .rp-legend { font-size:10.5px; color:#6b7280; margin-top:8px; }
              #reportPaper .rp-box { border:1px solid #e5e7eb; border-radius:10px; padding:12px 14px; box-sizing:border-box; }
              #reportPaper .rp-tag { display:inline-block; border:1px solid #d1d5db; border-radius:10px; padding:0 7px; margin:0 2px 4px 0; font-size:11.5px; background:#f9fafb; }
@@ -1243,7 +1243,7 @@ if(loadEl) {
              #reportPaper .rp-sum-k { width:70px; flex-shrink:0; font-weight:800; padding-top:2px; }
              #reportPaper .rp-sum-note { font-size:11px; color:#6b7280; border-top:1px dashed #e5e7eb; padding-top:8px; margin-top:4px; }
              #reportPaper .rp-qtable { width:100%; border-collapse:collapse; font-size:12px; text-align:center; }
-             #reportPaper .rp-qtable thead tr { background:#f1f5f9; border-top:2px solid #1e3a5f; border-bottom:1px solid #1e3a5f; height:26px; }
+             #reportPaper .rp-qtable thead tr { background:#f1f5f9; border-top:2px solid #003755; border-bottom:1px solid #003755; height:26px; }
              #reportPaper .rp-qtable tbody tr { border-bottom:1px solid #eee; height:22px; }
              #reportPaper .rp-qtable tr.rp-wrong { background:#fef2f2; }
              #reportPaper .rp-o { color:#059669; font-weight:900; }
@@ -1264,7 +1264,7 @@ if(loadEl) {
           <div id="reportPaper" style="background:#fff; width:210mm; height:297mm; padding:10mm; margin:20px auto; box-shadow:0 0 20px rgba(0,0,0,0.2); position:relative; box-sizing:border-box; color:#111827; overflow:hidden;">
             <div id="rpInner" style="transform-origin:top left;">
 
-              <div class="rp-head-band" style="background:#1e3a5f; border-radius:10px; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; color:#fff;">
+              <div class="rp-head-band" style="background:#003755; border-radius:10px; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; color:#fff;">
                   <div>
                       <div style="font-size:11px; font-weight:700; letter-spacing:3px; opacity:.8;">K2 WEEKLY REPORT</div>
                       <div style="font-size:25px; font-weight:900; letter-spacing:-1px; margin-top:2px;">주간 학습 리포트${weekMatch ? ` <span style="font-size:17px; font-weight:700; opacity:.85;">${escapeHTML(weekMatch[0])}</span>` : ''}</div>
@@ -1278,10 +1278,10 @@ if(loadEl) {
               ${levelUIHtml || '<div style="height:18px;"></div>'}
 
               <div class="rp-score">
-                  <div style="font-size:17px; font-weight:800; color:#1e3a5f;">이번 주 성취도</div>
+                  <div style="font-size:17px; font-weight:800; color:#003755;">이번 주 성취도</div>
                   <div style="display:flex; align-items:baseline; gap:16px;">
                       <div style="font-size:14px; color:#4b5563;">맞은 개수 <strong style="color:#111827;">${res.meta.correctCount}</strong> / ${res.meta.totalCount}</div>
-                      <div style="font-size:30px; font-weight:900; color:#2563eb;">${res.meta.score}<span style="font-size:16px;">점</span></div>
+                      <div style="font-size:30px; font-weight:900; color:#0a7bb0;">${res.meta.score}<span style="font-size:16px;">점</span></div>
                       ${prevScoreHtml}
                   </div>
               </div>
@@ -1322,6 +1322,8 @@ if(loadEl) {
         // 6. 최근 성적 변화 그래프
         if(chartRadarInst) { chartRadarInst.destroy(); chartRadarInst = null; }
         if(chartLineInst) chartLineInst.destroy();
+        // 차트 라이브러리는 리포트를 처음 열 때 받습니다(k2NeedLib).
+        k2NeedLib('chart').then(() => {
         const ctxLine = document.getElementById('chartLine').getContext('2d');
         chartLineInst = new Chart(ctxLine, {
             type: 'line',
@@ -1330,11 +1332,12 @@ if(loadEl) {
                 datasets: [{
                     label: '점수',
                     data: res.trend.map(t => t.score),
-                    borderColor: '#1e3a5f', backgroundColor: '#1e3a5f', borderWidth: 2, tension: 0.1, pointRadius: 4
+                    borderColor: '#003755', backgroundColor: '#003755', borderWidth: 2, tension: 0.1, pointRadius: 4
                 }]
             },
             options: { animation: false, responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } }, plugins: { legend: { display: false } } }
         });
+        }).catch(() => {});
 
         // 7. 한 장 맞춤: 유형·문항이 많아 A4(여백 제외 277mm)를 넘으면 내용 전체를 비율대로 줄입니다.
         fitReportToOnePage();
@@ -1355,6 +1358,7 @@ function shareKakao(assignmentId, studentName, score) {
         return;
     }
 
+    k2NeedLib('kakao').then(() => {
     if (!Kakao.isInitialized()) {
         Kakao.init(KAKAO_KEY);
     }
@@ -1386,6 +1390,7 @@ function shareKakao(assignmentId, studentName, score) {
           ],
         });
     });
+    }).catch(() => showCustomAlert('카카오 공유 기능을 불러오지 못했습니다.'));
 }
 
 function downloadReportImage(title, studentName, btnEl) {
@@ -1409,7 +1414,7 @@ function downloadReportImage(title, studentName, btnEl) {
 
     const fileName = `${weekStr}주간평가리포트_${studentName}(${dateStr}).png`;
 
-    html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff' }).then(canvas => {
+    k2NeedLib('html2canvas').then(() => html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })).then(canvas => {
         const link = document.createElement('a');
         link.download = fileName;
         link.href = canvas.toDataURL('image/png');

@@ -229,7 +229,7 @@ function renderQuestions(qs){
 
         const expBox = document.createElement('div');
         expBox.className = 'explanation-box';
-        expBox.innerHTML = '<b style="color:#2b6cb0;">[해설]</b><br>' + sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.');
+        expBox.innerHTML = '<b style="color:#005c82;">[해설]</b><br>' + sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.');
         card.appendChild(expBox);
         right.appendChild(card);
     });
@@ -1200,13 +1200,23 @@ function schedulePrefetchFirstActive(list) {
   }, 700);
 }
 // 문항 본문을 미리 받아 OMR_FULL_DETAIL에 넣어 둡니다(5분 동안만 사용 → 문제 수정이 금방 반영됨).
+// 받는 중인 문항 본문(같은 문항을 두 번 요청하지 않도록): qid → Promise
+const OMR_BODY_INFLIGHT = new Map();
+function _fetchBodies(ids) {
+  const need = [...new Set(ids)].filter(id => !_fullDetailFresh(id) && !OMR_BODY_INFLIGHT.has(id));
+  const waits = [...new Set(ids)].filter(id => OMR_BODY_INFLIGHT.has(id)).map(id => OMR_BODY_INFLIGHT.get(id));
+  if (need.length && hasGsRun()) {
+    const p = gsCall('getQuestionsByQids', [need]).then(rows => {
+      (rows || []).forEach(full => { if (full && full.qid) _setFullDetail(full); });
+    }).catch(() => {}).then(() => { need.forEach(id => OMR_BODY_INFLIGHT.delete(id)); });
+    need.forEach(id => OMR_BODY_INFLIGHT.set(id, p));
+    waits.push(p);
+  }
+  return Promise.all(waits);
+}
 function prefetchQuestionBodies(qids) {
-  if (!qids || !qids.length || !hasGsRun()) return;
-  const need = [...new Set(qids)].filter(id => !_fullDetailFresh(id));
-  if (!need.length) return;
-  gsCall('getQuestionsByQids', [need]).then(rows => {
-    (rows || []).forEach(full => { if (full && full.qid) _setFullDetail(full); });
-  }).catch(() => {});
+  if (!qids || !qids.length) return;
+  _fetchBodies(qids);
 }
 
 function loadMyAssignments(){ return runAfterAttemptsSaved(_loadMyAssignmentsNow); }
@@ -1255,7 +1265,7 @@ function renderAssignmentList(container, data, isCompleted) {
       const card = document.createElement('div');
       card.className = 'question-card';
       card.style.marginBottom = '12px';
-      card.style.borderLeft = isCompleted ? '5px solid #6b7280' : (asgn.isWeekly ? '5px solid #1e3a5f' : '5px solid #2b6cb0');
+      card.style.borderLeft = isCompleted ? '5px solid #6b7280' : (asgn.isWeekly ? '5px solid #003755' : '5px solid #005c82');
       if (asgn.isWeekly) card.classList.add('wk-asgn-card');
 
       let dateStr = asgn.date;
@@ -1263,12 +1273,12 @@ function renderAssignmentList(container, data, isCompleted) {
 
       const statusBadge = isCompleted 
         ? `<span style="background:#e5e7eb; color:#374151; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold;">완료됨</span>`
-        : `<span style="background:#dbeafe; color:#1e40af; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold;">미완료</span>`;
+        : `<span style="background:#dbf0fc; color:#004b6d; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold;">미완료</span>`;
 
       // ★ 버튼 수정: qids를 직접 넘기지 않고 id와 모드만 전달
       const btnHtml = isCompleted
         ? `<button class="btn-ghost" style="width:100%; padding:8px; font-size:14px;" onclick="startRetryAssignment('${asgn.id}', null, true)">📊 결과 확인</button>`
-        : `<button class="btn-primary" style="width:100%; padding:10px 0; font-size:14px; background:${asgn.isWeekly ? '#1e3a5f' : '#2b6cb0'}; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold;" onclick="startAssignment('${asgn.id}', 'omr')">📝 과제 풀기 (OMR & 온라인)</button>`;
+        : `<button class="btn-primary asgn-open-btn" style="width:100%; padding:10px 0; font-size:14px; background:${asgn.isWeekly ? '#003755' : '#005c82'}; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold;" onclick="startAssignment('${asgn.id}', 'omr')">📝 과제 풀기 (OMR & 온라인)</button>`;
 
       card.innerHTML = `
         <div style="display:flex; justify-content:space-between; align-items:flex-start;">
@@ -1280,6 +1290,11 @@ function renderAssignmentList(container, data, isCompleted) {
         </div>
         <div style="margin-top:10px;">${btnHtml}</div>
       `;
+      // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
+      if (!isCompleted) {
+        const ob = card.querySelector('.asgn-open-btn');
+        if (ob) ob.addEventListener('pointerdown', () => prefetchOMR(asgn.id), { once: true, passive: true });
+      }
       container.appendChild(card);
   });
 }
@@ -1330,7 +1345,10 @@ function _startAssignmentNow(id, mode){
   }
   
   const loadEl = document.getElementById('loadingOverlay');
-  if(loadEl) {
+  // [속도] OMR은 받는 동안 화면 전체를 막지 않고, 번호·칸 모양의 틀을 먼저 보여 줍니다.
+  const skeleton = mode === 'omr' && Array.isArray(qids) && qids.length > 0;
+  if (skeleton) renderOMRSkeleton(asgn, qids.length);
+  else if(loadEl) {
       loadEl.querySelector('.loading-text').innerHTML = '과제 데이터를 불러오는 중...';
       loadEl.classList.add('active');
   }
@@ -1361,8 +1379,25 @@ function _startAssignmentNow(id, mode){
     })
     .catch(err => {
       if(loadEl) loadEl.classList.remove('active');
+      if (skeleton && CURRENT_ASSIGNMENT_ID === id) routeTo('assignment', true);
       showCustomAlert('오류 발생: ' + (err && err.message ? err.message : err));
     });
+}
+
+// 과제 OMR을 받는 동안 보여 줄 틀(문항 번호 + 빈 칸). 받으면 renderOMRSheet가 덮어씁니다.
+function renderOMRSkeleton(asgn, n) {
+  showPanel('quizPage');
+  if (typeof setTopTab === 'function') setTopTab('quiz');
+  const page = document.getElementById('quizPage');
+  if (!page) return;
+  page.removeAttribute('data-assign-id');
+  const rows = Array.from({ length: Math.min(n, 60) }, (_, i) =>
+    `<div class="omr-skel-row"><span class="omr-skel-no">${i + 1}</span>${'<span class="omr-skel-dot"></span>'.repeat(5)}</div>`).join('');
+  page.innerHTML = `<div class="omr-skel" aria-busy="true">
+      <div class="omr-skel-title">${sanitizeInlineHTML(asgn.title || '과제')}</div>
+      <div class="omr-skel-hint">⏳ 문항을 불러오는 중…</div>
+      <div class="omr-skel-grid">${rows}</div>
+    </div>`;
 }
 
 /* [도우미 함수] 과제 OMR '온라인' 보기 HTML (기존 온라인 보기 디자인 유지)
@@ -1578,11 +1613,7 @@ function _applyFullDetail(q) {
 function prefetchOMRDetails(qs) {
   const need = (qs || []).filter(q => q && q._omrLite && !_applyFullDetail(q));
   if (!need.length || !hasGsRun()) return;
-  const ids = [...new Set(need.map(q => q.qid))];
-  gsCall('getQuestionsByQids', [ids]).then(rows => {
-    (rows || []).forEach(full => { if (full && full.qid) _setFullDetail(full); });
-    need.forEach(_applyFullDetail);
-  }).catch(() => {});
+  _fetchBodies(need.map(q => q.qid)).then(() => need.forEach(_applyFullDetail));
 }
 function ensureOMRQuestionDetail(q) {
   if (!q._omrLite || _applyFullDetail(q)) return Promise.resolve(q);
@@ -1662,7 +1693,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
                         ${msg} 정답은 고정되며, <b>오답과 빈칸만 다시 풀 수 있습니다.</b>
                     </div>`;
   } else {
-      headerHtml = `<h2 style="margin:0; color:#1e40af; font-size:20px;">📝 과제 답안 제출</h2>`;
+      headerHtml = `<h2 style="margin:0; color:#004b6d; font-size:20px;">📝 과제 답안 제출</h2>`;
   }
 
   if (isWeeklyOMR) {
@@ -1721,7 +1752,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
     else if (isCorrected) title.classList.add('corrected');
     else if (isCorrect) title.classList.add('correct');
 
-    let titleColor = isCorrect ? (isCorrected ? "#d97706" : "#059669") : (isRealWrong ? "#dc2626" : "#2b6cb0"); 
+    let titleColor = isCorrect ? (isCorrected ? "#d97706" : "#059669") : (isRealWrong ? "#dc2626" : "#005c82"); 
     let statusTxt = isCorrect ? (isCorrected ? " (정답 ▲)" : " (정답 ✓)") : (isRealWrong ? " (오답 ✖)" : "");
 
     title.innerHTML = isWeeklyOMR
@@ -1744,7 +1775,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
             await ensureOMRQuestionDetail(q);
             if (!card.isConnected || !CURRENT_QUIZ_DATA.includes(q)) return;
             if (!expBox.dataset.detailReady) {
-                expBox.innerHTML = `<b style="color:#2b6cb0;">[해설]</b><br>${sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.')}`;
+                expBox.innerHTML = `<b style="color:#005c82;">[해설]</b><br>${sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.')}`;
                 expBox.dataset.detailReady = 'true';
             }
             toggleExplanation(this, idx);
@@ -1759,7 +1790,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
     btnOnline.textContent = '온라인';
     btnOnline.style.display = isReviewMode ? 'none' : 'inline-block';
     btnOnline.style.marginRight = '4px';
-    btnOnline.style.background = '#4f46e5';
+    btnOnline.style.background = '#0a7bb0';
     btnOnline.onclick = async function() {
         if (this.disabled) return;
         const targetBox = card.querySelector('.online-box');
@@ -1893,7 +1924,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
     const expBox = document.createElement('div');
     expBox.className = 'explanation-box';
     if (!q._omrLite) {
-        expBox.innerHTML = `<b style="color:#2b6cb0;">[해설]</b><br>${sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.')}`;
+        expBox.innerHTML = `<b style="color:#005c82;">[해설]</b><br>${sanitizeInlineHTML(q.explanation || '해설 정보가 등록되지 않았습니다.')}`;
         expBox.dataset.detailReady = 'true';
     }
     card.appendChild(expBox);
@@ -1975,7 +2006,7 @@ function updateOMRFooterButtons(isReviewMode, isRetry, wrongCount, assignmentId,
       }
   } else {
       const submitText = isRetry ? '↺ 수정된 답안 제출' : '📝 제출 및 채점하기';
-      const submitBg = isRetry ? '#4b5563' : '#2b6cb0';
+      const submitBg = isRetry ? '#4b5563' : '#005c82';
       
       btnContainer.appendChild(createBtn('btnSubmitOMR', submitText, submitBg, function() {
           const btn = this;
@@ -2321,7 +2352,7 @@ function updateAttemptSaveBadge(state) {
   badge.style.display = 'block';
   if (state === 'fail') { badge.style.background = '#dc2626'; badge.textContent = '⚠️ 답안 저장 대기 중 (' + pending + ')'; }
   else if (state === 'retry') { badge.style.background = '#d97706'; badge.textContent = '↻ 답안 재전송 중...'; }
-  else { badge.style.background = '#2b6cb0'; badge.textContent = '💾 답안 저장 중...'; }
+  else { badge.style.background = '#005c82'; badge.textContent = '💾 답안 저장 중...'; }
 }
 
 // 저장 전에 창을 닫으려 하면 경고 (남은 답안은 다음 접속 때 자동 재전송됩니다)

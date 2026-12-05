@@ -128,10 +128,11 @@ function goStart(){
       WRONG_STATS = [];
       if(typeof WRONG_SELECTED !== 'undefined') WRONG_SELECTED.clear();
       VOCAB_CACHE = null;
+      if (typeof vocabClearLocal === 'function') vocabClearLocal();
       MANAGED_STUDENTS = [];
       if (window.STM) STM.reset();
-      INVENTORY_DATA = [];
-      ADMIN_HISTORY_CACHE = [];
+      if (typeof INVENTORY_DATA !== 'undefined') INVENTORY_DATA = [];
+      if (typeof ADMIN_HISTORY_CACHE !== 'undefined') ADMIN_HISTORY_CACHE = [];
       if(typeof MAKER_CART !== 'undefined') MAKER_CART.clear();
       SELECTED_MULTI_STUDENTS = [];
       if (typeof MK_EXTRA_ALAST !== 'undefined') MK_EXTRA_ALAST.clear();
@@ -161,8 +162,30 @@ function goStart(){
 }
 
 /* ✅ 상단 탭 이동(어디서든) */
+/* [속도] 관리자 전용 파일은 관리자에게만, 처음 필요할 때 받습니다(api-utils.js k2Need). */
+let K2_ADMIN_READY = false, _k2AdminP = null;
+function ensureAdminReady() {
+  if (K2_ADMIN_READY) return Promise.resolve();
+  if (!_k2AdminP) {
+    _k2AdminP = k2Need('admin').then(() => {
+      K2_ADMIN_READY = true;
+      if (typeof bindInventoryEvents === 'function') bindInventoryEvents();
+    }).catch(e => {
+      _k2AdminP = null;
+      showCustomAlert('관리자 화면 파일을 받지 못했습니다. 인터넷 연결을 확인하고 새로고침해 주십시오.');
+      throw e;
+    });
+  }
+  return _k2AdminP;
+}
+const _K2_ADMIN_MODES = ['admin-create', 'admin-history', 'weekly', 'admin-vocab', 'admin-qbank', 'admin-students'];
+
 function routeTo(mode, isPopState = false){
   if(!CURRENT_USER) return;
+  if (_K2_ADMIN_MODES.indexOf(mode) >= 0 && !K2_ADMIN_READY) {
+    ensureAdminReady().then(() => routeTo(mode, isPopState)).catch(() => {});
+    return;
+  }
   CURRENT_ASSIGNMENT_ID = '';
   CURRENT_SESSION = '';
   hideFooter();
@@ -367,6 +390,7 @@ function startQuizEntry(){
         // 관리자 계정: 비밀번호 입력 창을 띄운 뒤 비밀번호와 함께 다시 로그인 요청
         if (res && (res.needPassword || res.passwordError)) {
            if(loadEl) loadEl.classList.remove('active');
+           ensureAdminReady().catch(() => {});   // 비밀번호를 입력하는 동안 관리자 화면 파일을 미리 받음
            if (!window.NP) { showCustomAlert('화면 파일(notice-points.js)이 아직 올라가지 않았습니다.'); return; }
            NP.askPassword(!!res.firstTime, res.error || '').then(pw => {
                if (pw == null) return; // 취소
@@ -400,14 +424,15 @@ function startQuizEntry(){
         document.getElementById('mainTabs').style.display = 'flex';
 
         if(user.role === 'manager') {
-            const openManager = list => {
+            const adminReady = ensureAdminReady();
+            const openManager = list => adminReady.then(() => {
                 // 이전 로그인 요청이 로그아웃/계정 전환 뒤 화면을 덮지 않도록 확인
                 if (CURRENT_USER !== user) return;
                 MANAGED_STUDENTS = Array.isArray(list) ? list : [];
                 initAdminPage();
                 if(loadEl) loadEl.classList.remove('active');
                 routeTo('admin-create');
-            };
+            }).catch(() => { if(loadEl) loadEl.classList.remove('active'); });
             if (Array.isArray(managedStudents)) {
                 openManager(managedStudents);
             } else {
@@ -594,7 +619,7 @@ on('btnShowMap', 'click', () => {
 
   // 주간평가: 배부 버튼 / 학생 바꾸면 이전 표를 비우고 바로 새로 불러오기
   const finalWkSubmit = document.getElementById('btnSubmitWeeklyFinal');
-  if (finalWkSubmit) finalWkSubmit.onclick = submitWeeklyFinal;
+  if (finalWkSubmit) finalWkSubmit.onclick = () => submitWeeklyFinal();
   const wkSelect = document.getElementById('weeklyStudentSelect');
   if (wkSelect) wkSelect.addEventListener('change', () => loadWeeklyStudentData());
 
@@ -658,7 +683,7 @@ on('btnShowMap', 'click', () => {
       if (PENDING_QR) setTimeout(() => showToast('로그인하면 QR의 과제 OMR이 바로 열립니다.', 'info'), 300);
   }
 
-  bindInventoryEvents();
+  // (bindInventoryEvents는 관리자 파일을 받은 뒤 ensureAdminReady에서 호출)
 
   // 사용 중에는 로그인 유지 시간을 연장
   ['click', 'keydown', 'touchstart'].forEach(evt =>
@@ -702,7 +727,7 @@ function initApp() {
                 document.getElementById('globalHeader').style.display = 'none';
                 document.getElementById('startPage').classList.remove('active');
                 const reportId = location.parameters.report[0];
-                openWeeklyReport(reportId, true); 
+                k2Need('print').then(() => openWeeklyReport(reportId, true)); 
             } else {
                 // [일반 모드] 정상적인 로그인 화면 표시
                 initUI(); 
@@ -735,9 +760,10 @@ function prefetchAfterLogin(user) {
     if (user.role === 'manager') {
       swrPrefetch('adminHistory:3m', user.id, 'getAllAssignmentsForAdmin', ['', false]);
       // 문항 목록을 미리 확인/저장해 두면 첫 '불러오기'에서 학생 통계만 기다리면 됩니다.
-      if (typeof loadQuestionMeta === 'function') loadQuestionMeta().catch(() => {});
+      loadQuestionMeta().catch(() => {});
       return;
     }
+    if (studentBootstrap(user)) return;
     swrPrefetch('myAssignments', user.id, 'getAllMyAssignments', [user]);
     swrPrefetch('sourceFilters', 'global', 'getSourceFiltersAndTypes', []);
     // 단어장은 낙관적 수정과 충돌하지 않도록 메모리(VOCAB_CACHE)가 비어 있을 때만 채웁니다.
@@ -752,6 +778,62 @@ function prefetchAfterLogin(user) {
   }, 300);
 }
 
+
+/* ===================== [속도] 학생 로그인 묶음 =====================
+ * 과제 목록·문제 필터·단어장·맨 위 과제 OMR을 서버에 한 번만 물어 받습니다(예전에는 4~5번).
+ * 수업 시작에 학생들이 한꺼번에 들어와도 서버 요청이 덜 몰립니다.
+ * 서버(Code.gs)가 아직 이 함수를 모르면 예전 방식으로 하나씩 받습니다.
+ */
+let K2_BOOT_OFF = false;
+function studentBootstrap(user) {
+  if (K2_BOOT_OFF) return false;
+  const kA = _swrKey('myAssignments', user.id), kF = _swrKey('sourceFilters', 'global');
+  const boot = gsCall('getStudentBootstrap', [user]);
+  const share = (key, scope, func, args, pick) => {
+    const k = _swrKey(key, scope);
+    if (SWR_INFLIGHT[k]) return;
+    const p = boot.then(r => {
+      const v = r && pick(r);
+      if (v == null || (typeof v === 'object' && !Array.isArray(v) && v.error)) throw new Error('none');
+      if (CURRENT_USER === user) { swrWrite(key, scope, v); SWR_FRESH[k] = Date.now(); }
+      if (SWR_INFLIGHT[k] === p) delete SWR_INFLIGHT[k];
+      return v;
+    }).catch(() => {
+      if (SWR_INFLIGHT[k] === p) delete SWR_INFLIGHT[k];
+      return swrFetch(key, scope, func, args);
+    });
+    SWR_INFLIGHT[k] = p;
+    p.catch(() => {});
+  };
+  share('myAssignments', user.id, 'getAllMyAssignments', [user], r => r.assignments);
+  share('sourceFilters', 'global', 'getSourceFiltersAndTypes', [], r => r.filters);
+  if (!VOCAB_CACHE && !VOCAB_PREFETCH) {
+    VOCAB_PREFETCH = boot.then(r => r && r.vocab).catch(() => null).then(v => {
+      if (v == null) return gsCall('getVocabulary', [user]).catch(() => null);
+      return v;
+    }).then(v => {
+      if (CURRENT_USER === user && !VOCAB_CACHE && (Array.isArray(v) || (v && v.error))) {
+        VOCAB_CACHE = v;
+        if (typeof vocabSaveLocal === 'function') vocabSaveLocal(user, v);
+      }
+    }).then(() => { VOCAB_PREFETCH = null; });
+  }
+  boot.then(r => {
+    if (CURRENT_USER !== user || !r) return;
+    const act = (r.assignments && r.assignments.active) || [];
+    act.forEach(a => { if (a && a.id) ASGN_CACHE[a.id] = a; });
+    // 맨 위 과제 OMR은 이미 받아 왔으므로, 그 자리에 넣어 두면 누르는 즉시 열립니다.
+    if (r.first && r.first.id && r.first.data && typeof OMR_PREFETCH !== 'undefined' && !OMR_PREFETCH.has(r.first.id)) {
+      OMR_PREFETCH.set(r.first.id, { promise: Promise.resolve(r.first.data), at: Date.now(), uid: user.id });
+      if (typeof prefetchQuestionBodies === 'function') setTimeout(() => {
+        if (CURRENT_USER === user) prefetchQuestionBodies(_asgnQids(r.first.id));
+      }, 2500 + Math.random() * 2500);   // 학생마다 조금씩 늦춰 서버에 한꺼번에 몰리지 않게
+    }
+  }).catch(err => {
+    if (isMissingServerFunction(err)) K2_BOOT_OFF = true;
+  });
+  return true;
+}
 
 /* ===================== 새로고침 시 주소에 맞는 화면 복원 =====================
  * 주소 끝의 #표시(예: #vocab)가 그 사용자 역할에서 열 수 있는 화면이면 그 화면을,
@@ -779,13 +861,14 @@ function restorePageFromHash(user) {
       loadEl.querySelector('.loading-text').innerHTML = '관리자 화면을 여는 중...';
       loadEl.classList.add('active');
     }
-    google.script.run.withSuccessHandler(list => {
+    const adminReady = ensureAdminReady();
+    google.script.run.withSuccessHandler(list => adminReady.then(() => {
       if (CURRENT_USER !== user) return;
       if (loadEl) loadEl.classList.remove('active');
       MANAGED_STUDENTS = list || [];
       initAdminPage();
       goTo(ADMIN_PAGES.includes(mode) ? mode : 'admin-create');
-    }).withFailureHandler(err => {
+    }).catch(() => { if (loadEl) loadEl.classList.remove('active'); })).withFailureHandler(err => {
       if (loadEl) loadEl.classList.remove('active');
       showCustomAlert('학생 목록 로드 실패: ' + err);
       goTo(ADMIN_PAGES.includes(mode) ? mode : 'admin-create');

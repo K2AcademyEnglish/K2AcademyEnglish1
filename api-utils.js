@@ -221,7 +221,7 @@ function showToast(message, type = 'info') {
         toast.style.cssText = 'position:fixed; bottom:80px; right:20px; padding:12px 20px; border-radius:8px; color:#fff; font-size:14px; font-weight:bold; z-index:9999; box-shadow:0 4px 12px rgba(0,0,0,0.15); transition:opacity 0.3s; pointer-events:none;'; // 알림이 아래 버튼 클릭을 막지 않도록
         document.body.appendChild(toast);
     }
-    toast.style.backgroundColor = type === 'success' ? '#059669' : (type === 'error' ? '#dc2626' : '#2b6cb0');
+    toast.style.backgroundColor = type === 'success' ? '#059669' : (type === 'error' ? '#dc2626' : '#005c82');
     toast.innerHTML = message;
     toast.style.opacity = '1';
     toast.style.display = 'block';
@@ -263,7 +263,7 @@ function normalizeImgSrc(u){
 
     // [신규] 무지개 색상 적용 헬퍼 함수
     function applyRainbow(str) {
-      var colors = ['#dc2626', '#d97706', '#eab308', '#059669', '#2b6cb0', '#4f46e5', '#7c3aed'];
+      var colors = ['#dc2626', '#d97706', '#eab308', '#059669', '#005c82', '#0a7bb0', '#7c3aed'];
       var res = '';
       var idx = 0;
       for (var i = 0; i < str.length; i++) {
@@ -573,7 +573,7 @@ function difficultyGuideHTML() {
     .dg-axis{display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;color:#94a3b8;}
     .dg-vline{border-left:1px dashed #cbd5e1;margin-top:-4px;margin-bottom:-4px;z-index:0;}
     .dg-label,.dg-cell{z-index:1;display:flex;align-items:center;box-sizing:border-box;border-top:1px solid #e2e8f0;border-bottom:1px solid #e2e8f0;}
-    .dg-label{justify-content:flex-end;padding-right:10px;background:#fff;border-left:1px solid #e2e8f0;border-radius:8px 0 0 8px;white-space:nowrap;font-weight:700;color:#1e3a5f;}
+    .dg-label{justify-content:flex-end;padding-right:10px;background:#fff;border-left:1px solid #e2e8f0;border-radius:8px 0 0 8px;white-space:nowrap;font-weight:700;color:#003755;}
     .dg-cell{justify-content:center;font-weight:700;font-variant-numeric:tabular-nums;}
     .dg-last{border-right:1px solid #e2e8f0;border-radius:0 8px 8px 0;}
     .dg-legend{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-top:12px;font-size:12px;color:#64748b;}
@@ -589,7 +589,7 @@ function showDifficultyGuide() {
     overlay.style.cssText = 'position:fixed;inset:0;z-index:13000;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;padding:12px;';
     overlay.innerHTML = `<div role="dialog" aria-modal="true" aria-label="난이도 참고표" style="background:#fff;border-radius:14px;max-width:100%;max-height:92vh;overflow:auto;box-shadow:0 10px 30px rgba(15,23,42,.18);border:1px solid #e2e8f0;">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:14px 18px;border-bottom:1px solid #e2e8f0;background:#f8fafc;">
-          <div><b style="font-size:16px;color:#1e3a5f;">난이도 참고표</b>
+          <div><b style="font-size:16px;color:#003755;">난이도 참고표</b>
             <div style="font-size:12px;color:#64748b;margin-top:2px;">학생 수준별로 알맞은 난이도 단계 (1~15)</div></div>
           <button type="button" class="dg-close" aria-label="닫기" style="width:32px;height:32px;margin:0;padding:0;border:1px solid #e2e8f0;border-radius:8px;background:#fff;font-size:18px;line-height:1;color:#64748b;cursor:pointer;box-shadow:none;">×</button>
         </div>
@@ -611,6 +611,8 @@ function showDifficultyGuide() {
 const SWR_PREFIX = 'k2c:';
 const SWR_MAX_AGE = 7 * 24 * 3600 * 1000; // 7일 지난 저장본은 쓰지 않음
 const SWR_INFLIGHT = {};
+// 로그인 묶음(getStudentBootstrap)으로 막 받은 키: 그 화면을 처음 열 때는 서버에 다시 묻지 않습니다(한 번만).
+const SWR_FRESH = {};
 
 function _swrKey(key, scope) { return SWR_PREFIX + (scope || 'global') + ':' + key; }
 
@@ -671,6 +673,8 @@ function swrLoad(opts) {
   if (cached) {
     shownStr = JSON.stringify(cached.v);
     try { opts.onData(cached.v, { fromCache: true, savedAt: cached.t }); } catch (e) { console.error(e); }
+    const fk = _swrKey(opts.key, opts.scope);
+    if (SWR_FRESH[fk] && Date.now() - SWR_FRESH[fk] < 120000) { delete SWR_FRESH[fk]; return Promise.resolve(cached.v); }
   }
   return swrFetch(opts.key, opts.scope, opts.func, opts.args).then(v => {
     if (!guard()) return v;
@@ -735,6 +739,87 @@ function parseQrHash(hash) {
   if (!m) return null;
   return { key: m[1], exp: m[2], expired: _qrYmd(new Date()) > m[2] };
 }
+
+
+/* ===================== [속도] 필요할 때만 받는 화면 파일 =====================
+ * 관리자 전용 파일(과제출제·문제은행·학생관리·인쇄)과 외부 라이브러리(차트·이미지 저장·카카오)는
+ * 학생에게 보내지 않고, 관리자로 로그인했거나 그 기능을 처음 쓸 때 받습니다.
+ * 파일 버전(?v=)은 index.html의 K2_LAZY_VER에서 관리합니다.
+ */
+const K2_LAZY_GROUPS = {
+  admin: ['print-report.js', 'admin-maker.js', 'qbank.js', 'students.js'],
+  print: ['print-report.js']
+};
+const K2_LIBS = {
+  chart: { url: 'https://cdn.jsdelivr.net/npm/chart.js@4', test: () => window.Chart },
+  html2canvas: { url: 'https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js', test: () => window.html2canvas },
+  kakao: { url: 'https://t1.kakaocdn.net/kakao_js_sdk/2.7.2/kakao.min.js', test: () => window.Kakao, crossorigin: true }
+};
+const _k2ScriptP = {};
+function _k2AddScript(src, cross) {
+  if (_k2ScriptP[src]) return _k2ScriptP[src];
+  _k2ScriptP[src] = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = src; s.async = false;            // 넣은 순서대로 실행
+    if (cross) s.crossOrigin = 'anonymous';
+    s.onload = () => resolve();
+    s.onerror = () => { delete _k2ScriptP[src]; reject(new Error('파일을 받지 못했습니다: ' + src.split('?')[0])); };
+    document.head.appendChild(s);
+  });
+  return _k2ScriptP[src];
+}
+function k2Need(group) {
+  const files = K2_LAZY_GROUPS[group] || [group];
+  const ver = window.K2_LAZY_VER || {};
+  return Promise.all(files.map(f => _k2AddScript(f + (ver[f] ? '?v=' + ver[f] : ''))));
+}
+function k2NeedLib(name) {
+  const lib = K2_LIBS[name];
+  if (!lib) return Promise.reject(new Error('unknown lib ' + name));
+  if (lib.test()) return Promise.resolve();
+  return _k2AddScript(lib.url, lib.crossorigin);
+}
+// 인쇄 미리보기 닫기(단어 시험지 등 학생·관리자 공용)
+function closePrintPreview() {
+  const printZone = document.getElementById('printSection');
+  if (!printZone) return;
+  printZone.style.display = 'none';
+  printZone.innerHTML = '';
+}
+
+/* ===================== 문항 목록(공통) =====================
+ * 문항 목록은 학생과 무관하므로 브라우저에 저장해 두고, 서버의 인덱스 버전이 바뀐 경우에만 새로 받습니다.
+ * (과제출제와 학생의 '골라 풀기'가 함께 씁니다)
+ */
+const QMETA_KEY = 'qmeta';
+let QMETA_MEM = null;      // { version, rows, checked }
+let QMETA_PENDING = null;
+
+function loadQuestionMeta() {
+  if (QMETA_MEM && QMETA_MEM.checked) return Promise.resolve(QMETA_MEM.rows); // 이번 접속에서 확인 완료
+  if (QMETA_PENDING) return QMETA_PENDING;
+  const saved = swrRead(QMETA_KEY, 'global');
+  const known = (saved && saved.v && Array.isArray(saved.v.rows)) ? saved.v.version : '';
+  QMETA_PENDING = gsCall('getQuestionMetaIndex', [known]).then(res => {
+    if (res && res.unchanged && known) {
+      QMETA_MEM = { version: known, rows: saved.v.rows, checked: true };
+    } else if (res && Array.isArray(res.rows)) {
+      QMETA_MEM = { version: res.version, rows: res.rows, checked: true };
+      swrWrite(QMETA_KEY, 'global', { version: res.version, rows: res.rows });
+    } else {
+      throw new Error('문항 목록 형식 오류');
+    }
+    return QMETA_MEM.rows;
+  });
+  QMETA_PENDING.then(() => { QMETA_PENDING = null; }, () => { QMETA_PENDING = null; });
+  return QMETA_PENDING;
+}
+
+function invalidateQuestionMeta() {
+  QMETA_MEM = null;
+  swrInvalidate(QMETA_KEY, 'global');
+}
+
 
 // 사이트를 열자마자 서버를 깨워 둡니다(로그인 화면에서 아이디를 입력하는 동안 준비됨).
 setTimeout(() => k2WarmPing(true), 0);
