@@ -171,6 +171,10 @@ window.STM = (function () {
           <label><input type="radio" name="stmFSt" value="휴원" ${s.status === '휴원' ? 'checked' : ''}> 휴원 <span class="stm-muted">(로그인·출제·공지 대상에서 빠지고 기록은 남습니다)</span></label>
         </div>
         <label>메모 <textarea id="stmFMemo" rows="3" maxlength="500" placeholder="학교·학년·연락처 등">${esc(s.memo)}</textarea></label>
+        ${id ? `<div class="stm-radio">로그인 PIN
+          <span>${s.hasPin ? '✅ 등록됨' : '⬜ 아직 없음 <span class="stm-muted">(학생이 처음 로그인할 때 정합니다)</span>'}</span>
+          ${s.hasPin ? `<button type="button" class="stm-btn stm-sm" data-stm="pin-reset" data-id="${esc(s.id)}">PIN 초기화</button>` : ''}
+        </div>` : ''}
         <div id="stmFErr" class="stm-err"></div>
       </div>
       <div class="stm-modal-foot"><button type="button" class="stm-btn" data-stm="close">취소</button>
@@ -192,6 +196,20 @@ window.STM = (function () {
       : call('adminUpdateStudent', [auth(), s]);
     busy(btn, p).then(() => { closeModal(); toast(isNew ? `${s.name} 학생을 추가했습니다.` : '저장했습니다.'); load(); })
       .catch(e => err(e.message));
+  }
+
+  // PIN 초기화: 학생은 다음 로그인 때 PIN을 새로 정하고, 로그인 유지 중인 기기도 다시 로그인해야 합니다.
+  function pinReset(btn) {
+    const s = S.data.students.find(x => x.id === btn.dataset.id);
+    if (!s) return;
+    const run = () => busy(btn, call('adminResetStudentPin', [auth(), s.id])).then(() => {
+      s.hasPin = false;
+      toast(`${s.name} 학생의 PIN을 초기화했습니다. 다음 로그인 때 새로 정합니다.`);
+      editDialog(s.id);
+    }).catch(e => { $('stmFErr').textContent = e.message; });
+    const msg = `${esc(s.name)} 학생의 PIN을 초기화할까요?<br>로그인 유지 중인 기기도 로그아웃되고, 다음 로그인 때 PIN을 새로 정합니다.`;
+    if (typeof showCustomConfirm === 'function') showCustomConfirm(msg, run);
+    else if (confirm(msg.replace('<br>', '\n'))) run();
   }
 
   /* ---------- 여러 명 붙여넣기 ---------- */
@@ -341,6 +359,7 @@ window.STM = (function () {
       else if (a === 'add') editDialog('');
       else if (a === 'edit') editDialog(b.dataset.id);
       else if (a === 'save') saveDialog(b);
+      else if (a === 'pin-reset') pinReset(b);
       else if (a === 'paste') pasteDialog();
       else if (a === 'paste-add') pasteAdd(b);
       else if (a === 'del') deleteDialog(b.dataset.id);

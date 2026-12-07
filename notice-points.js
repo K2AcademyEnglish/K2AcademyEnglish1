@@ -92,7 +92,7 @@
           <div class="np-dialog-title">${esc(opts.title)}</div>
           ${opts.desc ? `<div class="np-dialog-desc">${nl2br(opts.desc)}</div>` : ''}
           ${opts.error ? `<div class="np-dialog-error">${esc(opts.error)}</div>` : ''}
-          ${opts.fields.map((f, i) => `<input class="np-input" data-i="${i}" type="${f.type || 'text'}" placeholder="${esc(f.placeholder || '')}" maxlength="${f.max || 100}" autocomplete="${f.type === 'password' ? 'current-password' : 'off'}">`).join('')}
+          ${opts.fields.map((f, i) => `<input class="np-input" data-i="${i}" type="${f.type || 'text'}" placeholder="${esc(f.placeholder || '')}" maxlength="${f.max || 100}"${f.mode ? ` inputmode="${esc(f.mode)}"` : ''} autocomplete="${f.type === 'password' ? 'current-password' : 'off'}">`).join('')}
           <div class="np-dialog-error" data-role="err" style="display:none;"></div>
           <div class="popup-btn-group" style="margin-top:14px;">
             <button type="button" class="popup-btn no" data-role="no">취소</button>
@@ -142,6 +142,34 @@
       okText: '로그인',
       fields: [{ type: 'password', placeholder: '비밀번호' }],
       validate: v => v[0] ? '' : '비밀번호를 입력하십시오.'
+    }).then(v => v ? v[0] : null);
+  }
+
+  // 학생 로그인 때 app-core.js에서 호출합니다. 숫자 4~6자리 PIN. 취소하면 null.
+  function askPin(firstTime, errorMsg) {
+    const pinOk = v => /^\d{4,6}$/.test(v);
+    const field = ph => ({ type: 'password', placeholder: ph, max: 6, mode: 'numeric' });
+    if (firstTime) {
+      return dialog({
+        title: '🔐 내 PIN 만들기',
+        desc: '처음 로그인했습니다.\n앞으로 로그인할 때 쓸 숫자 4~6자리를 정해 주세요.\n잊어버리면 선생님께 초기화해 달라고 말씀하세요.',
+        error: errorMsg,
+        okText: '등록',
+        fields: [field('새 PIN (숫자 4~6자리)'), field('한 번 더 입력')],
+        validate: v => {
+          if (!pinOk(v[0])) return 'PIN은 숫자 4~6자리입니다.';
+          if (v[0] !== v[1]) return '두 칸의 PIN이 서로 다릅니다.';
+          return '';
+        }
+      }).then(v => v ? v[0] : null);
+    }
+    return dialog({
+      title: '🔐 PIN 입력',
+      desc: '내 PIN(숫자 4~6자리)을 입력하세요.',
+      error: errorMsg,
+      okText: '로그인',
+      fields: [field('PIN')],
+      validate: v => pinOk(v[0]) ? '' : 'PIN은 숫자 4~6자리입니다.'
     }).then(v => v ? v[0] : null);
   }
 
@@ -1049,5 +1077,5 @@
   // 다른 탭에 있다가 돌아오면 새 알림 확인
   document.addEventListener('visibilitychange', () => { if (!document.hidden && me()) refresh().catch(() => {}); });
 
-  window.NP = { askPassword: askPassword, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime };
+  window.NP = { askPassword: askPassword, askPin: askPin, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime };
 })();

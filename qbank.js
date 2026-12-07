@@ -1154,13 +1154,13 @@ function qbHwpEssayAnswer(lines) {
     .map(l => l.replace(/^\s*(?:\(\s*[A-Za-z0-9]\s*\)|[ⓐ-ⓩ①-⑳㉠-㉻])(?![-–~])\s*[:：,.]?\s*/, ''));   // "(B)-(D)-(A)" 순서 답은 그대로
   const out = parts.map(l => {
     let x = l;
-    if (/\S\/\S/.test(x.replace(/\[[^\]]*\]/g, ''))) warn.push('서술형 정답에 띄어 쓰지 않은 / 가 있습니다. / 는 "다른 정답" 구분이라 [가/나]로 고쳐 주세요: ' + l);
+    if (/\S\/\S/.test(x.replace(/\[[^\]]*\]/g, '').replace(/\([^)]*\)/g, ''))) warn.push('서술형 정답에 띄어 쓰지 않은 / 가 있습니다. / 는 "다른 정답" 구분이라 [가/나]로 고쳐 주세요: ' + l);
     x = x.replace(/\s*\(\s*or\s+([^)]+)\)/gi, (m, a) => ' / ' + a.trim());
     x = x.replace(/\s+또는\s+/g, ' / ');
     x = x.replace(/([A-Za-z']+)\s*\[\s*([A-Za-z' ]+?)\s*\]/g, '[$1/$2]');
     x = x.replace(/([A-Za-z']+)\(([A-Za-z' ]+)\)/g, '[$1/$2]');
     x = x.replace(/(\s)\(([A-Za-z' ]+)\)(?=\s+[A-Za-z])/g, '$1[$2/]');
-    if (/\([^)]*\)/.test(x)) warn.push('서술형 정답의 괄호 뜻(다른 정답인지, 빼도 되는지)을 확인해 주세요: ' + l);
+    if (/\([^)]*[A-Za-z가-힣]{2,}[^)]*\)/.test(x)) warn.push('서술형 정답의 ( )는 "빼도 되는 말"로 채점됩니다. 다른 정답이라는 뜻이면 [가/나]로 고쳐 주세요: ' + l);
     if (/[가-힣]{2,}/.test(x) && !/[A-Za-z]{3,}/.test(x)) warn.push('우리말 답은 글자가 조금만 달라도 오답이 됩니다. 확인해 주세요.');
     return x.replace(/\s+/g, ' ').trim();
   });
@@ -3025,6 +3025,8 @@ function qbRenderForm() {
     ${[7, 8, 9].some(r => !showBox(r)) ? '<button type="button" class="qb-btn qb-btn-sm qb-addbox" data-qb="add-box">＋ 상자(Box) 추가</button>' : ''}
     <div class="qb-opts">${[10, 11, 12, 13, 14].map(fields).join('')}</div>
     ${fields(15)}
+    ${/서술형/.test(w.v[2] || '') ? `<div class="qb-essay-rule"><b>서술형 정답 규칙</b> <code>||</code> 빈칸 구분 · <code>/</code> 그 칸의 다른 정답 · <code>[가/나]</code> 그 자리 아무거나 · <code>(말)</code> 빼도 되는 말 · 대소문자·마침표·띄어쓰기는 안 봄
+      <div class="qb-muted">예) <code>[She/Minji] met some friends. || [She/Minji] is going to play soccer (tomorrow).</code></div></div>` : ''}
     ${fields(16)}
     <details class="qb-help"><summary>태그 사용법</summary>
       <div><code>&lt;u&gt;밑줄&lt;/u&gt;</code> <code>&lt;b&gt;굵게&lt;/b&gt;</code> <code>&lt;i&gt;기울임&lt;/i&gt;</code> <code>&lt;red&gt; &lt;blue&gt; &lt;green&gt; &lt;orange&gt;</code> 글자색,
@@ -3090,7 +3092,7 @@ function qbRenderTable(main, keep) {
       <thead><tr><th><input type="checkbox" data-tsel="*" aria-label="모두 고르기"${keys.length && nSel === keys.length ? ' checked' : ''}></th><th>문항</th><th>유형</th><th>난이도</th><th>정답</th><th>질문</th><th>출처</th><th>상태</th></tr></thead>
       <tbody>${keys.length ? keys.map(row).join('') : '<tr><td colspan="8" class="qb-empty">보여 줄 문항이 없습니다. 왼쪽 걸러 보기를 바꿔 보세요.</td></tr>'}</tbody>
     </table></div>
-    <div class="qb-muted" style="margin-top:6px">서술형 정답: <b>||</b> 빈칸 구분 · <b>/</b> 같은 칸의 다른 정답 · <b>[가/나]</b> 낱말만 바꿔도 정답</div>`;
+    <div class="qb-muted" style="margin-top:6px">서술형 정답: <b>||</b> 빈칸 구분 · <b>/</b> 같은 칸의 다른 정답 · <b>[가/나]</b> 낱말만 바꿔도 정답 · <b>(말)</b> 빼도 되는 말</div>`;
 }
 function qbTableCell(el) {
   const k = el.dataset.tbk, r = Number(el.dataset.row);

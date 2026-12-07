@@ -1,0 +1,11 @@
+# 사이트에서 쓰지 않는 작업 파일
+Claude outputs/
+_backup_*/
+
+# 개인 설정·임시 파일
+.claude/settings.local.json
+__pycache__/
+*.pyc
+Thumbs.db
+desktop.ini
+.DS_Store

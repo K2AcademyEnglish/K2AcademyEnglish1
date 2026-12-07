@@ -1,12 +1,23 @@
 /* ===================== 외부 호스팅용 GAS 통신 브릿지 ===================== */
 const GAS_WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbxT3cLH186aTrATC7ldGeMWqzrx5QlcieOE9YNqGAwebhmczRg-vZQFaxy2i15aiOy7/exec';
 
-// 로그인한 관리자의 인증 정보 (학생·로그아웃 상태면 null)
+// 로그인한 사람(관리자·학생)의 인증 정보 (로그아웃 상태면 null)
 function _bridgeAuth() {
   try {
     const u = (typeof CURRENT_USER !== 'undefined') ? CURRENT_USER : null;
-    return (u && u.role === 'manager' && u.token) ? { id: u.id, token: u.token } : null;
+    return (u && u.token) ? { id: u.id, token: u.token } : null;
   } catch (e) { return null; }
+}
+// 서버(Code.gs STUDENT_AUTH_ERR)가 '로그인 만료'로 거절하면 한 번만 로그아웃하고 다시 로그인하게 합니다.
+// (PIN 초기화·휴원 처리·예전 방식으로 로그인해 둔 기기)
+const K2_AUTH_EXPIRED_MSG = '로그인이 만료되었습니다. 다시 로그인해 주십시오.';
+let _k2AuthExpiredAt = 0;
+function _k2OnAuthExpired() {
+  if (Date.now() - _k2AuthExpiredAt < 5000) return;
+  _k2AuthExpiredAt = Date.now();
+  try { const l = document.getElementById('loadingOverlay'); if (l) l.classList.remove('active'); } catch (e) {}
+  try { if (typeof goStart === 'function') goStart(); } catch (e) {}
+  try { showCustomAlert(K2_AUTH_EXPIRED_MSG); } catch (e) {}
 }
 
 // 자동 포인트: 답안 제출·단어 저장·단어 시험 저장이 끝나면 서버에 '포인트 계산'을 한 번 알립니다.
@@ -91,6 +102,7 @@ if (typeof google === 'undefined' || !google.script) {
               });
             } else {
               const errMsg = (res && res.error) ? res.error : 'Server Error';
+              if (errMsg === K2_AUTH_EXPIRED_MSG && _k2SignedIn()) { _k2OnAuthExpired(); return; }
               if (typeof failureHandler === 'function') failureHandler(errMsg);
               else console.error('GAS Error:', errMsg);
             }
@@ -312,7 +324,9 @@ function normalizeHyphens(str) {
 
   s = s.replace(/&lt;c&gt;/gi, '<center>').replace(/&lt;\/c&gt;/gi, '</center>');
   s = s.replace(/&lt;(?:right|r)&gt;/gi, '<div style="text-align:right; font-size:calc(1em - 1.5pt);">')
-       .replace(/&lt;\/(?:right|r)&gt;/gi, '</div>');
+       .replace(/&lt;\/(?:right|r)&gt;/gi, '</div><!--/r-->');
+  // <c>·<r>는 문단(블록)이라 그 자체로 줄이 바뀝니다. 바로 뒤 줄바꿈까지 <br>로 남기면 빈 줄 간격이 생기므로 하나 지웁니다.
+  s = s.replace(/(<\/center>|<!--\/r-->)\s*<br>/gi, '$1');
   s = s.replace(/&lt;box&gt;/gi, '<div class="exam-q-box">')
        .replace(/&lt;\/box&gt;/gi, '</div>');
   
@@ -413,6 +427,13 @@ function parseSimplifiedTable(rawContent) {
 }
 
 
+// 서술형 정답의 ( ): 낱말이 든 괄호는 "써도 되고 안 써도 되는 말"로 바꿉니다.
+//   "play soccer (tomorrow)" → "play soccer [tomorrow/]",  "(a place/the place)" → "[a place/the place/]"
+//   (A)·(1)처럼 글자 하나짜리 괄호는 그대로 둡니다("(B)-(D)-(A)" 같은 순서 답).
+//   서버 채점(Code.gs _ptsParenOpt_)과 같은 규칙입니다.
+function essayParenOpt(s) {
+  return String(s == null ? '' : s).replace(/\(([^()\[\]]*)\)/g, (m, x) => /[A-Za-z가-힣]{2,}/.test(x) ? '[' + x.trim() + '/]' : m);
+}
 // 서술형 괄호 [] 패턴 비교 함수
 function compareWithBrackets(input, template) {
   // 템플릿(정답) 소문자화 및 기호 제거

@@ -401,13 +401,27 @@ function startQuizEntry(){
            });
            return;
         }
+        // 학생 계정: PIN 입력(처음이면 PIN 만들기) 창을 띄운 뒤 PIN과 함께 다시 로그인 요청
+        if (res && (res.needPin || res.pinError)) {
+           if(loadEl) loadEl.classList.remove('active');
+           if (!window.NP || typeof NP.askPin !== 'function') { showCustomAlert('화면 파일(notice-points.js)이 아직 올라가지 않았습니다. 새로고침해 주십시오.'); return; }
+           NP.askPin(!!res.firstTime, res.error || '').then(pin => {
+               if (pin == null) return; // 취소
+               if(loadEl) loadEl.classList.add('active');
+               LOGIN_PENDING = true;
+               google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
+                 .doLogin(inputId, true, pin);
+           });
+           return;
+        }
         if(!res.success) {
            if(loadEl) loadEl.classList.remove('active');
            showCustomAlert('로그인 실패: ' + (res.error || '알 수 없는 오류'));
            return;
         }
-        const { managedStudents, passwordCreated, home, ...user } = res;
+        const { managedStudents, passwordCreated, pinCreated, home, ...user } = res;
         if (passwordCreated) showToast('관리자 비밀번호가 등록되었습니다.', 'success');
+        if (pinCreated) showToast('PIN이 등록되었습니다. 다음 로그인부터 이 PIN을 입력하세요.', 'success');
         CURRENT_USER = user;
         const keepChk = document.getElementById('keepLoginChk');
         const keep = !!(keepChk && keepChk.checked);
@@ -655,8 +669,9 @@ on('btnShowMap', 'click', () => {
   if (savedSessionStr) {
       try {
           const session = JSON.parse(savedSessionStr);
-          // 관리자는 비밀번호 인증(token)이 있는 세션만 복구합니다.
-          const sessionOk = session.user && (session.user.role !== 'manager' || !!session.user.token);
+          // 관리자(비밀번호)·학생(PIN) 모두 인증(token)이 있는 세션만 복구합니다.
+          // (PIN 도입 전에 저장된 학생 세션은 token이 없어 다시 로그인하게 됩니다)
+          const sessionOk = session.user && !!session.user.token;
           if (sessionOk && Date.now() < session.expiry) {
               // 유지 시간이 지나지 않았다면 타이머를 다시 연장하고 계정 복구
               session.expiry = Date.now() + sessionSpan(session);

@@ -321,7 +321,7 @@ function gradeAll(onSuccessCallback, forceCompleteStatus){
                   // 학생 입력값 정리
                   const cleanInput = userInputs[i].toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.,?!]/g, '');
                   // 정답 템플릿
-                  const templates = answers[i].split(/\s*\/\s*(?![^\[]*\])/);
+                  const templates = essayParenOpt(answers[i]).split(/\s*\/\s*(?![^\[]*\])/);
                   
                   // 정답 여부 판별
                   const isPartCorrect = templates.some(template => compareWithBrackets(cleanInput, template));
@@ -1860,7 +1860,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
                 
                 // 1. 학생 입력값과 정답 템플릿 준비
                 const cleanInput = (userVals[i] || '').toLowerCase().trim().replace(/[.,?!]/g, '');
-                const templates = answers[i].split(/\s*\/\s*(?![^\[]*\])/);
+                const templates = essayParenOpt(answers[i]).split(/\s*\/\s*(?![^\[]*\])/);
                 
                 // 2. 우리가 만든 compareWithBrackets 함수로 정답 여부 판별
                 const isCorrectPart = templates.some(t => compareWithBrackets(cleanInput, t));

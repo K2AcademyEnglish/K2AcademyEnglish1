@@ -71,7 +71,8 @@ const PUBLIC_API_ = new Set([
   // 자동 포인트: 제출 직후 화면이 부르는 처리 신호
   'pointsKick',
   // 학생 관리 (관리자: 비밀번호 인증 필요)
-  'adminListStudents', 'adminAddStudents', 'adminUpdateStudent', 'adminUpdateStudents', 'adminStudentDataSummary', 'adminDeleteStudent'
+  'adminListStudents', 'adminAddStudents', 'adminUpdateStudent', 'adminUpdateStudents', 'adminStudentDataSummary', 'adminDeleteStudent',
+  'adminResetStudentPin'
 ]);
 
 // 관리자만 쓸 수 있는 기존 기능: 요청에 담긴 관리자 인증(auth)을 확인한 뒤에만 실행합니다.
@@ -84,6 +85,22 @@ const ADMIN_API_ = new Set([
   'deleteWord',
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
   'deleteAssignments', 'adminCompleteAssignments'
+]);
+
+// 학생 기능: 로그인 토큰이 있어야 하고, 학생이면 요청 속 학생 ID(아래 함수로 꺼냄)가 로그인한 ID와 같아야 합니다.
+const _ARG0_ = a => a[0];
+const STUDENT_API_ = {
+  getStudentBootstrap: _ARG0_,
+  getVocabulary: _ARG0_, addWordToFormAndSheet: _ARG0_, editWord: _ARG0_, setWordMemorized: _ARG0_, setWordsMemorized: _ARG0_,
+  getDailyLogs: _ARG0_,
+  logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
+  getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
+  getTarotStatus: _ARG0_, drawTarot: _ARG0_
+};
+// 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
+const LOGIN_API_ = new Set([
+  'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids',
+  'getTypoCorrections', 'getWordTranslation', 'getConfusingWordsFromSheet'
 ]);
 
 // doPost(깃헙 화면)로 들어온 요청인지 표시. 관리자 기능은 이 길로만 열립니다.
@@ -421,6 +438,15 @@ function doPost(e) {
     }
 
     if (ADMIN_API_.has(funcName)) _requireManager_(body.auth);
+    else if (STUDENT_API_[funcName] || LOGIN_API_.has(funcName)) {
+      // 학생 기능: 로그인 토큰 확인. 학생은 자기 ID의 정보만, 관리자는 모든 학생의 정보를 다룰 수 있습니다.
+      const who = _verifyAuth_(body.auth);
+      if (!who) throw new Error(STUDENT_AUTH_ERR);
+      if (who.role === 'student' && STUDENT_API_[funcName]) {
+        const target = _npUserId_(STUDENT_API_[funcName](args)).toLowerCase();
+        if (target !== who.id.toLowerCase()) throw new Error('다른 학생의 정보에는 접근할 수 없습니다.');
+      }
+    }
 
     _PERF_FUNC_ = funcName;
     const result = this[funcName].apply(this, args);
@@ -2578,6 +2604,12 @@ function doLogin(inputId, includeManagedStudents, password) {
         if (auth.response) return auth.response;
         result.token = auth.token;
         if (auth.firstTime) result.passwordCreated = true;
+      } else {
+        // 학생은 PIN(숫자 4~6자리)을 확인합니다. (최초 로그인 시 PIN 열에 등록)
+        const auth = _studentLogin_(sheet, i + 2, rowId, password);
+        if (auth.response) return auth.response;
+        result.token = auth.token;
+        if (auth.firstTime) result.pinCreated = true;
       }
       if (includeManagedStudents === true && roleCode === 'manager') {
         result.managedStudents = _managedStudentsFromRows_(data, rowId);
@@ -3463,6 +3495,136 @@ function _requireManager_(auth) {
   return { id: id, name: me.name, members: members };
 }
 
+/* ---------- 학생 PIN / 인증 ----------
+ * 멤버 시트 머리글이 'PIN'인 열(D열 다음, E열)에 학생 PIN이 암호화되어 저장됩니다.
+ *  - 열이 없으면 학생이 처음 로그인할 때 D열 뒤에 자동으로 끼워 넣습니다(메모 열은 머리글로 찾으므로 영향 없음).
+ *  - 칸이 비어 있으면: 학생이 다음 로그인 때 PIN을 새로 정합니다. (선생님이 [학생관리]에서 초기화 = 칸 비우기)
+ *  - 선생님이 칸에 숫자를 직접 적어 두면: 학생이 그 PIN으로 로그인하는 순간 암호화되어 다시 저장됩니다.
+ * 학생은 로그인하면 토큰을 받고, 학생 기능을 부를 때마다 함께 보냅니다. 서버는 토큰의 ID와 요청 속 학생 ID가 같을 때만 실행합니다.
+ */
+const STUDENT_PIN_HEADER = 'PIN';
+const STUDENT_PIN_RE = /^\d{4,6}$/;
+const STUDENT_AUTH_ERR = '로그인이 만료되었습니다. 다시 로그인해 주십시오.';
+const AUTH_CACHE_SEC = 300;   // 인증용 멤버 정보 캐시(초). PIN 초기화·휴원은 캐시를 지워 바로 반영합니다.
+
+// PIN 열 번호(1부터). 없으면 0, create=true면 D열 뒤에 새로 만듭니다.
+function _stPinCol_(sh, create) {
+  const lastCol = Math.max(sh.getLastColumn(), 4);
+  const head = sh.getRange(1, 1, 1, lastCol).getValues()[0].map(h => String(h || '').trim().toUpperCase());
+  const c = head.indexOf(STUDENT_PIN_HEADER) + 1;
+  if (c > 4 || !create) return c > 4 ? c : 0;
+  return _withLock_(() => {
+    const again = sh.getRange(1, 1, 1, Math.max(sh.getLastColumn(), 4)).getValues()[0].map(h => String(h || '').trim().toUpperCase());
+    const c2 = again.indexOf(STUDENT_PIN_HEADER) + 1;
+    if (c2 > 4) return c2;
+    sh.insertColumnAfter(4);
+    sh.getRange(1, 5).setValue(STUDENT_PIN_HEADER);
+    sh.getRange(1, 5, sh.getMaxRows(), 1).setNumberFormat('@');
+    return 5;
+  }, 20000);
+}
+function _studentToken_(id, stored) {
+  return Utilities.base64EncodeWebSafe(
+    Utilities.computeHmacSha256Signature('S|' + id + '|' + stored, _authSecret_(), Utilities.Charset.UTF_8));
+}
+function _authCacheKey_(id) { return 'K2_AUTHM_' + String(id || '').trim().toLowerCase(); }
+function _authForget_(id) { try { CacheService.getScriptCache().remove(_authCacheKey_(id)); } catch (e) {} }
+
+// doLogin에서 학생 행을 찾았을 때 호출됩니다. 반환: { response } 또는 { token, firstTime? }
+function _studentLogin_(sheet, rowNum, id, pinInput) {
+  const pin = (pinInput == null) ? '' : String(pinInput).trim();
+  const col = _stPinCol_(sheet, true);
+  const cell = sheet.getRange(rowNum, col);
+  let stored = String(cell.getDisplayValue() || '').trim();
+
+  if (!pin) return { response: { needPin: true, firstTime: !stored, id: id } };
+
+  const cache = CacheService.getScriptCache();
+  const failKey = 'K2_PINFAIL_' + id;
+  const fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) {
+    return { response: { error: 'PIN을 여러 번 틀렸습니다. 10분 뒤에 다시 시도하거나 선생님께 말씀해 주십시오.', pinError: true } };
+  }
+  if (!STUDENT_PIN_RE.test(pin)) {
+    return { response: { error: 'PIN은 숫자 4~6자리입니다.', pinError: true, firstTime: !stored } };
+  }
+
+  if (!stored) {
+    // 최초 로그인: 입력한 PIN을 등록
+    return _withLock_(function () {
+      const now = String(cell.getDisplayValue() || '').trim();
+      if (now) return { response: { error: '방금 다른 곳에서 PIN이 등록되었습니다. 다시 로그인해 주십시오.', pinError: true } };
+      const hashed = _hashPw_(id, pin);
+      cell.setNumberFormat('@').setValue(hashed);
+      _authForget_(id);
+      return { token: _studentToken_(id, hashed), firstTime: true };
+    });
+  }
+
+  let ok = false;
+  if (stored.indexOf('pw$') === 0) {
+    ok = (stored === _hashPw_(id, pin));
+  } else if (stored === pin) {
+    // 선생님이 시트에 직접 적어 둔 PIN → 암호화해서 다시 저장
+    ok = true;
+    stored = _hashPw_(id, pin);
+    cell.setNumberFormat('@').setValue(stored);
+    _authForget_(id);
+  }
+  if (!ok) {
+    cache.put(failKey, String(fails + 1), 600);
+    return { response: { error: 'PIN이 맞지 않습니다.', pinError: true } };
+  }
+  cache.remove(failKey);
+  return { token: _studentToken_(id, stored) };
+}
+
+// 인증 확인용 멤버 정보 (5분 캐시): { role, d(관리자 비밀번호), pin }
+function _authMember_(id) {
+  const cache = CacheService.getScriptCache();
+  const key = _authCacheKey_(id);
+  try { const hit = cache.get(key); if (hit) return JSON.parse(hit); } catch (e) {}
+  const sh = _stMemberSheet_();
+  const last = sh.getLastRow();
+  if (last < 2) return null;
+  const pinCol = _stPinCol_(sh, false);
+  const width = Math.max(4, pinCol);
+  const want = String(id).trim();
+  const row = sh.getRange(2, 1, last - 1, width).getDisplayValues().find(r => String(r[0] || '').trim() === want);
+  if (!row) return null;
+  const v = { role: _stRole_(row[2]), d: String(row[3] || '').trim(), pin: pinCol ? String(row[pinCol - 1] || '').trim() : '' };
+  try { cache.put(key, JSON.stringify(v), AUTH_CACHE_SEC); } catch (e) {}
+  return v;
+}
+
+// 요청에 담긴 인증(auth = {id, token})을 확인합니다. 맞으면 { id, role }, 아니면 null.
+function _verifyAuth_(auth) {
+  const id = String((auth && auth.id) || '').trim();
+  const token = String((auth && auth.token) || '');
+  if (!id || !token) return null;
+  const m = _authMember_(id);
+  if (!m) return null;
+  if (m.role === 'manager') return (m.d && token === _managerToken_(id, m.d)) ? { id: id, role: 'manager' } : null;
+  if (m.role === 'student') return (m.pin && m.pin.indexOf('pw$') === 0 && token === _studentToken_(id, m.pin)) ? { id: id, role: 'student' } : null;
+  return null;   // 휴원 등
+}
+
+// 학생 PIN 초기화 (관리자). 학생은 다음 로그인 때 PIN을 새로 정하고, 다른 기기의 로그인은 풀립니다.
+function adminResetStudentPin(auth, id) {
+  _requireManager_(auth);
+  id = String(id || '').trim();
+  return _withLock_(() => {
+    const sh = _stMemberSheet_();
+    const m = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
+    if (!m) throw new Error('학생을 찾을 수 없습니다.');
+    const col = _stPinCol_(sh, false);
+    if (col) sh.getRange(m.row, col).clearContent();
+    _authForget_(id);
+    try { CacheService.getScriptCache().remove('K2_PINFAIL_' + id); } catch (e) {}
+    return { ok: true };
+  }, 20000);
+}
+
 /* ---------- 알림 내부 ---------- */
 function _noticeObj_(r) {
   return {
@@ -4338,7 +4500,8 @@ function _stRole_(raw) {
 function _stReadMembers_(sh) {
   const last = sh.getLastRow();
   const memoCol = _stMemoCol_(sh, false);
-  const width = Math.max(4, memoCol);
+  const pinCol = _stPinCol_(sh, false);
+  const width = Math.max(4, memoCol, pinCol);
   const data = last > 1 ? sh.getRange(2, 1, last - 1, width).getValues() : [];
   const list = [];
   data.forEach((r, i) => {
@@ -4346,7 +4509,8 @@ function _stReadMembers_(sh) {
     if (!id) return;
     list.push({ row: i + 2, id: id, name: String(r[1] || '').trim(), role: _stRole_(r[2]),
       managerId: _stRole_(r[2]) === 'manager' ? '' : String(r[3] || '').trim(),
-      memo: memoCol ? String(r[memoCol - 1] || '') : '' });
+      memo: memoCol ? String(r[memoCol - 1] || '') : '',
+      hasPin: pinCol ? String(r[pinCol - 1] || '').trim() !== '' : false });
   });
   return list;
 }
@@ -4383,7 +4547,7 @@ function adminListStudents(auth) {
     managers: members.filter(m => m.role === 'manager').map(m => ({ id: m.id, name: m.name })),
     students: members.filter(m => m.role !== 'manager').map(m => {
       const a = asg[m.id] || { total: 0, done: 0, last: '' };
-      return { id: m.id, name: m.name, managerId: m.managerId, status: m.role === 'inactive' ? '휴원' : '재원', memo: m.memo,
+      return { id: m.id, name: m.name, managerId: m.managerId, status: m.role === 'inactive' ? '휴원' : '재원', memo: m.memo, hasPin: m.hasPin,
         points: bal[m.id] || 0, asgTotal: a.total, asgDone: a.done, lastAsg: a.last };
     }).sort((x, y) => x.name.localeCompare(y.name))
   };
@@ -4434,6 +4598,7 @@ function adminUpdateStudent(auth, s) {
     if (!m) throw new Error('학생을 찾을 수 없습니다. 목록을 새로 고쳐 주십시오.');
     const c = _stCleanStudent_(s, members, false);
     sh.getRange(m.row, 2, 1, 3).setValues([[c.name, c.status, c.managerId]]);
+    _authForget_(m.id);   // 휴원으로 바꾸면 바로 로그인이 풀리도록
     if (c.memo !== m.memo) sh.getRange(m.row, _stMemoCol_(sh, true)).setValue(c.memo);
     if (c.name !== m.name) { try { CacheService.getScriptCache().remove(_getVocabCacheKey({ id: m.id })); } catch (e) {} }
     return { ok: true };
@@ -4454,6 +4619,7 @@ function adminUpdateStudents(auth, ids, patch) {
     members.filter(m => m.role !== 'manager' && ids.indexOf(m.id) !== -1).forEach(m => {
       if (patch.managerId != null) sh.getRange(m.row, 4).setValue(String(patch.managerId));
       if (patch.status === '휴원' || patch.status === '재원') sh.getRange(m.row, 3).setValue(patch.status === '휴원' ? '휴원' : '학생');
+      _authForget_(m.id);
       n++;
     });
     return { updated: n };
@@ -4569,6 +4735,7 @@ function adminDeleteStudent(auth, id, opts) {
     const again = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
     if (again) sh.deleteRow(again.row);
   }, 20000);
+  _authForget_(id);
   console.log('[학생 삭제] ' + me.id + ' → ' + id + '(' + m.name + ') 기록삭제=' + !!opts.withData + ' ' + JSON.stringify(done));
   return { ok: true, withData: !!opts.withData, deleted: done };
 }
@@ -4903,6 +5070,10 @@ function _ptsParseTime_(s) {
 }
 
 /* ---------- 서버 채점 (화면과 같은 규칙) ---------- */
+// 서술형 정답의 ( ) = 빼도 되는 말 (화면 api-utils.js essayParenOpt와 같은 규칙)
+function _ptsParenOpt_(s) {
+  return String(s == null ? '' : s).replace(/\(([^()\[\]]*)\)/g, (m, x) => /[A-Za-z가-힣]{2,}/.test(x) ? '[' + x.trim() + '/]' : m);
+}
 function _ptsBracketMatch_(input, template) {
   const pattern = String(template).toLowerCase().trim().replace(/[.,?!]/g, '')
     .replace(/\[([^\]]+)\]/g, (m, c) => '(' + c.split('/').map(s => s.trim()).join('|') + ')')
@@ -4919,7 +5090,7 @@ function _ptsGrade_(q, selected) {
     const inputs = sel.split('||');
     return answers.every((a, i) => {
       const clean = String(inputs[i] || '').toLowerCase().trim().replace(/\s+/g, ' ').replace(/[.,?!]/g, '');
-      return a.split(/\s*\/\s*(?![^\[]*\])/).some(t => _ptsBracketMatch_(clean, t));
+      return _ptsParenOpt_(a).split(/\s*\/\s*(?![^\[]*\])/).some(t => _ptsBracketMatch_(clean, t));
     });
   }
   const norm = v => String(v).trim().replace(/[①②③④⑤]/g, c => String('①②③④⑤'.indexOf(c) + 1));
