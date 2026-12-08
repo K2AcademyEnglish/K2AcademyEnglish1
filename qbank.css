@@ -316,11 +316,25 @@ html body #qbankPage button.qb-item.drop-after { box-shadow: inset 0 -3px 0 #0a7
 }
 /* 시험 시트로 옮기기: 교과서별 시트 앞부분·출처 (한글 기출 가져오기) */
 #qbankPage .qb-stage-books { border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; background: #f8fafc; }
-#qbankPage .qb-stage-book { display: grid; grid-template-columns: 150px 1fr 1fr; gap: 6px; align-items: center; margin-top: 6px; }
+#qbankPage .qb-stage-book { display: grid; grid-template-columns: minmax(170px, 1.3fr) minmax(120px, .9fr) 1fr 1fr; gap: 6px; align-items: center; margin-top: 6px; }
 #qbankPage .qb-stage-book b { font-size: 12.5px; }
-#qbankPage .qb-stage-book input { margin: 0 !important; min-width: 0; padding: 5px 8px !important; font-size: 13px; }
-#qbankPage .qb-stage-book { grid-template-columns: 150px 1fr 1fr 150px; }
-#qbankPage .qb-stage-ref { font-size: 11.5px; }
+#qbankPage .qb-stage-book input, #qbankPage .qb-stage-book select { margin: 0 !important; min-width: 0; padding: 5px 8px !important; font-size: 13px; }
+#qbankPage .qb-book-same { display: flex; align-items: center; gap: 4px; font-size: 12px; white-space: nowrap; }
+#qbankPage .qb-book-same select { flex: 1; width: 0; }
+#qbankPage .qb-stage-ref { grid-column: 1 / -1; font-size: 11.5px; }
+#qbankPage .qb-stage-ref:empty { display: none; }
+#qbankPage .qb-stage-bk-h { margin-top: 10px; font-weight: 700; font-size: 12.5px; color: #334155; }
+#qbankPage .qb-book-st { font-size: 11.5px; font-weight: 600; margin-left: 4px; }
+#qbankPage .qb-book-st.ok { color: #15803d; }
+#qbankPage .qb-book-st.near { color: #b45309; }
+#qbankPage .qb-book-st.new { color: #2563eb; }
+#qbankPage .qb-book-name .qb-btn-sm { margin-left: 4px; }
+/* AI 난이도 판정 */
+#qbankPage .qb-ai-diff { margin-left: auto; }
+#qbankPage .qb-ai-log { max-height: 260px; overflow: auto; font-size: 12.5px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 8px 10px; white-space: pre-wrap; }
+#qbankPage .qb-ai-set label { display: block; margin: 8px 0 4px; font-weight: 600; font-size: 13px; }
+#qbankPage .qb-ai-set input[type=text], #qbankPage .qb-ai-set input[type=password] { width: 100%; box-sizing: border-box; }
+#qbankPage .qb-ai-res td.up { color: #b91c1c; } #qbankPage .qb-ai-res td.down { color: #1d4ed8; }
 
 /* 문항 목록: 걸러 보기 · 확인할 점(⚠) · 빈 칸(빨간 점) · 난이도 없음(회색) */
 #qbankPage .qb-listfilter { display: flex; flex-wrap: wrap; gap: 4px; margin: -2px 0 6px; }

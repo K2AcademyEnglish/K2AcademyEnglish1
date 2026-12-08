@@ -66,6 +66,7 @@ const PUBLIC_API_ = new Set([
   'adminRunPointsQueue',
   // 문제은행 편집기 (관리자)
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
+  'qbGetBooks', 'qbSaveBooks',
   // 과제 삭제·완료 처리 (관리자 · 배부기록)
   'deleteAssignments', 'adminCompleteAssignments',
   // 자동 포인트: 제출 직후 화면이 부르는 처리 신호
@@ -84,6 +85,7 @@ const ADMIN_API_ = new Set([
   'getQuestionMetaIndex', 'getStudentQuestionStats', 'loadWeeklyStudentStats', 'getAssignmentResult',
   'deleteWord',
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
+  'qbGetBooks', 'qbSaveBooks',
   'deleteAssignments', 'adminCompleteAssignments'
 ]);
 
@@ -4874,6 +4876,53 @@ function _qbUsedQids_(qids) {
     }
   }
   return found;
+}
+
+
+/* ===================== [문제은행] 교재 이름표 =====================
+ * 학교 기출을 시험 시트로 옮길 때 쓰는 교과서·부교재 목록. 한 번 정해 두면 다음 시험지부터 자동으로 채웁니다.
+ * [{ kind: 'tb'(교과서)|'sub'(부교재), name: 대표 이름, code: 시트 이름에 들어갈 부분, label: 출처에 쓸 이름, aliases: [다른 표기] }]
+ *   교과서 예: { kind:'tb', name:'NE능률(양현권)', code:'CE1NE(Y)', label:'공통영어1 NE(양)', aliases:['NE능률(양형권)'] }
+ *     → 시트 h1_24_CE1NE(Y)_7기출, 출처 "고1 2024 공통영어1 NE(양) 7과 본문 기출"
+ *   부교재 예: { kind:'sub', name:'올림포스 기출1', code:'올림포스기출1', label:'올림포스 기출1', aliases:['올림포스1'] }
+ * 스크립트 속성에 저장합니다(값 하나 9KB 한도라 나눠서). 시트를 새로 만들지 않아 출제 목록에 섞이지 않습니다.
+ */
+const QB_BOOKS_KEY_ = 'QB_BOOKS_';
+function _qbReadBooks_() {
+  const p = PropertiesService.getScriptProperties();
+  const n = Number(p.getProperty(QB_BOOKS_KEY_ + 'N') || 0);
+  let s = '';
+  for (let i = 0; i < n; i++) s += p.getProperty(QB_BOOKS_KEY_ + i) || '';
+  try { const a = JSON.parse(s || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; }
+}
+function qbGetBooks() {
+  _guardDirect_();
+  return { books: _qbReadBooks_() };
+}
+function qbSaveBooks(books) {
+  _guardDirect_();
+  if (!Array.isArray(books)) throw new Error('교재 목록 형식이 맞지 않습니다.');
+  const str = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n);
+  const clean = books.map(b => ({
+    kind: b && b.kind === 'tb' ? 'tb' : 'sub',
+    name: str(b && b.name, 60),
+    code: str(b && b.code, 40).replace(/[\s/\\?*\[\]:!']/g, ''),
+    label: str(b && b.label, 60),
+    aliases: [...new Set((b && Array.isArray(b.aliases) ? b.aliases : []).map(x => str(x, 60)).filter(Boolean))].slice(0, 30)
+  })).filter(b => b.name && b.code).slice(0, 500);
+  const s = JSON.stringify(clean);
+  const CH = 2500;   // 한글은 3바이트라 2500자 ≈ 7.5KB (값 하나 9KB 한도 안쪽)
+  return _withLock_(() => {
+    const p = PropertiesService.getScriptProperties();
+    const old = Number(p.getProperty(QB_BOOKS_KEY_ + 'N') || 0);
+    const props = {};
+    let n = 0;
+    for (let i = 0; i < s.length; i += CH) props[QB_BOOKS_KEY_ + (n++)] = s.slice(i, i + CH);
+    props[QB_BOOKS_KEY_ + 'N'] = String(n);
+    p.setProperties(props);
+    for (let i = n; i < old; i++) p.deleteProperty(QB_BOOKS_KEY_ + i);
+    return { books: clean };
+  });
 }
 
 
