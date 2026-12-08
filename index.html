@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261205a">
+  <link rel="stylesheet" href="style.css?v=20261207a">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261203a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -67,6 +67,7 @@
     <!-- 우측 유저 정보 영역 -->
     <div class="userbox">
       <input id="headerUsername" type="text" class="user-input" placeholder="이름">
+      <input id="headerPin" type="password" class="user-input header-pin" placeholder="PIN" inputmode="numeric" autocomplete="current-password" maxlength="50">
       <button class="btn-small" id="btnHeaderLogin">로그인</button>
       
       <button class="np-bell" id="btnBell" type="button" data-np="open" style="display:none;" aria-label="알림">🔔<span id="bellBadge" class="np-bell-badge" style="display:none;"></span></button>
@@ -85,7 +86,16 @@
   <input
     type="text"
     id="userIdInput"
-    placeholder="ID를 입력하십시오" 
+    placeholder="ID를 입력하십시오"
+    >
+  <!-- PIN(숫자 4~6자리). 처음 로그인하는 학생은 비워 두면 PIN 만들기 창이 뜹니다. 관리자는 비밀번호를 적거나 비워 두세요. -->
+  <input
+    type="password"
+    id="userPinInput"
+    placeholder="PIN (처음이면 비워 두세요)"
+    inputmode="numeric"
+    autocomplete="current-password"
+    maxlength="50"
     >
   <label class="keep-login"><input type="checkbox" id="keepLoginChk"> 이 기기에서 로그인 유지 (7일)</label>
   <button
@@ -686,13 +696,13 @@
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
   <script>window.K2_LAZY_VER = {"admin-maker.js": "20261205a", "qbank.js": "20261205j", "students.js": "20261207a", "print-report.js": "20261205a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
-  <script src="api-utils.js?v=20261207a"></script>
+  <script src="api-utils.js?v=20261207b"></script>
   <script src="pwa.js?v=20261128a"></script>
   <script src="notice-points.js?v=20261207a"></script>
   <script src="tarot.js?v=20261126a"></script>
   <script src="vocab.js?v=20261205a"></script>
-  <script src="student-quiz.js?v=20261205b"></script>
+  <script src="student-quiz.js?v=20261207a"></script>
   <script src="ink.js?v=20261118a"></script>
-  <script src="app-core.js?v=20261207a"></script>
+  <script src="app-core.js?v=20261207b"></script>
 </body>
 </html>

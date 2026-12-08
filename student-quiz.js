@@ -522,43 +522,22 @@ function gradeAll(onSuccessCallback, forceCompleteStatus){
 
       const isClickEvent = (onSuccessCallback && typeof onSuccessCallback === 'object' && onSuccessCallback.type === 'click');
 
-      const loadEl = document.getElementById('loadingOverlay');
-      if (isClickEvent && loadEl) {
-          loadEl.querySelector('.loading-text').innerHTML = '채점 및 결과를 서버에 저장 중입니다...';
-          loadEl.classList.add('active');
-      }
-
-      google.script.run
-        .withSuccessHandler(function(res){
-          if (isClickEvent && loadEl) loadEl.classList.remove('active');
-          if (!res || res.ok !== true) {
-              const btn = document.getElementById('btnSubmitOMR');
-              if (btn) { btn.disabled = false; btn.textContent = '다시 제출'; btn.style.opacity = '1'; btn.style.cursor = 'pointer'; }
-              showCustomAlert('답안 저장 실패: ' + (res && res.msg || '서버 응답을 확인하십시오.'));
-              return;
-          }
-
-          if(onSuccessCallback && typeof onSuccessCallback === 'function') {
-              onSuccessCallback(res); 
-          } 
-          else if (isClickEvent) {
-              if (activeSessionId) {
-                  if (isCompleteFinal) {
-                      showCustomAlert('100% 정답입니다!\n과제가 최종 완료 처리되었습니다.');
-                      routeTo('assignment');
-                  } else {
-                      showCustomAlert('채점이 반영되었습니다.\n(오답이 남아있어 미완료 상태로 유지됩니다.)');
-                  }
+      // [속도] 채점은 위에서 화면이 이미 끝냈으므로 결과를 바로 보여 주고, 저장은 OMR 과제와 같은
+      // 백그라운드 대기열(enqueueAttempt)로 보냅니다. 실패하면 자동 재전송하고, 새로고침해도 남아 있다가 다시 보냅니다.
+      // 과제 목록·오답노트는 저장이 끝난 뒤 열리므로(runAfterAttemptsSaved) 방금 결과가 빠지지 않습니다.
+      enqueueAttempt(payload);
+      if (isClickEvent) {
+          if (activeSessionId) {
+              if (isCompleteFinal) {
+                  showCustomAlert('100% 정답입니다!\n과제가 최종 완료 처리되었습니다.');
+                  routeTo('assignment');
               } else {
-                  showCustomAlert('채점이 완료되었습니다.\n오답노트에서 틀린 문제를 다시 풀어보십시오.');
+                  showCustomAlert('채점이 반영되었습니다.\n(오답이 남아있어 미완료 상태로 유지됩니다.)');
               }
+          } else {
+              showCustomAlert('채점이 완료되었습니다.\n오답노트에서 틀린 문제를 다시 풀어보십시오.');
           }
-        })
-        .withFailureHandler(function(err){
-          if (isClickEvent && loadEl) loadEl.classList.remove('active');
-          showCustomAlert('오류: 채점 결과 저장 실패!\n' + err);
-        })
-        .logAttempt(payload);
+      }
   } else if (!CURRENT_USER) {
       showCustomAlert('로그인 상태가 아닙니다.');
   }

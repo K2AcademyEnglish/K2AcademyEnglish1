@@ -12,12 +12,17 @@ function _bridgeAuth() {
 // (PIN 초기화·휴원 처리·예전 방식으로 로그인해 둔 기기)
 const K2_AUTH_EXPIRED_MSG = '로그인이 만료되었습니다. 다시 로그인해 주십시오.';
 let _k2AuthExpiredAt = 0;
+// 만료 안내를 띄운 뒤 잠깐 동안은 다른 알림창·토스트를 띄우지 않습니다.
+// (각 화면의 실패 처리가 '오류: 로그인이 만료…'를 또 띄우지 않도록. 실패 처리 자체는 그대로 실행되어
+//  답안 저장 대기열 같은 것이 멈춰 있지 않게 합니다)
+let _k2MuteAlertsUntil = 0;
 function _k2OnAuthExpired() {
   if (Date.now() - _k2AuthExpiredAt < 5000) return;
   _k2AuthExpiredAt = Date.now();
   try { const l = document.getElementById('loadingOverlay'); if (l) l.classList.remove('active'); } catch (e) {}
   try { if (typeof goStart === 'function') goStart(); } catch (e) {}
   try { showCustomAlert(K2_AUTH_EXPIRED_MSG); } catch (e) {}
+  _k2MuteAlertsUntil = Date.now() + 3000;
 }
 
 // 자동 포인트: 답안 제출·단어 저장·단어 시험 저장이 끝나면 서버에 '포인트 계산'을 한 번 알립니다.
@@ -102,7 +107,7 @@ if (typeof google === 'undefined' || !google.script) {
               });
             } else {
               const errMsg = (res && res.error) ? res.error : 'Server Error';
-              if (errMsg === K2_AUTH_EXPIRED_MSG && _k2SignedIn()) { _k2OnAuthExpired(); return; }
+              if (errMsg === K2_AUTH_EXPIRED_MSG && _k2SignedIn()) _k2OnAuthExpired();
               if (typeof failureHandler === 'function') failureHandler(errMsg);
               else console.error('GAS Error:', errMsg);
             }
@@ -226,6 +231,7 @@ let _globalToastTimer = null; // [신규] 타이머 중첩 방지용 전역 변�
 
 // [신규] 화면 가림 없는 비동기 알림창 (Toast)
 function showToast(message, type = 'info') {
+    if (Date.now() < _k2MuteAlertsUntil) return;   // 로그인 만료 직후
     let toast = document.getElementById('globalToast');
     if(!toast) {
         toast = document.createElement('div');
@@ -496,6 +502,7 @@ function showCustomConfirm(msg, yesCallback) {
 
 // 2. 알림창 (Alert 대체)
 function showCustomAlert(msg) {
+    if (Date.now() < _k2MuteAlertsUntil) return;   // 로그인 만료 직후 (위 _k2OnAuthExpired)
     const overlay = document.createElement('div');
     overlay.className = 'popup-overlay';
     

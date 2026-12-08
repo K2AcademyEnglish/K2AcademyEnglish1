@@ -2566,7 +2566,9 @@ function getRecentAssignmentsForStudent(user, limit) {
   });
 }
 
-function doLogin(inputId, includeManagedStudents, password) {
+// opts(새 화면만 보냄): { register: 처음 비밀번호·PIN 만들기 창에서 온 요청, boot: 학생 첫 화면 데이터도 함께 받기 }
+function doLogin(inputId, includeManagedStudents, password, opts) {
+  opts = (opts && typeof opts === 'object') ? opts : null;
   const ss = SpreadsheetApp.openById(QBANK_LOG_BOOK_ID);
   const sheet = ss.getSheetByName('멤버');
   if (!sheet) return { error: '멤버 시트가 없습니다. 관리자에게 문의하십시오.' };
@@ -2600,13 +2602,13 @@ function doLogin(inputId, includeManagedStudents, password) {
       };
       if (roleCode === 'manager') {
         // 관리자는 비밀번호 확인을 통과해야 로그인됩니다. (최초 로그인 시 D열에 등록)
-        const auth = _managerLogin_(sheet, i + 2, rowId, password);
+        const auth = _managerLogin_(sheet, i + 2, rowId, password, opts);
         if (auth.response) return auth.response;
         result.token = auth.token;
         if (auth.firstTime) result.passwordCreated = true;
       } else {
         // 학생은 PIN(숫자 4~6자리)을 확인합니다. (최초 로그인 시 PIN 열에 등록)
-        const auth = _studentLogin_(sheet, i + 2, rowId, password);
+        const auth = _studentLogin_(sheet, i + 2, rowId, password, opts);
         if (auth.response) return auth.response;
         result.token = auth.token;
         if (auth.firstTime) result.pinCreated = true;
@@ -2617,6 +2619,10 @@ function doLogin(inputId, includeManagedStudents, password) {
       if (roleCode !== 'manager') {
         // 학생은 로그인 응답에 공지·포인트를 같이 보내, 메인 화면이 뜰 때 공지도 함께 보이게 합니다.
         try { result.home = getStudentHome(rowId); } catch (e) { /* 공지를 못 읽어도 로그인은 진행 */ }
+        // [속도] 첫 화면 데이터(과제 목록·문제 필터·단어장·맨 위 과제 OMR)도 같이 보내 요청 한 번을 줄입니다.
+        if (opts && opts.boot) {
+          try { result.boot = getStudentBootstrap({ id: rowId, name: result.name }); } catch (e) { /* 화면이 따로 다시 받음 */ }
+        }
       }
       return result;
     }
@@ -3438,12 +3444,15 @@ function _managerToken_(id, stored) {
 
 // doLogin에서 관리자 행을 찾았을 때 호출됩니다.
 // 반환: { response: 화면에 그대로 돌려줄 응답 }  또는  { token: 인증 토큰 }
-function _managerLogin_(sheet, rowNum, id, password) {
+// opts.register: 비밀번호 만들기 창(두 번 입력)에서 온 요청일 때만 최초 등록합니다.
+// (로그인 화면의 칸에 한 번 적은 값으로는 등록하지 않음 — 오타 방지. opts가 없는 예전 화면은 그대로 등록)
+function _managerLogin_(sheet, rowNum, id, password, opts) {
   const pw = (password == null) ? '' : String(password);
   const cell = sheet.getRange(rowNum, 4);
   let stored = String(cell.getValue() || '').trim();
+  const mayRegister = !opts || opts.register === true;
 
-  if (!pw) return { response: { needPassword: true, firstTime: !stored, id: id } };
+  if (!pw || (!stored && !mayRegister)) return { response: { needPassword: true, firstTime: !stored, id: id } };
 
   const cache = CacheService.getScriptCache();
   const failKey = 'K2_PWFAIL_' + id;
@@ -3531,13 +3540,14 @@ function _authCacheKey_(id) { return 'K2_AUTHM_' + String(id || '').trim().toLow
 function _authForget_(id) { try { CacheService.getScriptCache().remove(_authCacheKey_(id)); } catch (e) {} }
 
 // doLogin에서 학생 행을 찾았을 때 호출됩니다. 반환: { response } 또는 { token, firstTime? }
-function _studentLogin_(sheet, rowNum, id, pinInput) {
+function _studentLogin_(sheet, rowNum, id, pinInput, opts) {
   const pin = (pinInput == null) ? '' : String(pinInput).trim();
   const col = _stPinCol_(sheet, true);
   const cell = sheet.getRange(rowNum, col);
   let stored = String(cell.getDisplayValue() || '').trim();
+  const mayRegister = !opts || opts.register === true;   // _managerLogin_ 설명 참고
 
-  if (!pin) return { response: { needPin: true, firstTime: !stored, id: id } };
+  if (!pin || (!stored && !mayRegister)) return { response: { needPin: true, firstTime: !stored, id: id } };
 
   const cache = CacheService.getScriptCache();
   const failKey = 'K2_PINFAIL_' + id;

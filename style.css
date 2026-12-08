@@ -2725,6 +2725,17 @@ html body #vocabPage.panel .vp-opts button.vp-toggle { height: 34px !important; 
 }
 /* 버튼 누를 때 반응(모든 화면 공통) */
 button:active:not(:disabled) { transform: translateY(1px); }
+/* 로그인 PIN 칸: ID 칸과 같은 모양 (type=password라 위의 input[type="text"] 규칙이 안 걸림) */
+#startPage > #userPinInput {
+  display: block; width: 100%; max-width: 440px; margin: 0 auto 16px; padding: 12px;
+  border: 1px solid #ccc; border-radius: 8px; font-size: 16px; box-sizing: border-box; font-family: inherit;
+}
+#startPage > #userIdInput { margin-bottom: 10px; }
+@media screen and (max-width: 720px) {
+  #startPage > #userPinInput { font-size: 17px !important; padding: 12px 10px !important; border-radius: 10px !important; }
+  .userbox .header-pin { display: none !important; }   /* 휴대폰 머리줄은 좁아서 첫 화면 칸을 씁니다 */
+}
+.userbox .header-pin { width: 80px; margin-left: 4px; }
 /* 학생 과제 카드: 누를 수 있는 느낌 */
 #assignmentList .question-card { transition: box-shadow .15s; }
 #assignmentList .question-card:hover { box-shadow: 0 4px 14px rgba(0, 55, 85, .10); }

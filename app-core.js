@@ -91,6 +91,8 @@ function refreshHeaderAuth(){
   const btnLogout = document.getElementById('btnGoStart');
 
   if (inp) inp.style.display = logged ? 'none' : 'inline-block';
+  const pinInp = document.getElementById('headerPin');
+  if (pinInp) pinInp.style.display = logged ? 'none' : 'inline-block';
   if (btnLogin) btnLogin.style.display = logged ? 'none' : 'inline-block';
   if (badge) {
     badge.style.display = logged ? 'inline-flex' : 'none';
@@ -143,6 +145,8 @@ function goStart(){
       if(idInput) idInput.value = '';
       const headerIdInput = document.getElementById('headerUsername');
       if(headerIdInput) headerIdInput.value = '';
+      ['userPinInput', 'headerPin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+      K2_LOGIN_BOOT = null;
 
   // ★ [추가] 로그아웃 시 History API 해시 초기화
   localStorage.removeItem('k2_session');
@@ -366,11 +370,21 @@ function bindEnterLogin(id) {
   });
 }
 
+// [속도] 로그인 응답에 같이 온 학생 첫 화면 데이터. studentBootstrap()이 서버에 다시 묻지 않고 씁니다.
+let K2_LOGIN_BOOT = null;
+
 function startQuizEntry(){
   if (LOGIN_PENDING) return;
-  const idInp = document.getElementById('headerUsername').value || document.getElementById('userIdInput').value;
+  const headerId = document.getElementById('headerUsername').value;
+  const idInp = headerId || document.getElementById('userIdInput').value;
   const inputId = idInp.trim();
   if(!inputId){ showCustomAlert('ID를 입력하십시오.'); return; }
+  // ID를 적은 쪽(머리줄 / 첫 화면)의 PIN 칸. 비어 있으면 서버가 PIN(관리자는 비밀번호) 창을 띄우게 합니다.
+  const pinEl = document.getElementById(headerId ? 'headerPin' : 'userPinInput');
+  const typedPin = pinEl ? pinEl.value.trim() : '';
+  const clearPinInputs = () => ['userPinInput', 'headerPin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
+  // register: 만들기 창(두 번 입력)에서 온 값만 처음 등록에 씁니다. boot: 학생 첫 화면 데이터도 같이 받기.
+  const loginOpts = register => ({ boot: true, register: !!register });
 
   const loadEl = document.getElementById('loadingOverlay');
   if(loadEl) {
@@ -392,12 +406,13 @@ function startQuizEntry(){
            if(loadEl) loadEl.classList.remove('active');
            ensureAdminReady().catch(() => {});   // 비밀번호를 입력하는 동안 관리자 화면 파일을 미리 받음
            if (!window.NP) { showCustomAlert('화면 파일(notice-points.js)이 아직 올라가지 않았습니다.'); return; }
+           clearPinInputs();
            NP.askPassword(!!res.firstTime, res.error || '').then(pw => {
                if (pw == null) return; // 취소
                if(loadEl) loadEl.classList.add('active');
                LOGIN_PENDING = true;
                google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
-                 .doLogin(inputId, true, pw);
+                 .doLogin(inputId, true, pw, loginOpts(res.firstTime));
            });
            return;
         }
@@ -405,12 +420,13 @@ function startQuizEntry(){
         if (res && (res.needPin || res.pinError)) {
            if(loadEl) loadEl.classList.remove('active');
            if (!window.NP || typeof NP.askPin !== 'function') { showCustomAlert('화면 파일(notice-points.js)이 아직 올라가지 않았습니다. 새로고침해 주십시오.'); return; }
+           clearPinInputs();
            NP.askPin(!!res.firstTime, res.error || '').then(pin => {
                if (pin == null) return; // 취소
                if(loadEl) loadEl.classList.add('active');
                LOGIN_PENDING = true;
                google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
-                 .doLogin(inputId, true, pin);
+                 .doLogin(inputId, true, pin, loginOpts(res.firstTime));
            });
            return;
         }
@@ -419,7 +435,9 @@ function startQuizEntry(){
            showCustomAlert('로그인 실패: ' + (res.error || '알 수 없는 오류'));
            return;
         }
-        const { managedStudents, passwordCreated, pinCreated, home, ...user } = res;
+        clearPinInputs();
+        const { managedStudents, passwordCreated, pinCreated, home, boot, ...user } = res;
+        K2_LOGIN_BOOT = (boot && user.role !== 'manager') ? { uid: user.id, data: boot } : null;
         if (passwordCreated) showToast('관리자 비밀번호가 등록되었습니다.', 'success');
         if (pinCreated) showToast('PIN이 등록되었습니다. 다음 로그인부터 이 PIN을 입력하세요.', 'success');
         CURRENT_USER = user;
@@ -466,7 +484,7 @@ function startQuizEntry(){
         prefetchAfterLogin(user);
     };
     google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
-      .doLogin(inputId, true);
+      .doLogin(inputId, true, typedPin, loginOpts(false));
   }
 }
 
@@ -536,6 +554,8 @@ function initUI(){
   
   on('btnHeaderLogin', 'click', startQuizEntry);
   bindEnterLogin('headerUsername');
+  bindEnterLogin('headerPin');
+  bindEnterLogin('userPinInput');
   on('btnGoStart', 'click', () => { swrClearAll(); goStart(); });
   // 좌상단 「케이투학원」: 로그인한 채로, 로그인 직후 처음 보는 화면으로 돌아갑니다.
   //  - 관리자: 과제출제 / 학생: 학생 메인 화면 / 로그인 전: 로그인 화면 그대로
@@ -803,7 +823,10 @@ let K2_BOOT_OFF = false;
 function studentBootstrap(user) {
   if (K2_BOOT_OFF) return false;
   const kA = _swrKey('myAssignments', user.id), kF = _swrKey('sourceFilters', 'global');
-  const boot = gsCall('getStudentBootstrap', [user]);
+  // 로그인 응답에 같이 왔으면 그걸 쓰고(요청 한 번 절약), 아니면(로그인 유지로 들어온 경우 등) 서버에 묻습니다.
+  const pre = (K2_LOGIN_BOOT && K2_LOGIN_BOOT.uid === user.id) ? K2_LOGIN_BOOT.data : null;
+  K2_LOGIN_BOOT = null;
+  const boot = pre ? Promise.resolve(pre) : gsCall('getStudentBootstrap', [user]);
   const share = (key, scope, func, args, pick) => {
     const k = _swrKey(key, scope);
     if (SWR_INFLIGHT[k]) return;
