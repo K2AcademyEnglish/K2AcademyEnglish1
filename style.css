@@ -3029,3 +3029,64 @@ html body #vocabPage.panel button.sv-again { display: block; width: 100% !import
 #vocabPage .av-date { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 html body #vocabPage.panel button.sv-day-btn { width: auto !important; height: auto !important; margin: 0 0 0 auto !important; padding: 3px 10px !important; font-size: 12px !important; font-weight: 700; border: 1px solid #b6d4e6 !important; border-radius: 8px !important; background: #fff !important; color: #005c82 !important; box-shadow: none !important; }
 html body #vocabPage.sv-on.panel button.vp-tab { white-space: nowrap; }
+
+/* ===================== 단어장조회 2차: 이번 주 학생 표 · 연속 · 화면 맞춤 · 단어 2열 ===================== */
+#vocabPage .av-fire { font-style: normal; font-size: 11.5px; font-weight: 800; color: #c2410c; background: #fff7ed; border-radius: 999px; padding: 1px 6px; margin-left: 3px; white-space: nowrap; }
+#vocabPage .av-pill.fire { background: #ffedd5; color: #c2410c; }
+#vocabPage .av-back { padding: 10px 14px 0; }
+html body #vocabPage.panel .av-back button.av-link { margin: 0 !important; padding: 4px 12px !important; font-size: 12.5px !important; font-weight: 700; }
+#vocabPage .av-lg i.t { background: #f97316; border-radius: 50%; }
+#vocabPage .av-lg i.on { background: #0ea5e9; }
+#vocabPage .av-cols > div.t { box-shadow: inset 0 3px 0 #f97316; }
+#vocabPage .av-tests { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 10px 18px 12px; border-top: 1px solid #e2e8f0; font-size: 12.5px; }
+#vocabPage .av-tests > b { margin-right: 4px; color: #0f172a; }
+#vocabPage .av-test { background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 3px 8px; color: #334155; white-space: nowrap; cursor: default; }
+#vocabPage .av-test b { color: #003755; }
+#vocabPage .av-test small { color: #b91c1c; font-weight: 700; }
+/* 이번 주 학생 표 */
+#vocabPage .av-board { padding: 14px 16px 16px; }
+#vocabPage .av-board-h { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; margin-bottom: 10px; }
+#vocabPage .av-board-h > b { font-size: 17px; color: #003755; }
+#vocabPage .av-board-h .av-muted { font-size: 12.5px; }
+#vocabPage .av-tbl-wrap { overflow-x: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+#vocabPage .av-tbl { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+#vocabPage .av-tbl th { background: #f8fafc; color: #64748b; font-size: 12px; font-weight: 700; padding: 8px 10px; text-align: center; white-space: nowrap; border-bottom: 1px solid #e2e8f0; }
+#vocabPage .av-tbl th:first-child { text-align: left; }
+#vocabPage .av-tbl th.dh { display: table-cell; }
+#vocabPage .av-tbl th.dh span { display: inline-block; width: 18px; margin: 0 1px; text-align: center; font-weight: 600; }
+#vocabPage .av-tbl td { padding: 8px 10px; border-bottom: 1px solid #f1f5f9; white-space: nowrap; }
+#vocabPage .av-tbl td.c { text-align: center; }
+#vocabPage .av-tbl tbody tr { cursor: pointer; }
+#vocabPage .av-tbl tbody tr:hover { background: #f0f7fb; }
+#vocabPage .av-tbl tbody tr:last-child td { border-bottom: 0; }
+#vocabPage .av-tbl td.nm { display: flex; align-items: center; gap: 8px; }
+#vocabPage .av-tbl td.nm .av-av { width: 28px; height: 28px; font-size: 12px; }
+#vocabPage .av-tbl small { color: #15803d; font-weight: 700; }
+#vocabPage .av-tbl small.bad { color: #b91c1c; }
+#vocabPage .av-dots { display: inline-flex; gap: 2px; vertical-align: middle; }
+#vocabPage .av-dots i { width: 18px; height: 18px; border-radius: 5px; background: #f1f5f9; position: relative; }
+#vocabPage .av-dots i.on { background: #0ea5e9; }
+#vocabPage .av-dots i.t::after { content: ''; position: absolute; right: 2px; top: 2px; width: 6px; height: 6px; border-radius: 50%; background: #f97316; box-shadow: 0 0 0 1.5px #fff; }
+#vocabPage .av-wpct { display: inline-flex; flex-direction: column; min-width: 90px; font-size: 12.5px; color: #334155; }
+#vocabPage .av-idle { margin-top: 14px; }
+#vocabPage .av-idle > b { font-size: 13px; color: #64748b; }
+#vocabPage .av-idle > div { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+html body #vocabPage.panel button.av-chip { width: auto !important; height: auto !important; margin: 0 !important; padding: 5px 10px !important; font-size: 13px !important; font-weight: 700; border: 1px solid #e2e8f0 !important; border-radius: 999px !important; background: #fff !important; color: #334155 !important; box-shadow: none !important; }
+html body #vocabPage.panel button.av-chip:hover { background: #f1f5f9 !important; }
+#vocabPage .av-chip small { font-weight: 500; color: #94a3b8; margin-left: 2px; }
+/* PC: 페이지 전체 대신 왼쪽 목록 · 오른쪽 내용이 따로 스크롤 (높이는 avFit이 맞춤) */
+@media screen and (min-width: 901px) {
+  #vocabPage.av-on .av-lay { align-items: stretch; }
+  #vocabPage.av-on .av-side { position: static; max-height: none; overflow: auto; }
+  #vocabPage.av-on .av-main { overflow: auto; min-height: 0; overscroll-behavior: contain; padding-right: 6px; }
+}
+/* 넓은 PC: 단어를 2열로 */
+@media screen and (min-width: 1200px) {
+  #vocabPage.av-on .vw-list { display: grid !important; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 6px 10px; align-items: start; }
+  #vocabPage.av-on .vw-list > .vw-head, #vocabPage.av-on .vw-list > .av-date, #vocabPage.av-on .vw-list > .vw-more, #vocabPage.av-on .vw-list > .vw-empty, #vocabPage.av-on .vw-list > :not(.vw-row) { grid-column: 1 / -1; }
+  #vocabPage.av-on .vw-head { display: flex; align-items: center; border-radius: 10px; }
+  #vocabPage.av-on .vw-head > span:not(:first-child) { display: none; }
+  #vocabPage.av-on .vw-head > span:first-child::after { content: '보이는 단어 모두 선택'; font-weight: 600; }
+  #vocabPage.av-on .vw-row { border: 1px solid #e5e7eb; border-radius: 9px; grid-template-columns: 62px minmax(0, 38%) minmax(0, 1fr) 54px; padding: 8px 10px; }
+  #vocabPage.av-on .av-date { border: 0; border-radius: 8px; margin-top: 6px; }
+}

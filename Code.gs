@@ -812,7 +812,7 @@ function getVocabOverview(students) {
   const list = (Array.isArray(students) ? students : []).filter(s => s && s.id).slice(0, 300)
     .map(s => ({ id: String(s.id).trim(), name: String(s.name || '').trim() }));
   const cache = CacheService.getScriptCache();
-  const key = 'VOCAB_OV_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(list)));
+  const key = 'VOCAB_OV2_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(list)));
   const hit = cache.get(key);
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
@@ -821,7 +821,7 @@ function getVocabOverview(students) {
   const byName = new Map(sheets.map(sh => [sh.getName(), sh]));
   const out = {};
   list.forEach(st => {
-    const r = { words: 0, memorized: 0, last: '', add7: 0, memo7: 0 };
+    const r = { words: 0, memorized: 0, last: '', add7: 0, memo7: 0, test7: 0, q7: 0, ok7: 0, streak: 0, d7: [] };
     out[st.id] = r;
     let sh = byName.get(st.id + '(' + st.name + ')');
     if (!sh) {   // 이름을 바꾼 학생: "ID(" 로 시작하는 옛 시트 중 가장 긴 것
@@ -842,12 +842,15 @@ function getVocabOverview(students) {
   if (log && log.getLastRow() > 1) {
     const lastCol = log.getLastColumn();
     const h = log.getRange(1, 1, 1, lastCol).getValues()[0].map(x => String(x || '').trim());
-    const ti = h.indexOf('타임스탬프'), ni = h.indexOf('이름'), yi = h.indexOf('기록유형'), ii = h.indexOf(VOCAB_LOG_ID_HEADER);
+    const ti = h.indexOf('타임스탬프'), ni = h.indexOf('이름'), yi = h.indexOf('기록유형'), ii = h.indexOf(VOCAB_LOG_ID_HEADER), mi = h.indexOf('뜻');
     if (ti !== -1 && ni !== -1) {
       const ids = new Set(list.map(s => s.id));
       const nameToId = new Map();
       list.forEach(s => { if (s.name && !nameToId.has(s.name)) nameToId.set(s.name, s.id); });
-      const since = Utilities.formatDate(new Date(Date.now() - 6 * 86400000), tz, 'yyyy-MM-dd');
+      const dayOf = n => Utilities.formatDate(new Date(Date.now() - n * 86400000), tz, 'yyyy-MM-dd');
+      const since = dayOf(6);
+      const active = {};   // 학생 ID → { 날짜: true } (추가·외움·시험 기록이 있는 날)
+      const week = {};     // 학생 ID → { 날짜: {a, m, t} } (최근 7일)
       log.getRange(2, 1, log.getLastRow() - 1, lastCol).getValues().forEach(row => {
         const rid = ii !== -1 ? String(row[ii] == null ? '' : row[ii]).trim() : '';
         const id = rid ? (ids.has(rid) ? rid : '') : (nameToId.get(String(row[ni] || '').trim()) || '');
@@ -857,10 +860,27 @@ function getVocabOverview(students) {
         if (!d) return;
         const r = out[id];
         if (d > r.last) r.last = d;
+        (active[id] = active[id] || {})[d] = true;
         if (d >= since) {
           const a = yi !== -1 ? String(row[yi] || '').trim() : 'add';
-          if (a === 'add') r.add7++; else if (a === 'memorize') r.memo7++;
+          const w = (week[id] = week[id] || {});
+          const v = (w[d] = w[d] || { a: 0, m: 0, t: 0 });
+          if (a === 'add') { r.add7++; v.a++; }
+          else if (a === 'memorize') { r.memo7++; v.m++; }
+          else if (a === 'test') {
+            r.test7++; v.t++;
+            const sc = String(mi !== -1 ? row[mi] : '').match(/(\d+)\s*\/\s*(\d+)/);
+            if (sc) { r.ok7 += +sc[1]; r.q7 += +sc[2]; }
+          }
         }
+      });
+      // 연속 공부 일수(오늘 안 했으면 어제부터 셈) · 최근 7일 칸 (오래된 날 → 오늘)
+      const today = dayOf(0);
+      list.forEach(st => {
+        const r = out[st.id], act = active[st.id] || {}, w = week[st.id] || {};
+        let i = act[today] ? 0 : 1;
+        while (act[dayOf(i)] && i < 400) { r.streak++; i++; }
+        for (let k = 6; k >= 0; k--) { const v = w[dayOf(k)]; r.d7.push(v ? [v.a, v.m, v.t] : 0); }
       });
     }
   }
