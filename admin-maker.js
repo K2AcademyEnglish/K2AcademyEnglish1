@@ -1234,6 +1234,7 @@ function loadAdminHistory() {
   });
   // 저장본이 없을 때만 로딩 문구 표시
   if (!shown) tbody.innerHTML = '<tr><td colspan="6" style="padding:40px; text-align:center; color:#005c82; font-weight:bold;">📋 배부 기록을 서버에서 가져오는 중입니다...</td></tr>';
+  if (!shown) renderHistStudentView();
 }
 
 // 2-2. 화면 그리기 (서버 통신 X) - 체크박스 변경 시 즉시 실행
@@ -1254,6 +1255,7 @@ function _histRate(r) { return r.totalCount ? (r.strictCorrectCount || 0) / r.to
 const _HIST_STATUS_ORDER = { '미완료': 0, '진행 중': 1, '오답 수정 중': 2, '완료': 3 };
 function _histTime(r) { const t = new Date(r.date).getTime(); return isNaN(t) ? 0 : t; }
 function renderHistoryUI(keepShown) {
+  renderHistStudentView();
   const tbody = document.getElementById('historyTbody');
   // 필터 상태 읽기
   const searchName = (document.getElementById('historySearchName').value || '').trim().toLowerCase();
@@ -1408,6 +1410,251 @@ function renderHistoryUI(keepShown) {
     _historyObs.observe(moreRow);
   }
 }
+/* ---------- 배부기록: 학생별 보기 (시안 B) ----------
+ * 왼쪽 학생 목록(밀린 과제 많은 학생이 위) + 오른쪽 그 학생의 요약과 과제 타임라인.
+ * 이미 받은 배부 기록(ADMIN_HISTORY_CACHE)만 씁니다. 문항별 O/X는 펼칠 때 getAssignmentResult로 받아 기억해 둡니다.
+ */
+const _hsPref = (k, d) => { try { return localStorage.getItem(k) || d; } catch (e) { return d; } };
+const _hsSetPref = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+let HIST_VIEW = _hsPref('k2_hist_view', 'student') === 'table' ? 'table' : 'student';
+let HS_SORT = _hsPref('k2_hs_sort', 'due') === 'name' ? 'name' : 'due';
+let HS_FILTER = 'all';          // all | open | weekly
+let HS_CUR = '';                // 고른 학생 키
+const HS_OPEN = new Set();      // 문항별 결과를 펼친 과제 ID
+const HS_RESULT = new Map();    // 과제 ID → {cells:[...]} | {loading:true} | {error}
+let HS_SIG = '';                // 결과 캐시를 비울지 판단하는 기록 서명
+
+function setHistView(v) {
+  HIST_VIEW = v === 'table' ? 'table' : 'student';
+  _hsSetPref('k2_hist_view', HIST_VIEW);
+  renderHistStudentView();
+}
+function setHsSort(v) { HS_SORT = v === 'name' ? 'name' : 'due'; _hsSetPref('k2_hs_sort', HS_SORT); renderHistStudentList(); }
+function setHsFilter(v) { HS_FILTER = v; renderHistStudentMain(); }
+
+function _hsKey(r) { return r.studentId ? 'id:' + r.studentId : 'nm:' + String(r.student || ''); }
+function _hsTime(r) {
+  const m = String(r.date || '').match(/(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/);
+  return m ? new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)).getTime() : 0;
+}
+function _hsDays(r) {
+  const t = _hsTime(r);
+  if (!t) return 0;
+  const d0 = new Date(t); d0.setHours(0, 0, 0, 0);
+  const n0 = new Date(); n0.setHours(0, 0, 0, 0);
+  return Math.max(0, Math.round((n0 - d0) / 86400000));
+}
+function _hsDone(r) { return r.displayStatus === '완료'; }
+function _hsRate(r) { return r.totalCount ? Math.round((r.strictCorrectCount || 0) / r.totalCount * 100) : 0; }
+function _hsScored(r) { return r.displayStatus === '완료' || r.displayStatus === '오답 수정 중'; }
+const _HS_ST = { '미완료': ['none', 'p-none'], '진행 중': ['prog', 'p-prog'], '오답 수정 중': ['fix', 'p-fix'], '완료': ['done', 'p-done'] };
+
+function _hsStudents() {
+  const map = new Map();
+  (ADMIN_HISTORY_CACHE || []).forEach(r => {
+    const k = _hsKey(r);
+    let s = map.get(k);
+    if (!s) { s = { key: k, name: String(r.student || '(이름 없음)'), id: r.studentId || '', rows: [] }; map.set(k, s); }
+    s.rows.push(r);
+  });
+  map.forEach(s => {
+    s.rows.sort((a, b) => _hsTime(b) - _hsTime(a));
+    const open = s.rows.filter(r => !_hsDone(r));
+    s.open = open.length;
+    s.none = open.filter(r => r.displayStatus === '미완료').length;
+    s.oldest = open.reduce((m, r) => Math.max(m, _hsDays(r)), 0);
+  });
+  return [...map.values()];
+}
+
+function renderHistStudentView() {
+  const sv = document.getElementById('histStudentView'), tv = document.getElementById('histTableView');
+  if (!sv || !tv) return;
+  sv.style.display = HIST_VIEW === 'student' ? '' : 'none';
+  tv.style.display = HIST_VIEW === 'table' ? 'flex' : 'none';
+  document.querySelectorAll('#adminHistoryView [data-hv]').forEach(b => b.classList.toggle('on', b.dataset.hv === HIST_VIEW));
+  const loadAll = document.getElementById('chkLoadAll') && document.getElementById('chkLoadAll').checked;
+  const per = document.getElementById('hsPeriod');
+  if (per) per.innerHTML = `${loadAll ? '전체 기간' : '최근 3개월'} 기록 · 과제 ${(ADMIN_HISTORY_CACHE || []).length}개 ` +
+    `<button type="button" class="hs-link" onclick="hsReload(${loadAll ? 'false' : 'true'})">${loadAll ? '최근 3개월만' : '전부 불러오기'}</button>` +
+    `<button type="button" class="hs-link" onclick="loadAdminHistory()" title="새로 불러오기">↻</button>`;
+  if (HIST_VIEW !== 'student') return;
+  // 기록이 바뀌면(새로고침·삭제·완료 처리) 문항별 결과를 다시 받습니다.
+  const sig = (ADMIN_HISTORY_CACHE || []).map(r => r.id + ':' + r.displayStatus + ':' + r.answeredCount + ':' + r.strictCorrectCount).join('|');
+  if (sig !== HS_SIG) { HS_SIG = sig; HS_RESULT.clear(); }
+  renderHistStudentList();
+}
+function hsReload(all) {
+  const c = document.getElementById('chkLoadAll');
+  if (c) c.checked = !!all;
+  loadAdminHistory();
+}
+
+function renderHistStudentList() {
+  const box = document.getElementById('hsList');
+  if (!box) return;
+  document.querySelectorAll('#adminHistoryView [data-hs-sort]').forEach(b => b.classList.toggle('on', b.dataset.hsSort === HS_SORT));
+  const q = ((document.getElementById('hsSearch') || {}).value || '').trim().toLowerCase();
+  let list = _hsStudents();
+  const byName = (a, b) => a.name.localeCompare(b.name, 'ko');
+  list.sort(HS_SORT === 'name' ? byName : (a, b) => (b.open - a.open) || (b.oldest - a.oldest) || byName(a, b));
+  if (!list.some(s => s.key === HS_CUR)) HS_CUR = list.length ? list[0].key : '';
+  const shown = q ? list.filter(s => s.name.toLowerCase().includes(q)) : list;
+  if (!list.length) {
+    box.innerHTML = '<div class="hs-empty">배부 기록이 없습니다.</div>';
+  } else if (!shown.length) {
+    box.innerHTML = '<div class="hs-empty">찾는 학생이 없습니다.</div>';
+  } else {
+    box.innerHTML = shown.map(s => {
+      const sub = s.open ? (s.oldest >= 1 ? `안 끝난 과제 ${s.open} · ${s.oldest}일째` : `안 끝난 과제 ${s.open}`) : '모두 완료';
+      const badge = s.open ? `<span class="hs-badge${s.none ? ' red' : ''}">${s.open}</span>` : '';
+      return `<button type="button" class="hs-st${s.key === HS_CUR ? ' on' : ''}" data-hs-key="${escapeHTML(s.key)}"><span class="hs-av">${escapeHTML(s.name.slice(0, 1))}</span>
+        <span class="hs-st-t"><b>${escapeHTML(s.name)}</b><small${s.oldest >= 3 ? ' class="late"' : ''}>${sub}</small></span>${badge}</button>`;
+    }).join('');
+    box.querySelectorAll('.hs-st').forEach(b => b.onclick = () => {
+      HS_CUR = b.dataset.hsKey; HS_FILTER = 'all';
+      box.querySelectorAll('.hs-st').forEach(x => x.classList.toggle('on', x === b));
+      renderHistStudentMain();
+      if (window.innerWidth <= 900) document.getElementById('hsMain').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  renderHistStudentMain();
+}
+
+function renderHistStudentMain() {
+  const box = document.getElementById('hsMain');
+  if (!box) return;
+  const s = _hsStudents().find(x => x.key === HS_CUR);
+  if (!s) { box.innerHTML = `<div class="hs-card hs-empty" style="padding:60px 20px;">${(ADMIN_HISTORY_CACHE || []).length ? '왼쪽에서 학생을 고르십시오.' : '배부 기록을 불러오는 중이거나 기록이 없습니다.'}</div>`; return; }
+  const scored = s.rows.filter(_hsScored);
+  const avg = scored.length ? Math.round(scored.reduce((a, r) => a + _hsRate(r), 0) / scored.length) : null;
+  const lastWk = s.rows.find(r => r.isWeekly);
+  const lvM = lastWk ? String(lastWk.title || '').match(/Lv\.?\s*(\d+)/i) : null;
+  const spark = s.rows.filter(r => r.answeredCount > 0).slice(0, 8).reverse();
+  const cnt = st => s.rows.filter(r => r.displayStatus === st).length;
+  const pills = [['미완료', 'p-none'], ['진행 중', 'p-prog'], ['오답 수정 중', 'p-fix']].map(([st, c]) => cnt(st) ? `<span class="hs-pill ${c}">${st} ${cnt(st)}</span>` : '').join(' ');
+  const openRows = s.rows.filter(r => !_hsDone(r));
+  const wrongRows = s.rows.filter(r => r.answeredCount > 0 && (r.strictCorrectCount || 0) < r.totalCount);
+  let rows = s.rows;
+  if (HS_FILTER === 'open') rows = openRows;
+  else if (HS_FILTER === 'weekly') rows = s.rows.filter(r => r.isWeekly);
+
+  const head = `<div class="hs-card hs-head">
+      <span class="hs-av big">${escapeHTML(s.name.slice(0, 1))}</span>
+      <div class="hs-head-t"><div class="hs-name">${escapeHTML(s.name)} <small>과제 ${s.rows.length}개</small></div>
+        <div class="hs-head-p">${pills || '<span class="hs-pill p-done">모두 완료</span>'}${s.oldest >= 1 ? ` <span class="${s.oldest >= 3 ? 'late' : 'hs-muted'}">가장 오래 밀린 과제 ${s.oldest}일째</span>` : ''}</div></div>
+      <div class="hs-kpi">
+        <div><b>${avg == null ? '-' : avg + '%'}</b><span>평균 정답률</span></div>
+        <div><b>${lvM ? 'Lv.' + escapeHTML(lvM[1]) : (lastWk ? '주간' : '-')}</b><span>최근 주간평가</span></div>
+        ${spark.length ? `<div><div class="hs-spark" title="최근 ${spark.length}개 과제 정답률 (진한 막대 = 주간평가)">${spark.map(r => { const p = _hsRate(r); return `<i class="${r.isWeekly ? 'wk' : ''}${p < 50 ? ' low' : ''}" style="height:${Math.max(6, p)}%" title="${escapeHTML(String(r.date).slice(5, 10))} ${p}%"></i>`; }).join('')}</div><span>최근 ${spark.length}개 정답률</span></div>` : ''}
+      </div>
+    </div>`;
+  const bar = `<div class="hs-card hs-body"><div class="hs-tool">
+      <b>과제 기록</b>
+      <div class="hs-seg">${[['all', '전체'], ['open', `안 끝난 것 ${openRows.length}`], ['weekly', '주간평가']].map(([k, t]) => `<button type="button" class="${HS_FILTER === k ? 'on' : ''}" onclick="setHsFilter('${k}')">${t}</button>`).join('')}</div>
+      <span class="hs-sp"></span>
+      <button type="button" class="hs-btn" data-hs-bulk="open" ${openRows.length ? '' : 'disabled'}>🖨️ 안 끝난 과제 재출력 (${openRows.length})</button>
+      <button type="button" class="hs-btn red" data-hs-bulk="wrong" ${wrongRows.length ? '' : 'disabled'} title="틀린 문항이 있는 과제들의 오답만 모아 한 번에 인쇄">오답 모아 출력 (${wrongRows.length})</button>
+    </div><div class="hs-tl">${rows.length ? rows.map(_hsCardHtml).join('') : '<div class="hs-empty">해당하는 과제가 없습니다.</div>'}</div></div>`;
+  box.innerHTML = head + bar;
+
+  box.querySelectorAll('[data-hs-bulk]').forEach(b => b.onclick = () => {
+    const ids = (b.dataset.hsBulk === 'open' ? openRows : wrongRows).map(r => r.id);
+    if (ids.length > BATCH_PRINT_MAX) { showCustomAlert(`한 번에 ${BATCH_PRINT_MAX}개까지 인쇄할 수 있습니다. [전체 표]에서 나눠 골라 주십시오.`); return; }
+    batchPrintAssignments(ids, b.dataset.hsBulk === 'wrong');
+  });
+  box.querySelectorAll('.hs-item').forEach(el => {
+    const r = (ADMIN_HISTORY_CACHE || []).find(x => x.id === el.dataset.id);
+    if (!r) return;
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-a]');
+      if (!b) return;
+      const a = b.dataset.a;
+      if (a !== 'more') el.querySelectorAll('.hs-menu.open').forEach(m => m.classList.remove('open'));
+      if (a === 'report') k2Need('print').then(() => openWeeklyReport(r.id));
+      else if (a === 'detail') showAssignmentDetail(r.studentId, r.qids, r.title, r.id);
+      else if (a === 'print') doReprintAssignment(r.student, r.qids, r.title, r.date, r.studentId, r.isWeekly);
+      else if (a === 'wrong') doReprintWrongOnly(r.student, r.qids, r.title, r.date, r.studentId, r.id, r.isWeekly);
+      else if (a === 'complete') confirmCompleteAssignments([r.id]);
+      else if (a === 'delete') confirmDeleteAssignments([r.id]);
+      else if (a === 'more') { const m = el.querySelector('.hs-menu'); const was = m.classList.contains('open'); document.querySelectorAll('#hsMain .hs-menu.open').forEach(x => x.classList.remove('open')); m.classList.toggle('open', !was); }
+      else if (a === 'grid') { if (HS_OPEN.has(r.id)) HS_OPEN.delete(r.id); else HS_OPEN.add(r.id); _hsRenderGrid(el, r); }
+    });
+    if (HS_OPEN.has(r.id)) _hsRenderGrid(el, r);
+  });
+  // 처음 보는 학생이면 최근 푼 과제 3개는 문항별 결과를 자동으로 펼칩니다.
+  s.rows.filter(r => r.answeredCount > 0).slice(0, 3).forEach(r => {
+    if (HS_OPEN.has(r.id) || HS_OPEN.has('x:' + r.id)) return;
+    HS_OPEN.add(r.id); HS_OPEN.add('x:' + r.id);   // x: = 자동으로 한 번 펼쳤다는 표시(접으면 다시 안 펼침)
+    const el = box.querySelector(`.hs-item[data-id="${CSS.escape(r.id)}"]`);
+    if (el) _hsRenderGrid(el, r);
+  });
+}
+
+function _hsCardHtml(r) {
+  const st = _HS_ST[r.displayStatus] || _HS_ST['완료'];
+  const d = _hsTime(r) ? new Date(_hsTime(r)) : null;
+  const dateTxt = d ? `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')} (${'일월화수목금토'[d.getDay()]})` : escapeHTML(String(r.date || ''));
+  let info;
+  if (r.displayStatus === '미완료') { const n = _hsDays(r); info = n >= 1 ? `<span class="${n >= 3 ? 'late' : 'hs-muted'}">${n}일째</span>` : '<span class="hs-muted">오늘 배부</span>'; }
+  else if (r.displayStatus === '진행 중') info = `<b>${r.answeredCount || 0}/${r.totalCount} 풂</b>`;
+  else info = `<b>${r.strictCorrectCount || 0}/${r.totalCount} · ${_hsRate(r)}%</b>`;
+  return `<div class="hs-item" data-id="${escapeHTML(r.id)}">
+    <div class="hs-date">${dateTxt}</div><div class="hs-line"><i class="hs-dot ${st[0]}"></i></div>
+    <div class="hs-c">
+      <div class="hs-r1"><span class="hs-mdate">${dateTxt}</span>${r.isWeekly ? '<span class="hs-wk">주간</span>' : ''}<span class="hs-tt">${sanitizeInlineHTML(r.title)}</span>
+        <span class="hs-pill ${st[1]}">${escapeHTML(r.displayStatus || '')}</span> ${info} <span class="hs-muted">${r.totalCount}문항</span>
+        <span class="hs-acts">
+          ${r.isWeekly ? '<button type="button" class="hs-btn sm pri" data-a="report">📈 리포트</button>' : ''}
+          <button type="button" class="hs-btn sm" data-a="detail">📊 결과</button>
+          <button type="button" class="hs-btn sm" data-a="print" title="재출력">🖨️</button>
+          <button type="button" class="hs-btn sm red" data-a="wrong" title="오답만 출력">오답만</button>
+          <span class="hs-more"><button type="button" class="hs-btn sm" data-a="more" aria-label="더 보기">⋯</button>
+            <span class="hs-menu">${_hsDone(r) ? '' : '<button type="button" data-a="complete">✅ 완료 처리</button>'}<button type="button" class="d" data-a="delete">🗑 과제 삭제</button></span></span>
+        </span>
+      </div>
+      ${r.answeredCount > 0 ? '<button type="button" class="hs-gridtog" data-a="grid">문항별 결과 ▾</button><div class="hs-grid"></div>' : ''}
+    </div></div>`;
+}
+
+function _hsRenderGrid(el, r) {
+  const g = el.querySelector('.hs-grid'), tog = el.querySelector('.hs-gridtog');
+  if (!g) return;
+  const open = HS_OPEN.has(r.id);
+  if (tog) tog.textContent = open ? '문항별 결과 ▴' : '문항별 결과 ▾';
+  if (!open) { g.innerHTML = ''; return; }
+  const res = HS_RESULT.get(r.id);
+  if (res && res.cells) {
+    const n = { o: 0, x: 0, f: 0, n: 0 };
+    res.cells.forEach(c => n[c.k]++);
+    g.innerHTML = `<div class="hs-q">${res.cells.map((c, i) => `<span class="q-${c.k}" title="${i + 1}번 ${escapeHTML(c.t)}${c.k === 'o' ? ' · 맞음' : c.k === 'x' ? ' · 틀림' : c.k === 'f' ? ' · 틀렸다가 고침' : ' · 안 냄'}">${i + 1}</span>`).join('')}</div>
+      <div class="hs-legend"><i class="q-o"></i>맞음 ${n.o} <i class="q-x"></i>틀림 ${n.x} <i class="q-f"></i>고침 ${n.f}${n.n ? ` <i class="q-n"></i>안 냄 ${n.n}` : ''}</div>`;
+    return;
+  }
+  if (res && res.error) { g.innerHTML = `<div class="hs-muted">결과를 불러오지 못했습니다. <button type="button" class="hs-link" data-a="grid">다시</button></div>`; HS_RESULT.delete(r.id); HS_OPEN.delete(r.id); return; }
+  g.innerHTML = '<div class="hs-muted">문항별 결과를 불러오는 중...</div>';
+  if (res && res.loading) return;
+  HS_RESULT.set(r.id, { loading: true });
+  let qids = r.qids;
+  if (typeof qids === 'string') { try { qids = JSON.parse(qids); } catch (e) { qids = []; } }
+  const user = CURRENT_USER;
+  gsCall('getAssignmentResult', [r.studentId, qids, r.id]).then(out => {
+    if (CURRENT_USER !== user) return;
+    const qs = (out && out.qs) || [], hist = (out && out.history) || {};
+    const cells = qs.map(q => {
+      const h = hist[q.qid];
+      const k = !h || h.empty ? 'n' : h.isCorrect === true ? (h.wasWrong ? 'f' : 'o') : 'x';
+      return { k, t: String(q.type || '') };
+    });
+    HS_RESULT.set(r.id, { cells });
+  }).catch(err => {
+    HS_RESULT.set(r.id, { error: String(err && err.message || err) });
+  }).finally(() => {
+    const cur = document.querySelector(`#hsMain .hs-item[data-id="${CSS.escape(r.id)}"]`);
+    if (cur) _hsRenderGrid(cur, r);
+  });
+}
+
 /* ---------- 과제 삭제 (배부기록) ---------- */
 const HISTORY_SELECTED = new Set();
 // 선택한 과제가 있으면 표 위에 [선택 삭제] 막대를 띄웁니다. (index.html을 고치지 않도록 스크립트로 만듦)

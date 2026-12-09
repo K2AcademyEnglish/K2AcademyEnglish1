@@ -510,7 +510,7 @@
 
       /* 7. [어드민-모바일] 기록/결과 화면 모든 열 유지 & 잘림 방지 압축 */
       /* 검색바 유연한 줄바꿈 */
-      #adminHistoryView > div:first-child { flex-wrap: wrap !important; gap: 6px !important; }
+      #histTableView > div:first-child { flex-wrap: wrap !important; gap: 6px !important; }
       #historySearchName { flex: 1 !important; min-width: 120px !important; }
       
       /* 배부 기록 표 압축 */
@@ -2810,3 +2810,107 @@ button:active:not(:disabled) { transform: translateY(1px); }
 /* 학생 과제 카드: 누를 수 있는 느낌 */
 #assignmentList .question-card { transition: box-shadow .15s; }
 #assignmentList .question-card:hover { box-shadow: 0 4px 14px rgba(0, 55, 85, .10); }
+
+/* ===================== 배부기록: 학생별 보기 (시안 B) ===================== */
+#adminHistoryView .hs-viewbar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#adminHistoryView .hs-period { font-size: 12.5px; color: #64748b; display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+html body #adminHistoryView .hs-seg { display: inline-flex; background: #f1f5f9; border-radius: 9px; padding: 3px; gap: 2px; }
+html body #adminHistoryView .hs-seg button { width: auto; height: auto; margin: 0; padding: 6px 12px; border: 0; background: transparent; color: #475569; font-size: 13px; font-weight: 700; border-radius: 7px; box-shadow: none; cursor: pointer; white-space: nowrap; }
+html body #adminHistoryView .hs-seg button.on { background: #fff; color: #003755; box-shadow: 0 1px 3px rgba(15,23,42,.14); }
+html body #adminHistoryView button.hs-link { width: auto; height: auto; margin: 0; padding: 2px 8px; border: 1px solid #cbd5e1; background: #fff; color: #003755; font-size: 12px; font-weight: 700; border-radius: 999px; box-shadow: none; }
+#adminHistoryView .hs-lay { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 14px; align-items: start; }
+#adminHistoryView .hs-list { position: sticky; top: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px; max-height: calc(100vh - 170px); overflow: auto; }
+#adminHistoryView #hsSearch { width: 100%; margin: 0 0 8px; padding: 8px 10px; font-size: 13px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
+html body #adminHistoryView .hs-sort { display: flex; margin-bottom: 8px; }
+html body #adminHistoryView .hs-sort button { flex: 1; padding: 5px 4px; font-size: 12px; }
+html body #adminHistoryView button.hs-st { display: flex; align-items: center; gap: 10px; width: 100%; height: auto; margin: 0; padding: 8px 9px; border: 0; border-radius: 9px; background: transparent; color: #0f172a; text-align: left; box-shadow: none; cursor: pointer; font-size: 13px; }
+html body #adminHistoryView button.hs-st:hover { background: #f1f5f9; }
+html body #adminHistoryView button.hs-st.on { background: #e6f1f7; }
+#adminHistoryView .hs-av { width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; background: #dbe7f0; color: #003755; font-weight: 800; font-size: 13px; display: grid; place-items: center; }
+#adminHistoryView .hs-av.big { width: 46px; height: 46px; font-size: 18px; }
+#adminHistoryView .hs-st-t { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+#adminHistoryView .hs-st-t b { font-size: 14px; }
+#adminHistoryView .hs-st-t small { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#adminHistoryView .hs-st-t small.late { color: #dc2626; font-weight: 700; }
+#adminHistoryView .hs-badge { flex-shrink: 0; min-width: 22px; text-align: center; font-size: 12px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: #fef3c7; color: #b45309; }
+#adminHistoryView .hs-badge.red { background: #fee2e2; color: #b91c1c; }
+#adminHistoryView .hs-empty { padding: 24px 10px; text-align: center; color: #94a3b8; font-size: 13px; }
+#adminHistoryView .hs-main { min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+#adminHistoryView .hs-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; }
+#adminHistoryView .hs-head { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px; }
+#adminHistoryView .hs-head-t { min-width: 0; }
+#adminHistoryView .hs-name { font-size: 20px; font-weight: 800; color: #0f172a; }
+#adminHistoryView .hs-name small { font-size: 12.5px; font-weight: 600; color: #64748b; margin-left: 4px; }
+#adminHistoryView .hs-head-p { margin-top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+#adminHistoryView .hs-kpi { display: flex; gap: 20px; margin-left: auto; align-items: flex-end; }
+#adminHistoryView .hs-kpi > div { text-align: center; }
+#adminHistoryView .hs-kpi b { display: block; font-size: 19px; color: #003755; }
+#adminHistoryView .hs-kpi span { font-size: 11.5px; color: #64748b; }
+#adminHistoryView .hs-spark { display: flex; align-items: flex-end; gap: 4px; height: 40px; margin-bottom: 2px; }
+#adminHistoryView .hs-spark i { width: 12px; background: #7fb2cf; border-radius: 3px 3px 0 0; }
+#adminHistoryView .hs-spark i.wk { background: #003755; }
+#adminHistoryView .hs-spark i.low { background: #f87171; }
+#adminHistoryView .hs-pill { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+#adminHistoryView .p-none { background: #fee2e2; color: #b91c1c; }
+#adminHistoryView .p-prog { background: #fef3c7; color: #b45309; }
+#adminHistoryView .p-fix { background: #ffedd5; color: #c2410c; }
+#adminHistoryView .p-done { background: #dcfce7; color: #15803d; }
+#adminHistoryView .late { color: #dc2626; font-weight: 700; font-size: 12px; }
+#adminHistoryView .hs-muted { color: #64748b; font-size: 12px; }
+#adminHistoryView .hs-tool { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 10px 14px; border-bottom: 1px solid #e2e8f0; }
+#adminHistoryView .hs-sp { flex: 1; }
+html body #adminHistoryView button.hs-btn { width: auto; height: auto; margin: 0; padding: 6px 11px; border: 1px solid #cbd5e1; background: #fff; color: #334155; font-size: 12.5px; font-weight: 700; border-radius: 8px; box-shadow: none; white-space: nowrap; cursor: pointer; }
+html body #adminHistoryView button.hs-btn:hover:not(:disabled) { background: #f1f5f9; }
+html body #adminHistoryView button.hs-btn:disabled { opacity: .45; cursor: default; }
+html body #adminHistoryView button.hs-btn.sm { padding: 3px 8px; font-size: 12px; }
+html body #adminHistoryView button.hs-btn.red { color: #dc2626; border-color: #fca5a5; }
+html body #adminHistoryView button.hs-btn.pri { background: #003755; border-color: #003755; color: #fff; }
+#adminHistoryView .hs-tl { padding: 6px 14px 14px; }
+#adminHistoryView .hs-item { display: grid; grid-template-columns: 78px 14px minmax(0, 1fr); gap: 10px; }
+#adminHistoryView .hs-date { font-size: 12px; color: #64748b; text-align: right; padding-top: 13px; white-space: nowrap; }
+#adminHistoryView .hs-line { position: relative; }
+#adminHistoryView .hs-line::before { content: ''; position: absolute; left: 6px; top: 0; bottom: 0; width: 2px; background: #e2e8f0; }
+#adminHistoryView .hs-dot { position: absolute; left: 1px; top: 15px; width: 12px; height: 12px; border-radius: 50%; border: 2px solid #fff; box-sizing: border-box; }
+#adminHistoryView .hs-dot.none { background: #ef4444; box-shadow: 0 0 0 2px #fecaca; }
+#adminHistoryView .hs-dot.prog { background: #f59e0b; box-shadow: 0 0 0 2px #fde68a; }
+#adminHistoryView .hs-dot.fix { background: #fb923c; box-shadow: 0 0 0 2px #fed7aa; }
+#adminHistoryView .hs-dot.done { background: #22c55e; box-shadow: 0 0 0 2px #bbf7d0; }
+#adminHistoryView .hs-c { border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 12px; margin: 6px 0; min-width: 0; }
+#adminHistoryView .hs-r1 { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 13px; }
+#adminHistoryView .hs-mdate { display: none; font-size: 12px; color: #64748b; }
+#adminHistoryView .hs-tt { font-weight: 800; color: #0f172a; word-break: keep-all; }
+#adminHistoryView .hs-wk { font-size: 10.5px; font-weight: 800; color: #fff; background: #003755; border-radius: 4px; padding: 1px 5px; }
+#adminHistoryView .hs-acts { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+#adminHistoryView .hs-more { position: relative; }
+#adminHistoryView .hs-menu { display: none; position: absolute; right: 0; top: 28px; z-index: 10; width: 150px; background: #fff; border: 1px solid #e2e8f0; border-radius: 10px; box-shadow: 0 8px 24px rgba(15,23,42,.16); padding: 5px; }
+#adminHistoryView .hs-menu.open { display: block; }
+html body #adminHistoryView .hs-menu button { display: block; width: 100%; height: auto; margin: 0; padding: 7px 10px; border: 0; background: transparent; color: #334155; text-align: left; font-size: 13px; border-radius: 7px; box-shadow: none; }
+html body #adminHistoryView .hs-menu button:hover { background: #f1f5f9; }
+html body #adminHistoryView .hs-menu button.d { color: #dc2626; }
+html body #adminHistoryView button.hs-gridtog { width: auto; height: auto; margin: 6px 0 0; padding: 0; border: 0; background: none; color: #0a7bb0; font-size: 12px; font-weight: 700; box-shadow: none; }
+#adminHistoryView .hs-q { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 6px; }
+#adminHistoryView .hs-q span { width: 22px; height: 22px; border-radius: 5px; font-size: 10.5px; font-weight: 700; display: grid; place-items: center; }
+#adminHistoryView .q-o { background: #dcfce7; color: #15803d; }
+#adminHistoryView .q-x { background: #fee2e2; color: #b91c1c; }
+#adminHistoryView .q-f { background: #fef3c7; color: #b45309; }
+#adminHistoryView .q-n { background: #f1f5f9; color: #94a3b8; }
+#adminHistoryView .hs-legend { font-size: 11.5px; color: #64748b; margin-top: 5px; display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+#adminHistoryView .hs-legend i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; margin-left: 6px; }
+#adminHistoryView .hs-legend i:first-child { margin-left: 0; }
+@media screen and (max-width: 900px) {
+  #adminHistoryView .hs-lay { grid-template-columns: minmax(0, 1fr); }
+  #adminHistoryView .hs-list { position: static; max-height: 260px; }
+  #adminHistoryView .hs-kpi { margin-left: 0; width: 100%; justify-content: space-around; }
+  #adminHistoryView .hs-item { grid-template-columns: 12px minmax(0, 1fr); gap: 6px; }
+  #adminHistoryView .hs-date { display: none; }
+  #adminHistoryView .hs-mdate { display: inline; width: 100%; }
+  /* 모바일 공통 버튼 규칙(17px·큰 여백)보다 우선 */
+  html body #adminHistoryView button.hs-btn.hs-btn { font-size: 12.5px !important; padding: 6px 10px !important; border-radius: 8px !important; }
+  html body #adminHistoryView .hs-seg button { font-size: 13px !important; padding: 6px 10px !important; border-radius: 7px !important; }
+  html body #adminHistoryView button.hs-st.hs-st { font-size: 13px !important; padding: 8px 9px !important; border-radius: 9px !important; }
+  html body #adminHistoryView button.hs-link.hs-link { font-size: 12px !important; padding: 3px 9px !important; border-radius: 999px !important; }
+  html body #adminHistoryView button.hs-gridtog.hs-gridtog { font-size: 12.5px !important; padding: 2px 0 !important; }
+  html body #adminHistoryView .hs-menu button { font-size: 14px !important; padding: 8px 10px !important; border-radius: 7px !important; }
+  html body #adminHistoryView #hsSearch { font-size: 16px !important; padding: 8px 10px !important; }
+  #adminHistoryView .hs-acts { margin-left: 0; width: 100%; flex-wrap: wrap; }
+}
