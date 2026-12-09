@@ -56,7 +56,7 @@ const PUBLIC_API_ = new Set([
   // 미니게임: 오늘의 타로 (학생)
   'getTarotStatus', 'drawTarot',
   // 알림 · 포인트 · 교환권 (관리자: 비밀번호 인증 필요)
-  'adminGetPoints', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
+  'adminGetPoints', 'adminPointsBadge', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
   // 속도 기록 (관리자)
   'adminGetPerf',
@@ -725,6 +725,21 @@ function setWordsMemorized(user, words, memorized) {
 }
 
 function getDailyLogs(studentObjOrName, sinceDate) {
+  // [속도] 학생 단어장·선생님 단어장조회가 열 때마다 부릅니다. 그 학생의 기록이 바뀌지 않았으면 기억한 결과를 씁니다.
+  // (_vocabLogAppend_가 학생별 버전을, 학생 기록 삭제가 전체 버전을 바꿉니다)
+  const cid = (studentObjOrName && typeof studentObjOrName === 'object') ? String(studentObjOrName.id || '').trim() : '';
+  let ckey = '';
+  if (cid) {
+    ckey = 'DLOG_' + cid + '_' + String(sinceDate || '').trim() + '_' + _cacheVer_('VLOG_VER') + '_' + _cacheVer_('VLOG_VER_' + cid);
+    if (ckey.length < 240) {
+      try { const hit = CacheService.getScriptCache().get(ckey); if (hit) return JSON.parse(hit); } catch (e) {}
+    } else ckey = '';
+  }
+  const logs = _getDailyLogsRaw_(studentObjOrName, sinceDate);
+  if (ckey) { try { const js = JSON.stringify(logs); if (js.length < 95000) CacheService.getScriptCache().put(ckey, js, 21600); } catch (e) {} }
+  return logs;
+}
+function _getDailyLogsRaw_(studentObjOrName, sinceDate) {
   const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
   const formSheet = ss.getSheetByName('기록');
   if (!formSheet) return [];
@@ -2746,9 +2761,15 @@ function doLogin(inputId, includeManagedStudents, password, opts) {
 function getStudentBootstrap(user) {
   if (!user || !user.id) return {};
   const out = {};
+  // [속도 기록] 부분마다 걸린 시간을 '속도' 화면에 따로 남깁니다(어디가 느린지 보려고).
+  let t = Date.now();
+  const lap = name => { const n = Date.now(); _perfLog_('boot:' + name, n - t, true); t = n; };
   try { out.assignments = getAllMyAssignments(user); } catch (e) { out.assignments = null; }
+  lap('assignments');
   try { out.filters = getSourceFiltersAndTypes(); } catch (e) { out.filters = null; }
+  lap('filters');
   try { out.vocab = getVocabulary(user); } catch (e) { out.vocab = null; }
+  lap('vocab');
   try {
     const a = out.assignments && out.assignments.active && out.assignments.active[0];
     if (a && a.id) {
@@ -2757,6 +2778,7 @@ function getStudentBootstrap(user) {
       if (Array.isArray(qids) && qids.length) out.first = { id: a.id, data: loadRetryData(user, qids, a.id, 'omr') };
     }
   } catch (e) { out.first = null; }
+  lap('firstOmr');
   return out;
 }
 
@@ -2851,6 +2873,8 @@ function _vocabLogAppend_(ss, user, rows) {
   const start = log.sheet.getLastRow() + 1;
   log.sheet.getRange(start, log.idCol, out.length, 1).setNumberFormat('@');
   log.sheet.getRange(start, 1, out.length, log.idCol).setValues(out);
+  // getDailyLogs 기억 무효화 (이 학생 것만)
+  try { if (id) CacheService.getScriptCache().put('VLOG_VER_' + id, Utilities.getUuid(), 21600); } catch (e) {}
 }
 
 /**************************************
@@ -3878,25 +3902,30 @@ function getStudentHome(user) {
   const members = _npMembers_().list;
   const me = _npStudent_(members, _npUserId_(user));
   const today = _npDay_(0);
-  // [속도] 알림·포인트가 바뀌지 않았으면 기억한 결과를 그대로 돌려줍니다(3분마다 오는 확인 요청용).
+  // [속도] 알림 목록은 학생별로 '알림 버전'이 같으면 기억한 것을 씁니다(3분마다 오는 확인 요청용).
+  // 포인트는 모든 학생이 함께 쓰는 요약(_ptsSummary_)에서 꺼냅니다. 예전에는 포인트가 한 번만 바뀌어도
+  // (답안 제출마다 자동 적립) 모든 학생의 기억이 버려져, 학생마다 알림 시트 전체를 다시 읽었습니다.
   const cache = CacheService.getScriptCache();
-  const hkey = 'HOME_' + me.id + '_' + today + '_' + _cacheVer_('NP_VER') + '_' + _cacheVer_('PTS_VER');
-  if (hkey.length < 240) {
-    try { const hit = cache.get(hkey); if (hit) return JSON.parse(hit); } catch (e) {}
+  const nkey = 'HOMEN_' + me.id + '_' + today + '_' + _cacheVer_('NP_VER');
+  let notices = null;
+  if (nkey.length < 240) {
+    try { const hit = cache.get(nkey); if (hit) notices = JSON.parse(hit); } catch (e) { notices = null; }
   }
-
+  if (!notices) {
   const readSet = {};
   _npRows_(_npSheet_(NP_READ_SHEET, NP_READ_HEADERS), 2).forEach(r => {
     if (_npStr_(r[1]) === me.id) readSet[_npStr_(r[0])] = true;
   });
 
-  const notices = _npRows_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS), NP_NOTICE_HEADERS.length)
+  notices = _npRows_(_npSheet_(NP_NOTICE_SHEET, NP_NOTICE_HEADERS), NP_NOTICE_HEADERS.length)
     .map(_noticeObj_)
     .filter(n => n.id && _noticeVisibleTo_(n, me, today))
     .map(n => ({ id: n.id, time: n.time, author: n.author, kind: n.kind, title: n.title, body: n.body,
                  important: n.important, read: !!readSet[n.id] }))
     .sort((a, b) => a.time < b.time ? 1 : (a.time > b.time ? -1 : 0))
     .slice(0, 60);
+  if (nkey.length < 240) { try { const js = JSON.stringify(notices); if (js.length < 95000) cache.put(nkey, js, 600); } catch (e) {} }
+  }
 
   const sum = _ptsSummary_();
   const home = {
@@ -3906,7 +3935,6 @@ function getStudentHome(user) {
     week: _ptsWeekInfo_(me.id),
     tarot: { on: TAROT_ON, cost: TAROT_COST }
   };
-  if (hkey.length < 240) { try { const js = JSON.stringify(home); if (js.length < 95000) cache.put(hkey, js, 600); } catch (e) {} }
   return home;
 }
 
@@ -4062,6 +4090,27 @@ function adminGetPoints(auth, scope) {
     doneRequests: requests.filter(x => x.status !== '대기').reverse().slice(0, 20),
     ledger: ledger
   };
+}
+
+// [속도] 관리자 화면이 3분마다 확인하는 '교환 신청 대기' 수만 돌려줍니다(포인트내역 전체를 읽지 않음).
+// 포인트 창을 열 때는 화면이 adminGetPoints로 전부 받습니다.
+function adminPointsBadge(auth, scope) {
+  const me = _requireManager_(auth);
+  const cache = CacheService.getScriptCache();
+  const key = 'PTS_BADGE_' + me.id + '_' + (scope === 'all' ? 'all' : 'mine') + '_' + _cacheVer_('PTS_VER');
+  if (key.length < 240) { const hit = cache.get(key); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
+  const allStudents = me.members.filter(m => m.role === 'student');
+  const mine = allStudents.filter(s => s.d === me.id);
+  const useAll = (scope === 'all') || !mine.length;
+  const inScope = {};
+  (useAll ? allStudents : mine).forEach(s => { inScope[s.id] = true; });
+  let pending = 0;
+  _npRows_(_npSheet_(NP_EXCHANGE_SHEET, NP_EXCHANGE_HEADERS), NP_EXCHANGE_HEADERS.length).forEach(r => {
+    if (_npStr_(r[5]) === '대기' && inScope[_npStr_(r[2])]) pending++;
+  });
+  const out = { pending: pending, scope: useAll ? 'all' : 'mine' };
+  if (key.length < 240) { try { cache.put(key, JSON.stringify(out), 600); } catch (e) {} }
+  return out;
 }
 
 // 적립/차감. payload = { studentIds:[], delta: +10 또는 -50, reason:'' }
@@ -4885,6 +4934,7 @@ function adminDeleteStudent(auth, id, opts) {
     done.vocabWords = 0;
     vs.forEach(v => { done.vocabWords += Math.max(0, v.getLastRow() - 1); v.getParent().deleteSheet(v); });
     try { CacheService.getScriptCache().remove(_getVocabCacheKey({ id: id })); } catch (e) {}
+    try { CacheService.getScriptCache().put('VLOG_VER_' + id, Utilities.getUuid(), 21600); } catch (e) {}   // getDailyLogs 기억 무효화
   }
   _withLock_(() => {
     const again = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
@@ -5462,7 +5512,12 @@ function _ptsProcessEvents_(events) {
   const qSh = _ptsSheet_(PTS_Q_SHEET, ['학생ID', 'QID', '첫시도시각', '인정점수', '인정시각']);
   const wSh = _ptsSheet_(PTS_W_SHEET, ['학생ID', '단어', '등록시각', '암기인정']);
   const aSh = _ptsSheet_(PTS_A_SHEET, ['과제ID', '학생ID', '종류', '포인트', '시각', '메모']);
-  const qRows = _npRows_(qSh, 5), wRows = _npRows_(wSh, 4), aRows = _npRows_(aSh, 6);
+  // [속도] 이번에 처리할 종류에 필요한 시트만 읽습니다. (단어 저장만 있으면 문항 시트는 읽지 않음)
+  const has = k => events.some(e => e.kind === k);
+  const needQ = events.some(e => e.kind === 'attempt' && !(e.data && e.data.weekly));
+  const needW = has('vocab_add') || has('memo') || has('unmemo');
+  const needA = has('attempt') || has('asg_done');
+  const qRows = needQ ? _npRows_(qSh, 5) : [], wRows = needW ? _npRows_(wSh, 4) : [], aRows = needA ? _npRows_(aSh, 6) : [];
   const qIdx = {}, wIdx = {}, aIdx = {};
   qRows.forEach((r, i) => { qIdx[_npStr_(r[0]) + '\u0001' + _npStr_(r[1])] = i; });
   wRows.forEach((r, i) => { wIdx[_npStr_(r[0]) + '\u0001' + _npStr_(r[1]).toLowerCase()] = i; });

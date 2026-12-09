@@ -218,11 +218,22 @@
     const key = S.userKey;
     if (isManager()) {
       if (!u.token) return Promise.resolve();
-      return call('adminGetPoints', [auth(), S.scope]).then(data => {
+      const full = () => call('adminGetPoints', [auth(), S.scope]).then(data => {
         if (key !== S.userKey) return;
         S.admin = data; S.scope = data.scope;
         setBadge(data.pendingRequests.length);
         if (isOpen() && S.tab === 'requests') render();
+      });
+      // [속도] 창이 닫혀 있으면 종 아이콘 숫자(교환 신청 대기 수)만 가볍게 확인합니다. 창을 열면 전부 받습니다.
+      if (isOpen()) return full();
+      return gsCall('adminPointsBadge', [auth(), S.scope]).then(data => {
+        if (key !== S.userKey || !data) return;
+        setBadge(data.pending || 0);
+        if (S.admin && S.admin.pendingRequests.length !== (data.pending || 0)) S.admin = null;   // 바뀌었으면 창을 열 때 새로 받음
+      }).catch(err => {
+        // 서버(Code.gs)를 아직 새 버전으로 배포하지 않았으면 예전처럼 전부 받습니다.
+        if (typeof isMissingServerFunction === 'function' && isMissingServerFunction(String(err && err.message || err))) return full();
+        throw err;
       });
     }
     return call('getStudentHome', [u.id]).then(data => {
@@ -643,7 +654,9 @@
     getMyPoints: '내 포인트', getAllAssignmentsForAdmin: '배부 기록 (관리자)', getAdminQuestionInventory: '문제 목록 (관리자)',
     getManagedStudents: '담당 학생 목록', getRecentAssignmentsForStudent: '최근 과제 (관리자)', loadWeeklyStudentBundle: '주간평가 (관리자)',
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
-    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단', adminRunPointsQueue: '포인트 처리'
+    adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단', adminRunPointsQueue: '포인트 처리',
+    adminPointsBadge: '포인트 알림 숫자 (관리자)', pointsKick: '자동 포인트 계산', getDailyLogs: '단어 공부 기록', addWordToFormAndSheet: '단어 저장',
+    'boot:assignments': '└ 로그인 묶음: 과제 목록', 'boot:filters': '└ 로그인 묶음: 문제 범위', 'boot:vocab': '└ 로그인 묶음: 단어장', 'boot:firstOmr': '└ 로그인 묶음: 첫 과제 OMR'
   };
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';
