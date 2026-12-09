@@ -30,7 +30,8 @@ const AV = {
   days: 14,
   ov: null, ovErr: '',
   logs: new Map(),      // 학생 ID → { loading } | { dates: Map(단어→날짜), byDay: Map(날짜→{a,m}), last, err }
-  picked: new Set()     // 선택한 단어(소문자)
+  picked: new Set(),    // 선택한 단어(소문자)
+  openNext: null        // 다른 화면에서 '이 학생 단어장' 으로 왔을 때 {id, name}
 };
 function _avDay(offset) {
   const d = new Date(Date.now() + (offset || 0) * 86400000);
@@ -510,6 +511,16 @@ function initAdminVocabMode() {
     avLoadOverview();
     if (!ADMIN_TARGET_VOCAB_USER) {
       avShowBoard();
+      // 학생 관리 화면의 [단어장] 바로 가기: 그 학생을 바로 엽니다.
+      const nx = AV.openNext; AV.openNext = null;
+      if (nx && nx.id && sel) {
+        if (![...sel.options].some(o => o.value === nx.id)) {
+          const op = document.createElement('option');
+          op.value = nx.id; op.textContent = nx.name || nx.id; op.setAttribute('data-name', nx.name || nx.id);
+          sel.appendChild(op);
+        }
+        avOpenStudent(nx.id);
+      }
       return;
     }
     // 이미 고른 학생이 있으면 그 학생 단어장을 다시 표시 (불러온 데이터 재사용)

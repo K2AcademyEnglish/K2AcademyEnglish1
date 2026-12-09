@@ -1,11 +1,14 @@
-/* ===================== 👥 학생 관리 (관리자) =====================
- * 목록(검색·담당·상태 필터) · 추가(한 명 / 여러 명 붙여넣기) · 정보 변경 · 휴원 · 담당 일괄 변경 · 삭제
+/* ===================== 👥 학생 관리 (관리자) — 시안 B: 왼쪽 학생 목록 + 오른쪽 학생 카드 =====================
+ * 목록(검색·담당·상태·경고 거르기) · 학생 카드(이번 주 과제·정답률·단어 연속·포인트, 최근 과제, 바로 가기, 계정, 휴원·삭제)
+ * 추가(한 명 / 여러 명 붙여넣기) · 정보 변경 · 휴원 · 담당 일괄 변경 · 삭제
+ * 학생 카드: adminStudentDetail(최근 과제) + getVocabOverview(단어 연속·외움)
  * 서버: adminListStudents / adminAddStudents / adminUpdateStudent / adminUpdateStudents /
  *       adminStudentDataSummary / adminDeleteStudent  (Code.gs [학생 관리])
  * - ID는 바꾸지 않습니다. 풀이 기록·과제·포인트·단어장이 모두 ID로 이어져 있습니다.
  */
 window.STM = (function () {
-  const S = { data: null, q: '', mgr: 'mine', status: '재원', sel: new Set(), busy: false, bound: false };
+  const S = { data: null, q: '', mgr: 'mine', status: '재원', flag: '', cur: '', sel: new Set(), busy: false, bound: false,
+    det: new Map(), vo: null, voErr: '' };
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const me = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER) ? CURRENT_USER : null;
@@ -41,31 +44,65 @@ window.STM = (function () {
           <button type="button" class="stm-btn stm-primary" data-stm="add">＋ 학생 추가</button>
         </div>
       </div>
-      <div class="stm-filters">
-        <input type="search" id="stmQ" placeholder="이름·ID·메모 검색" autocomplete="off">
-        <select id="stmMgr" aria-label="담당 선생님"></select>
-        <select id="stmStatus" aria-label="상태">
-          <option value="재원">재원</option><option value="휴원">휴원</option><option value="">전체</option>
-        </select>
-        <span id="stmCount" class="stm-muted"></span>
+      <div class="stm-lay" id="stmLay">
+        <aside class="stm-side" aria-label="학생 목록">
+          <input type="search" id="stmQ" placeholder="🔍 이름·ID·메모" autocomplete="off">
+          <div class="stm-row">
+            <select id="stmMgr" aria-label="담당 선생님"></select>
+            <span class="stm-seg" id="stmStatusSeg"><button type="button" data-stm-status="재원">재원</button><button type="button" data-stm-status="휴원">휴원</button><button type="button" data-stm-status="">전체</button></span>
+          </div>
+          <div class="stm-flags" id="stmFlags"></div>
+          <label class="stm-allpick"><input type="checkbox" data-stm-all> <span id="stmCount" class="stm-muted"></span></label>
+          <div id="stmList" class="stm-list"><div class="stm-empty">불러오는 중...</div></div>
+          <div id="stmBulk" class="stm-bulk" hidden></div>
+        </aside>
+        <div class="stm-main" id="stmMain"></div>
       </div>
-      <div id="stmBulk" class="stm-bulk" hidden></div>
-      <div id="stmTable" class="stm-table-wrap"><div class="stm-empty">불러오는 중...</div></div>
       <div id="stmModal" class="stm-modal" hidden><div class="stm-modal-box" role="dialog" aria-modal="true"></div></div>`;
     bind(page);
+    window.addEventListener('resize', fit);
+  }
+  // PC: 페이지 전체가 아니라 왼쪽 목록 · 오른쪽 카드가 따로 스크롤되도록 높이를 화면에 맞춤
+  function fit() {
+    const lay = $('stmLay');
+    if (!lay || !lay.offsetParent) return;
+    if (window.innerWidth <= 900) { lay.style.height = ''; return; }
+    const top = lay.getBoundingClientRect().top + window.scrollY;
+    const h = Math.max(420, window.innerHeight - top - 16);
+    lay.style.height = h + 'px';
+    const over = document.documentElement.scrollHeight - window.innerHeight;
+    if (over > 0) lay.style.height = Math.max(420, h - over) + 'px';
   }
   function open() {
     shell();
+    if (S.data) { render(); setTimeout(fit, 0); }
     load();
   }
   function load() {
-    $('stmTable').innerHTML = '<div class="stm-empty">⏳ 학생 목록을 불러오는 중...</div>';
+    if (!S.data) $('stmList').innerHTML = '<div class="stm-empty">⏳ 학생 목록을 불러오는 중...</div>';
+    setTimeout(fit, 0);
     return call('adminListStudents', [auth()]).then(d => {
       S.data = d;
+      S.det.clear();
       // 처음에는 내 학생, 내 학생이 없으면 전체
       if (S.mgr === 'mine' && !d.students.some(s => s.managerId === d.me.id)) S.mgr = '';
-      renderFilters(); render(); syncManaged();
-    }).catch(e => { $('stmTable').innerHTML = `<div class="stm-empty stm-err">${esc(e.message)}</div>`; });
+      renderFilters(); render(); syncManaged(); loadVocab(); fit();
+    }).catch(e => { $('stmList').innerHTML = `<div class="stm-empty stm-err">${esc(e.message)}</div>`; renderMain(); });
+  }
+  // 단어 연속 공부 · 외움 비율 (단어장조회와 같은 요약, 한 번에 모든 학생)
+  function loadVocab() {
+    const list = S.data.students.slice(0, 300).map(s => ({ id: s.id, name: s.name }));
+    S.vo = null; S.voErr = '';
+    gsCall('getVocabOverview', [list]).then(r => { S.vo = (r && r.students) || {}; renderList(); renderMain(); })
+      .catch(() => { S.voErr = '단어 기록을 불러오지 못했습니다.'; renderMain(); });
+  }
+  function loadDetail(id, force) {
+    const c = S.det.get(id);
+    if (c && !force && (c.loading || c.data)) return;
+    S.det.set(id, { loading: true });
+    call('adminStudentDetail', [auth(), id]).then(d => S.det.set(id, { data: d }))
+      .catch(e => S.det.set(id, { err: e.message }))
+      .finally(() => { if (S.cur === id) renderMain(); });
   }
   // 과제출제·주간평가의 학생 고르기 목록도 새 목록으로 맞춥니다.
   function syncManaged() {
@@ -83,12 +120,17 @@ window.STM = (function () {
     const opts = [['mine', '내 학생'], ['', '전체 선생님']].concat(d.managers.filter(m => m.id !== d.me.id).map(m => [m.id, m.name + ' 선생님'])).concat([['-', '담당 없음']]);
     $('stmMgr').innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
     $('stmMgr').value = S.mgr;
-    $('stmStatus').value = S.status;
+    document.querySelectorAll('#stmStatusSeg [data-stm-status]').forEach(b => b.classList.toggle('on', b.dataset.stmStatus === S.status));
   }
-  function visible() {
+  const open_ = s => Math.max(0, (s.asgTotal || 0) - (s.asgDone || 0));   // 안 끝낸 과제 수
+  const FLAGS = [['nopin', 'PIN 없음', s => !s.hasPin && s.status !== '휴원'], ['open', '안 끝낸 과제 2개+', s => open_(s) >= 2],
+    ['nomgr', '담당 없음', s => !s.managerId]];
+  function visible(noFlag) {
     const d = S.data;
     const q = S.q.trim().toLowerCase();
+    const fl = !noFlag && FLAGS.find(f => f[0] === S.flag);
     return d.students.filter(s => {
+      if (fl && !fl[2](s)) return false;
       if (S.status && s.status !== S.status) return false;
       if (S.mgr === 'mine' && s.managerId !== d.me.id) return false;
       if (S.mgr === '-' && s.managerId) return false;
@@ -97,35 +139,144 @@ window.STM = (function () {
       return true;
     });
   }
-  function render() {
+  function render() { renderList(); renderMain(); }
+  function renderList() {
     const d = S.data;
     if (!d) return;
-    const list = visible();
     [...S.sel].forEach(id => { if (!d.students.some(s => s.id === id)) S.sel.delete(id); });
+    const base = visible(true);
+    $('stmFlags').innerHTML = FLAGS.map(([k, t, fn]) => {
+      const n = base.filter(fn).length;
+      if (!n && S.flag !== k) return '';
+      return `<button type="button" class="stm-flag${S.flag === k ? ' on' : ''}" data-stm-flag="${k}">${t} ${n}</button>`;
+    }).join('') + (S.flag ? '<button type="button" class="stm-flag x" data-stm-flag="">✕ 거르기 해제</button>' : '');
+    const list = visible();
     $('stmCount').textContent = `${list.length}명` + (list.length !== d.students.length ? ` / 전체 ${d.students.length}명` : '');
+    const all = document.querySelector('#studentsPage [data-stm-all]');
+    if (all) all.checked = list.length > 0 && list.every(s => S.sel.has(s.id));
+    if (S.cur && !d.students.some(s => s.id === S.cur)) S.cur = '';
+    if (!S.cur && list.length) S.cur = list[0].id;
     if (!list.length) {
-      $('stmTable').innerHTML = `<div class="stm-empty">${d.students.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다. [＋ 학생 추가]로 넣어 주세요.'}</div>`;
+      $('stmList').innerHTML = `<div class="stm-empty">${d.students.length ? '조건에 맞는 학생이 없습니다.' : '등록된 학생이 없습니다. [＋ 학생 추가]로 넣어 주세요.'}</div>`;
       renderBulk(); return;
     }
-    const allOn = list.every(s => S.sel.has(s.id));
-    $('stmTable').innerHTML = `<table class="stm-table"><thead><tr>
-        <th class="stm-c"><input type="checkbox" data-stm-all ${allOn ? 'checked' : ''} aria-label="모두 선택"></th>
-        <th>이름</th><th>ID</th><th>담당</th><th>상태</th><th class="stm-r">포인트</th><th class="stm-r">과제</th><th>최근 과제</th><th>메모</th><th></th>
-      </tr></thead><tbody>` + list.map(s => `
-      <tr class="${s.status === '휴원' ? 'is-off' : ''}">
-        <td class="stm-c"><input type="checkbox" data-stm-pick="${esc(s.id)}" ${S.sel.has(s.id) ? 'checked' : ''} aria-label="${esc(s.name)} 선택"></td>
-        <td><b>${esc(s.name)}</b></td>
-        <td class="stm-mono">${esc(s.id)}</td>
-        <td>${s.managerId ? esc(mgrName(s.managerId)) : '<span class="stm-muted">없음</span>'}</td>
-        <td>${s.status === '휴원' ? '<span class="stm-chip stm-chip-off">휴원</span>' : '<span class="stm-chip">재원</span>'}</td>
-        <td class="stm-r">${Number(s.points || 0).toLocaleString()}</td>
-        <td class="stm-r">${s.asgTotal ? `${s.asgDone}/${s.asgTotal}` : '<span class="stm-muted">-</span>'}</td>
-        <td>${s.lastAsg ? esc(s.lastAsg.slice(2)) : '<span class="stm-muted">-</span>'}</td>
-        <td class="stm-memo" title="${esc(s.memo)}">${esc(s.memo)}</td>
-        <td class="stm-acts"><button type="button" class="stm-btn stm-sm" data-stm="edit" data-id="${esc(s.id)}">수정</button>
-          <button type="button" class="stm-btn stm-sm stm-danger" data-stm="del" data-id="${esc(s.id)}">삭제</button></td>
-      </tr>`).join('') + '</tbody></table>';
+    const showMgr = S.mgr !== 'mine';
+    const item = s => {
+      const o = S.vo && S.vo[s.id];
+      const tags = (!s.hasPin && s.status !== '휴원' ? '<span class="stm-tag warn">PIN</span>' : '') +
+        (open_(s) >= 2 ? `<span class="stm-tag warn">미완 ${open_(s)}</span>` : '') +
+        (o && o.streak ? `<span class="stm-tag fire">🔥${o.streak}</span>` : '');
+      const sub = [s.id, showMgr ? (s.managerId ? mgrName(s.managerId) : '담당 없음') : '', s.memo].filter(Boolean).join(' · ');
+      return `<div class="stm-st${s.id === S.cur ? ' on' : ''}${s.status === '휴원' ? ' off' : ''}" data-stm-open="${esc(s.id)}">
+        <input type="checkbox" data-stm-pick="${esc(s.id)}" ${S.sel.has(s.id) ? 'checked' : ''} aria-label="${esc(s.name)} 선택">
+        <span class="stm-av">${esc(String(s.name || '?').slice(0, 1))}</span>
+        <span class="stm-st-t"><b>${esc(s.name)}</b>${tags}<small title="${esc(sub)}">${esc(sub)}</small></span></div>`;
+    };
+    let html;
+    if (!S.status) {
+      const on = list.filter(s => s.status !== '휴원'), off = list.filter(s => s.status === '휴원');
+      html = (on.length ? `<div class="stm-grp">재원 · ${on.length}</div>` + on.map(item).join('') : '') +
+        (off.length ? `<div class="stm-grp">휴원 · ${off.length}</div>` + off.map(item).join('') : '');
+    } else html = list.map(item).join('');
+    $('stmList').innerHTML = html;
     renderBulk();
+  }
+
+  /* ---------- 오른쪽: 학생 카드 ---------- */
+  const md = d => d ? `${+d.slice(5, 7)}/${+d.slice(8, 10)}` : '';
+  function renderMain() {
+    const box = $('stmMain');
+    if (!box) return;
+    const d = S.data;
+    if (!d) { box.innerHTML = ''; return; }
+    const s = d.students.find(x => x.id === S.cur);
+    if (!s) { box.innerHTML = '<div class="stm-card stm-empty">👈 왼쪽에서 학생을 고르면 학생 카드가 보입니다.</div>'; return; }
+    loadDetail(s.id);
+    const det = S.det.get(s.id) || { loading: true };
+    const x = det.data;
+    const o = S.vo ? (S.vo[s.id] || {}) : null;
+    const off = s.status === '휴원';
+    const pct = o && o.words ? Math.round(o.memorized / o.words * 100) : 0;
+    const acc = x && x.acc.total ? Math.round(x.acc.correct / x.acc.total * 100) : null;
+    const wait = '<span class="stm-muted">…</span>';
+    const stat = (v, t, cls) => `<div class="stm-stat"><b${cls ? ` class="${cls}"` : ''}>${v}</b><span>${t}</span></div>`;
+    const dots = o && Array.isArray(o.d7) ? `<span class="stm-dots">${o.d7.map(v => `<i class="${v ? 'on' : ''}${v && v[2] ? ' t' : ''}"></i>`).join('')}</span>` : '';
+    const recent = det.err ? `<div class="stm-err">${esc(det.err)} <button type="button" class="stm-btn stm-sm" data-stm="det-retry">다시</button></div>`
+      : !x ? '<div class="stm-muted">불러오는 중...</div>'
+      : !x.recent.length ? '<div class="stm-muted">아직 받은 과제가 없습니다.</div>'
+      : '<div class="stm-asg">' + x.recent.map(a => {
+          const sc = a.correct !== null && a.total ? `<b class="${a.correct / a.total < 0.6 ? 'bad' : ''}">${a.correct}/${a.total}</b>` : a.done ? '<b>완료</b>' : '<span class="stm-tag warn">안 끝냄</span>';
+          return `<div class="stm-asg-row"><span class="stm-muted">${md(a.date)}</span><span class="t" title="${esc(a.title)}">${a.weekly ? '<span class="stm-tag blue">주간</span>' : ''}${esc(a.title)}</span>${sc}</div>`;
+        }).join('') + '</div>';
+    box.innerHTML = `
+      <div class="stm-card stm-prof">
+        <span class="stm-av big">${esc(String(s.name || '?').slice(0, 1))}</span>
+        <div class="stm-prof-t"><div class="stm-nm">${esc(s.name)} ${off ? '<span class="stm-chip stm-chip-off">휴원</span>' : '<span class="stm-chip">재원</span>'}</div>
+          <div class="stm-muted"><span class="stm-mono">${esc(s.id)}</span> · 담당 ${s.managerId ? esc(mgrName(s.managerId)) + ' 선생님' : '없음'}${s.memo ? ' · ' + esc(s.memo) : ''}</div></div>
+        <span class="stm-sp"></span><button type="button" class="stm-btn" data-stm="edit" data-id="${esc(s.id)}">✏️ 정보 수정</button>
+      </div>
+      <div class="stm-card"><h4>이번 주 한눈에 <span class="stm-muted">최근 7일</span></h4>
+        <div class="stm-stats">
+          ${stat(x ? `${x.week.done} / ${x.week.total}` : wait, '이번 주 과제 완료')}
+          ${stat(x ? (acc !== null ? acc + '%' : '-') : wait, '최근 과제 5개 정답률', acc !== null && acc < 60 ? 'bad' : '')}
+          ${stat(o ? (o.streak ? `🔥 ${o.streak}일` : '0일') : (S.voErr ? '-' : wait), `단어 연속 공부${o && o.words ? ` · 외움 ${pct}%` : ''}`, 'fire')}
+          ${stat(Number(s.points || 0).toLocaleString(), '포인트')}
+        </div>
+        <div class="stm-row stm-sub">${dots ? `<span class="stm-muted">최근 7일 단어</span>${dots}` : ''}<span class="stm-sp"></span>
+          <span class="stm-muted">${s.lastAsg ? '마지막 과제 ' + md(s.lastAsg) : '받은 과제 없음'}${x && x.weekly30 ? ` · 최근 30일 주간평가 ${x.weekly30}회` : ''}</span></div>
+      </div>
+      <div class="stm-card"><h4>최근 과제</h4>${recent}</div>
+      <div class="stm-card"><h4>바로 가기 <span class="stm-muted">이 학생을 고른 채로 열립니다</span></h4>
+        <div class="stm-links">
+          <button type="button" class="stm-btn" data-stm="go" data-go="hist">📋 배부기록${s.asgTotal ? ` (과제 ${s.asgTotal}개)` : ''}</button>
+          <button type="button" class="stm-btn" data-stm="go" data-go="vocab">📖 단어장${o && o.words ? ` (${o.words}개)` : ''}</button>
+          <button type="button" class="stm-btn" data-stm="go" data-go="create" ${off ? 'disabled title="휴원 학생에게는 과제를 낼 수 없습니다."' : ''}>✏️ 과제 내기</button>
+          <button type="button" class="stm-btn" data-stm="go" data-go="weekly" ${off ? 'disabled title="휴원 학생에게는 주간평가를 낼 수 없습니다."' : ''}>🗓 주간평가 출제</button>
+        </div>
+      </div>
+      <div class="stm-card"><h4>계정</h4>
+        <dl class="stm-kv">
+          <dt>로그인 ID</dt><dd class="stm-mono">${esc(s.id)}</dd><dd class="stm-muted">바꿀 수 없음</dd>
+          <dt>로그인 PIN</dt><dd>${s.hasPin ? '✅ 등록됨' : '⬜ 아직 없음 <span class="stm-muted">(처음 로그인할 때 정합니다)</span>'}</dd>
+            <dd>${s.hasPin ? `<button type="button" class="stm-btn stm-sm" data-stm="pin-reset" data-id="${esc(s.id)}">PIN 초기화</button>` : ''}</dd>
+          <dt>메모</dt><dd>${s.memo ? esc(s.memo) : '<span class="stm-muted">없음</span>'}</dd><dd><button type="button" class="stm-btn stm-sm" data-stm="edit" data-id="${esc(s.id)}">수정</button></dd>
+        </dl>
+      </div>
+      <div class="stm-card stm-danger-card"><h4>휴원 · 삭제</h4>
+        <div class="stm-row"><span class="stm-muted">${off ? '다시 다니면 재원으로 바꾸세요. 기록이 그대로 이어집니다.' : '잠시 쉬면 휴원(로그인·출제에서 빠지고 기록은 남음), 그만두면 삭제.'}</span><span class="stm-sp"></span>
+          <button type="button" class="stm-btn" data-stm="toggle-off" data-id="${esc(s.id)}">${off ? '재원으로' : '휴원으로'}</button>
+          <button type="button" class="stm-btn stm-danger" data-stm="del" data-id="${esc(s.id)}">삭제…</button></div>
+      </div>`;
+  }
+
+  /* ---------- 바로 가기: 다른 화면을 이 학생으로 열기 ---------- */
+  function go(kind) {
+    const s = S.data && S.data.students.find(x => x.id === S.cur);
+    if (!s || typeof routeTo !== 'function') return;
+    const stu = { id: s.id, name: s.name };
+    const ensureOpt = sel => {
+      if (sel && ![...sel.options].some(o => o.value === s.id)) {
+        const op = document.createElement('option'); op.value = s.id; op.textContent = `${s.name} (${s.id})`; op.setAttribute('data-name', s.name); sel.appendChild(op);
+      }
+    };
+    if (kind === 'hist') {
+      try { HS_WANT = 'id:' + s.id; HS_CUR = HS_WANT; HS_FILTER = 'all'; } catch (e) {}
+      const q = $('hsSearch'); if (q) q.value = '';
+      routeTo('admin-history');
+      if (typeof setHistView === 'function') setHistView('student');
+    } else if (kind === 'vocab') {
+      if (typeof AV !== 'undefined') AV.openNext = stu;
+      routeTo('admin-vocab');
+    } else if (kind === 'create') {
+      routeTo('admin-create');
+      ensureOpt($('targetStudentSelect'));
+      if (typeof setMakerStudents === 'function') setMakerStudents([stu]);
+    } else if (kind === 'weekly') {
+      routeTo('weekly');
+      const sel = $('weeklyStudentSelect');
+      ensureOpt(sel);
+      if (sel && sel.value !== s.id) { sel.value = s.id; sel.dispatchEvent(new Event('change')); }
+    }
   }
   function renderBulk() {
     const bar = $('stmBulk');
@@ -134,10 +285,8 @@ window.STM = (function () {
     if (!n) return;
     const d = S.data;
     bar.innerHTML = `<b>${n}명 선택</b>
-      <span class="stm-sep"></span>
-      <label>담당 바꾸기 <select id="stmBulkMgr"><option value="">(담당 없음)</option>${d.managers.map(m => `<option value="${esc(m.id)}"${m.id === d.me.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
+      <label>담당 <select id="stmBulkMgr"><option value="">(담당 없음)</option>${d.managers.map(m => `<option value="${esc(m.id)}"${m.id === d.me.id ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select></label>
       <button type="button" class="stm-btn stm-sm" data-stm="bulk-mgr">적용</button>
-      <span class="stm-sep"></span>
       <button type="button" class="stm-btn stm-sm" data-stm="bulk-off">휴원으로</button>
       <button type="button" class="stm-btn stm-sm" data-stm="bulk-on">재원으로</button>
       <button type="button" class="stm-btn stm-sm stm-ghost" data-stm="bulk-clear">선택 해제</button>`;
@@ -205,8 +354,9 @@ window.STM = (function () {
     const run = () => busy(btn, call('adminResetStudentPin', [auth(), s.id])).then(() => {
       s.hasPin = false;
       toast(`${s.name} 학생의 PIN을 초기화했습니다. 다음 로그인 때 새로 정합니다.`);
-      editDialog(s.id);
-    }).catch(e => { $('stmFErr').textContent = e.message; });
+      if (!$('stmModal').hidden) editDialog(s.id);
+      render();
+    }).catch(e => { if (!$('stmModal').hidden && $('stmFErr')) $('stmFErr').textContent = e.message; else alertMsg(e.message); });
     const msg = `${esc(s.name)} 학생의 PIN을 초기화할까요?<br>로그인 유지 중인 기기도 로그아웃되고, 다음 로그인 때 PIN을 새로 정합니다.`;
     if (typeof showCustomConfirm === 'function') showCustomConfirm(msg, run);
     else if (confirm(msg.replace('<br>', '\n'))) run();
@@ -340,10 +490,9 @@ window.STM = (function () {
     page.addEventListener('change', e => {
       const t = e.target;
       if (t.id === 'stmMgr') { S.mgr = t.value; render(); }
-      if (t.id === 'stmStatus') { S.status = t.value; render(); }
       if (t.id === 'stmPasteMgr') renderPaste();
-      if (t.dataset.stmPick != null) { t.checked ? S.sel.add(t.dataset.stmPick) : S.sel.delete(t.dataset.stmPick); render(); }
-      if (t.dataset.stmAll != null) { visible().forEach(s => t.checked ? S.sel.add(s.id) : S.sel.delete(s.id)); render(); }
+      if (t.dataset.stmPick != null) { t.checked ? S.sel.add(t.dataset.stmPick) : S.sel.delete(t.dataset.stmPick); renderList(); }
+      if (t.dataset.stmAll != null) { visible().forEach(s => t.checked ? S.sel.add(s.id) : S.sel.delete(s.id)); renderList(); }
       if (t.name === 'stmDelMode') { const on = t.value === 'all'; $('stmDelConfirm').hidden = !on; if (on) $('stmDelName').focus(); $('stmDelErr').textContent = ''; }
     });
     page.addEventListener('keydown', e => {
@@ -352,6 +501,19 @@ window.STM = (function () {
     });
     page.addEventListener('click', e => {
       if (e.target.id === 'stmModal') { closeModal(); return; }
+      const st = e.target.closest('[data-stm-status]');
+      if (st) { S.status = st.dataset.stmStatus; renderFilters(); render(); return; }
+      const fl = e.target.closest('[data-stm-flag]');
+      if (fl) { S.flag = S.flag === fl.dataset.stmFlag ? '' : fl.dataset.stmFlag; render(); return; }
+      const row = e.target.closest('[data-stm-open]');
+      if (row && !e.target.closest('input')) {
+        S.cur = row.dataset.stmOpen;
+        document.querySelectorAll('#stmList .stm-st').forEach(x => x.classList.toggle('on', x === row));
+        renderMain();
+        const m = $('stmMain'); if (m) m.scrollTop = 0;
+        if (window.innerWidth <= 900 && m) m.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return;
+      }
       const b = e.target.closest('[data-stm]');
       if (!b || b.disabled) return;
       const a = b.dataset.stm;
@@ -369,10 +531,19 @@ window.STM = (function () {
       else if (a === 'bulk-off') bulk(b, { status: '휴원' }, '휴원으로 바꿨습니다');
       else if (a === 'bulk-on') bulk(b, { status: '재원' }, '재원으로 바꿨습니다');
       else if (a === 'bulk-clear') { S.sel.clear(); render(); }
+      else if (a === 'go') go(b.dataset.go);
+      else if (a === 'det-retry') { loadDetail(S.cur, true); renderMain(); }
+      else if (a === 'toggle-off') {
+        const s = S.data.students.find(x => x.id === b.dataset.id); if (!s) return;
+        const toOff = s.status !== '휴원';
+        busy(b, call('adminUpdateStudents', [auth(), [s.id], { status: toOff ? '휴원' : '재원' }])).then(() => {
+          toast(`${s.name} 학생을 ${toOff ? '휴원' : '재원'}으로 바꿨습니다.`); load();
+        }).catch(e => alertMsg(e.message));
+      }
     });
   }
 
   // 다른 관리자로 다시 로그인하면 화면을 비웁니다.
-  function reset() { S.data = null; S.sel.clear(); S.mgr = 'mine'; S.q = ''; const p = $('studentsPage'); if (p) { p.innerHTML = ''; delete p.dataset.ready; } }
+  function reset() { S.data = null; S.sel.clear(); S.mgr = 'mine'; S.q = ''; S.flag = ''; S.cur = ''; S.det.clear(); S.vo = null; const p = $('studentsPage'); if (p) { p.innerHTML = ''; delete p.dataset.ready; } }
   return { open: open, reset: reset };
 })();

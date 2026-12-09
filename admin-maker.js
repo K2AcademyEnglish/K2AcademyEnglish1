@@ -1420,6 +1420,7 @@ let HIST_VIEW = _hsPref('k2_hist_view', 'student') === 'table' ? 'table' : 'stud
 let HS_SORT = _hsPref('k2_hs_sort', 'due') === 'name' ? 'name' : 'due';
 let HS_FILTER = 'all';          // all | open | weekly
 let HS_CUR = '';                // 고른 학생 키
+let HS_WANT = '';               // 다른 화면(학생 관리)에서 '이 학생 배부기록'으로 왔을 때: 목록이 오면 이 학생을 고릅니다
 const HS_OPEN = new Set();      // 문항별 결과를 펼친 과제 ID
 const HS_RESULT = new Map();    // 과제 ID → {cells:[...]} | {loading:true} | {error}
 let HS_SIG = '';                // 결과 캐시를 비울지 판단하는 기록 서명
@@ -1498,6 +1499,11 @@ function renderHistStudentList() {
   let list = _hsStudents();
   const byName = (a, b) => a.name.localeCompare(b.name, 'ko');
   list.sort(HS_SORT === 'name' ? byName : (a, b) => (b.open - a.open) || (b.oldest - a.oldest) || byName(a, b));
+  if (HS_WANT && list.length) {
+    if (list.some(s => s.key === HS_WANT)) { HS_CUR = HS_WANT; HS_FILTER = 'all'; }
+    else showToast('이 학생은 최근 3개월 배부 기록이 없습니다. 위쪽 [전부 불러오기]를 눌러 보세요.', 'info');
+    HS_WANT = '';
+  }
   if (!list.some(s => s.key === HS_CUR)) HS_CUR = list.length ? list[0].key : '';
   const shown = q ? list.filter(s => s.name.toLowerCase().includes(q)) : list;
   if (!list.length) {

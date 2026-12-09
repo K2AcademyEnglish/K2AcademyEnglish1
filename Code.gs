@@ -73,7 +73,7 @@ const PUBLIC_API_ = new Set([
   'pointsKick',
   // 학생 관리 (관리자: 비밀번호 인증 필요)
   'adminListStudents', 'adminAddStudents', 'adminUpdateStudent', 'adminUpdateStudents', 'adminStudentDataSummary', 'adminDeleteStudent',
-  'adminResetStudentPin'
+  'adminResetStudentPin', 'adminStudentDetail'
 ]);
 
 // 관리자만 쓸 수 있는 기존 기능: 요청에 담긴 관리자 인증(auth)을 확인한 뒤에만 실행합니다.
@@ -4670,6 +4670,42 @@ function adminListStudents(auth) {
         points: bal[m.id] || 0, asgTotal: a.total, asgDone: a.done, lastAsg: a.last };
     }).sort((x, y) => x.name.localeCompare(y.name))
   };
+}
+
+// 학생 관리 > 학생 카드: 한 학생의 최근 과제(읽기 전용). '과제' 시트 J열=푼 문항 수, K열=맞힌 문항 수.
+// → { recent:[{date,title,total,answered,correct,done,weekly}] (최근 8개), week:{total,done}, weekly30, acc:{correct,total} (채점된 최근 5개) }
+function adminStudentDetail(auth, id) {
+  _requireManager_(auth);
+  id = String(id || '').trim();
+  if (!id) throw new Error('학생을 골라 주십시오.');
+  const out = { recent: [], week: { total: 0, done: 0 }, weekly30: 0, acc: { correct: 0, total: 0 }, asgTotal: 0 };
+  const sh = _logSS().getSheetByName('과제');
+  if (!sh || sh.getLastRow() < 2) return out;
+  const tz = Session.getScriptTimeZone();
+  const width = Math.min(11, sh.getMaxColumns());
+  const all = sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues();
+  const mine = all.filter(r => String(r[7] || '').trim() === id);
+  out.asgTotal = mine.length;
+  if (!mine.length) return out;
+  const now = Date.now(), wk = now - 7 * 86400000, m30 = now - 30 * 86400000;
+  let graded = 0;
+  mine.slice(-60).reverse().forEach(r => {
+    const t = new Date(r[1]).getTime();
+    const done = String(r[6]).trim() === '완료';
+    const weekly = String(r[8] || '').trim().toUpperCase() === 'TRUE';
+    const total = parseInt(r[4], 10) || 0;
+    const answered = r.length > 9 && r[9] !== '' ? parseInt(r[9], 10) : null;
+    const correct = r.length > 10 && r[10] !== '' ? parseInt(r[10], 10) : null;
+    if (!isNaN(t) && t >= wk) { out.week.total++; if (done) out.week.done++; }
+    if (weekly && !isNaN(t) && t >= m30) out.weekly30++;
+    if (graded < 5 && correct !== null && answered) { graded++; out.acc.correct += correct; out.acc.total += total || answered; }
+    if (out.recent.length < 8) {
+      let d = '';
+      try { d = Utilities.formatDate(new Date(r[1]), tz, 'yyyy-MM-dd'); } catch (e) { d = String(r[1] || '').slice(0, 10); }
+      out.recent.push({ date: d, title: String(r[3] || ''), total: total, answered: answered, correct: correct, done: done, weekly: weekly });
+    }
+  });
+  return out;
 }
 
 // 학생 추가(여러 명). list = [{id, name, managerId, status, memo}]  → { added:[id], skipped:[{id, reason}] }
