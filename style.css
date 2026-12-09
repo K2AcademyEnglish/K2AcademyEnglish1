@@ -2914,3 +2914,82 @@ html body #adminHistoryView button.hs-gridtog { width: auto; height: auto; margi
   html body #adminHistoryView #hsSearch { font-size: 16px !important; padding: 8px 10px !important; }
   #adminHistoryView .hs-acts { margin-left: 0; width: 100%; flex-wrap: wrap; }
 }
+
+/* ===================== 단어장조회: 학생별 대시보드 (시안 B, 선생님 전용 #vocabPage.av-on) ===================== */
+#vocabPage .av-only, #vocabPage .av-selbar { display: none; }
+#vocabPage.av-on { max-width: var(--panel-wide-width); }
+#vocabPage.av-on .av-only { display: inline-flex; }
+html body #vocabPage.av-on.panel button.vp-tab.av-only { display: inline-flex !important; align-items: center; }
+html body #vocabPage.panel button.vp-tab.av-only { display: none !important; }
+#vocabPage.av-on #vocabStats { display: none !important; }
+#vocabPage.av-on .av-lay { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
+#vocabPage .av-main { min-width: 0; }
+#vocabPage .av-side { position: sticky; top: 70px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px; background: #fff; max-height: calc(100vh - 100px); overflow: auto; }
+#vocabPage #avSearch { width: 100%; margin: 0 0 8px; height: 36px; padding: 0 10px; font-size: 14px; border: 1px solid #cbd5e1; border-radius: 8px; box-sizing: border-box; }
+html body #vocabPage .av-seg { display: inline-flex; background: #f1f5f9; border-radius: 9px; padding: 3px; gap: 2px; }
+#vocabPage .av-side .av-seg { display: flex; margin-bottom: 8px; }
+html body #vocabPage.panel .av-seg button { flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 5px 10px !important; border: 0 !important; background: transparent !important; color: #475569 !important; font-size: 12.5px !important; font-weight: 700; border-radius: 7px !important; box-shadow: none !important; white-space: nowrap; }
+html body #vocabPage.panel .av-seg button.on { background: #fff !important; color: #003755 !important; box-shadow: 0 1px 3px rgba(15,23,42,.14) !important; }
+html body #vocabPage.panel button.av-st { display: flex !important; align-items: center; gap: 10px; width: 100% !important; height: auto !important; margin: 0 !important; padding: 8px 9px !important; border: 0 !important; border-radius: 9px !important; background: transparent !important; color: #0f172a !important; text-align: left; box-shadow: none !important; font-size: 13px !important; }
+html body #vocabPage.panel button.av-st:hover { background: #f1f5f9 !important; }
+html body #vocabPage.panel button.av-st.on { background: #e6f1f7 !important; }
+#vocabPage .av-av { width: 32px; height: 32px; flex-shrink: 0; border-radius: 50%; background: #dbe7f0; color: #003755; font-weight: 800; font-size: 13px; display: grid; place-items: center; }
+#vocabPage .av-av.big { width: 46px; height: 46px; font-size: 18px; }
+#vocabPage .av-st-t { display: flex; flex-direction: column; min-width: 0; flex: 1; gap: 1px; }
+#vocabPage .av-st-t b { font-size: 14px; }
+#vocabPage .av-st-t small { font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#vocabPage .av-st-t small.stale { color: #b45309; }
+#vocabPage .av-bar { display: block; height: 4px; border-radius: 99px; background: #e2e8f0; overflow: hidden; margin-top: 3px; }
+#vocabPage .av-bar i { display: block; height: 100%; background: #22c55e; }
+#vocabPage .av-note { font-size: 12px; color: #64748b; padding: 8px 4px 2px; line-height: 1.5; }
+#vocabPage .av-head { border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; margin-bottom: 10px; }
+#vocabPage .av-pick-hint { padding: 40px 16px; text-align: center; color: #64748b; font-size: 15px; }
+#vocabPage .av-head-top { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; padding: 14px 18px; }
+#vocabPage .av-head-t { min-width: 0; }
+#vocabPage .av-name { font-size: 20px; font-weight: 800; color: #0f172a; }
+#vocabPage .av-name small { font-size: 12.5px; font-weight: 600; color: #64748b; margin-left: 4px; }
+#vocabPage .av-head-p { margin-top: 4px; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; font-size: 12px; }
+#vocabPage .av-pill { font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+#vocabPage .av-pill.ok { background: #dcfce7; color: #15803d; }
+#vocabPage .av-pill.ing { background: #e0f2fe; color: #0369a1; }
+#vocabPage .av-muted { color: #64748b; }
+#vocabPage .av-stale { color: #b45309; font-weight: 700; }
+#vocabPage .av-kpi { display: flex; gap: 22px; margin-left: auto; }
+#vocabPage .av-kpi > div { text-align: center; }
+#vocabPage .av-kpi b { display: block; font-size: 19px; color: #003755; }
+#vocabPage .av-kpi span { font-size: 11.5px; color: #64748b; }
+#vocabPage .av-chart { padding: 10px 18px 12px; border-top: 1px solid #e2e8f0; }
+#vocabPage .av-chart-h { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 13px; }
+#vocabPage .av-sp { flex: 1; }
+#vocabPage .av-lg { font-size: 11.5px; color: #64748b; display: inline-flex; align-items: center; gap: 4px; }
+#vocabPage .av-lg i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-left: 6px; }
+#vocabPage .av-lg i.a, #vocabPage .av-cols i.a { background: #7fb2cf; }
+#vocabPage .av-lg i.m, #vocabPage .av-cols i.m { background: #22c55e; }
+#vocabPage .av-cols { display: flex; align-items: flex-end; gap: 4px; height: 64px; }
+#vocabPage .av-cols > div { flex: 1; height: 100%; display: flex; flex-direction: column-reverse; justify-content: flex-start; gap: 1px; background: #f8fafc; border-radius: 3px; }
+#vocabPage .av-cols i { display: block; border-radius: 2px; }
+#vocabPage .av-cols-x { display: flex; gap: 4px; margin-top: 3px; }
+#vocabPage .av-cols-x span { flex: 1; text-align: center; font-size: 10px; color: #94a3b8; white-space: nowrap; }
+#vocabPage .av-chart-msg { font-size: 12.5px; color: #64748b; padding: 18px 0; text-align: center; }
+html body #vocabPage.panel button.av-link { width: auto !important; height: auto !important; margin: 0 0 0 4px !important; padding: 2px 9px !important; font-size: 12px !important; border: 1px solid #cbd5e1 !important; background: #fff !important; color: #003755 !important; border-radius: 999px !important; }
+#vocabPage .av-group { align-items: center; gap: 5px; font-size: 13px; color: #334155; cursor: pointer; white-space: nowrap; }
+#vocabPage .av-group input { width: 16px; height: 16px; margin: 0; accent-color: #003755; }
+#vocabPage .av-pick { display: inline-flex; align-items: center; margin-right: 6px; vertical-align: middle; cursor: pointer; padding: 4px; }
+#vocabPage .av-pick input { width: 16px; height: 16px; margin: 0; accent-color: #003755; cursor: pointer; }
+#vocabPage.av-on .vw-num { display: flex; align-items: center; justify-content: flex-start; gap: 0; }
+#vocabPage.av-on .vw-head, #vocabPage.av-on .vw-row { grid-template-columns: 68px minmax(0, 1fr) 64px; }
+#vocabPage .av-date { padding: 6px 12px; font-size: 12px; font-weight: 800; color: #003755; background: #f1f6fa; border: 1px solid #e5e7eb; border-top: 0; }
+#vocabPage .av-date span { font-weight: 600; color: #64748b; margin-left: 4px; }
+#vocabPage.av-on .av-selbar { position: sticky; top: 0; z-index: 31; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 8px; padding: 8px 12px; border-radius: 10px; background: #003755; color: #fff; font-size: 13px; }
+html body #vocabPage.panel .av-selbar button { width: auto !important; height: 32px !important; margin: 0 !important; padding: 0 11px !important; font-size: 12.5px !important; font-weight: 700; border-radius: 8px !important; background: transparent !important; color: #fff !important; border: 1px solid rgba(255,255,255,.45) !important; box-shadow: none !important; white-space: nowrap; }
+html body #vocabPage.panel .av-selbar button.w { background: #fff !important; color: #003755 !important; border-color: #fff !important; }
+html body #vocabPage.panel .av-selbar button.x { border: 0 !important; opacity: .8; }
+html body #vocabPage.panel .av-selbar button:disabled { opacity: .4; cursor: default; }
+@media screen and (min-width: 721px) {
+  #vocabPage.av-on .vw-head, #vocabPage.av-on .vw-row { grid-template-columns: 68px minmax(0, 30%) minmax(0, 1fr) 64px; }
+}
+@media screen and (max-width: 900px) {
+  #vocabPage.av-on .av-lay { grid-template-columns: minmax(0, 1fr); }
+  #vocabPage .av-side { position: static; max-height: 240px; }
+  #vocabPage .av-kpi { margin-left: 0; width: 100%; justify-content: space-around; }
+}

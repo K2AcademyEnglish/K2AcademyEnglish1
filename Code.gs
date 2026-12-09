@@ -42,7 +42,7 @@ const PUBLIC_API_ = new Set([
   'ping',
   // 단어장
   'getVocabulary', 'addWordToFormAndSheet', 'editWord', 'deleteWord', 'setWordMemorized', 'setWordsMemorized',
-  'getTypoCorrections', 'getWordTranslation', 'getDailyLogs', 'getConfusingWordsFromSheet',
+  'getTypoCorrections', 'getWordTranslation', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview',
   // 문제 풀이 / 오답 / 과제(학생)
   'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'logAttempt',
   'getWrongStats', 'getWrongNote', 'getAllMyAssignments', 'loadRetryData', 'getAssignmentResult',
@@ -83,7 +83,7 @@ const ADMIN_API_ = new Set([
   'getAllAssignmentsForAdmin', 'getRecentAssignmentsForStudent',
   'loadWeeklyStudentBundle', 'updateMasterIndex', 'getWeeklyReportData',
   'getQuestionMetaIndex', 'getStudentQuestionStats', 'loadWeeklyStudentStats', 'getAssignmentResult',
-  'deleteWord',
+  'deleteWord', 'getVocabOverview',
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
   'qbGetBooks', 'qbSaveBooks',
   'deleteAssignments', 'adminCompleteAssignments'
@@ -780,6 +780,70 @@ function getDailyLogs(studentObjOrName, sinceDate) {
     });
   }
   return logs;
+}
+
+// [선생님] 단어장조회 왼쪽 학생 목록용 요약: 학생마다 단어 수 · 외운 수 · 마지막 활동일 · 최근 7일 추가/외움 수.
+// 읽기만 합니다(시트 이름 바꾸기 등 쓰기 없음). 5분 동안 캐시합니다.
+function getVocabOverview(students) {
+  _guardDirect_();
+  const list = (Array.isArray(students) ? students : []).filter(s => s && s.id).slice(0, 300)
+    .map(s => ({ id: String(s.id).trim(), name: String(s.name || '').trim() }));
+  const cache = CacheService.getScriptCache();
+  const key = 'VOCAB_OV_' + Utilities.base64EncodeWebSafe(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, JSON.stringify(list)));
+  const hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
+  const tz = Session.getScriptTimeZone();
+  const sheets = ss.getSheets();
+  const byName = new Map(sheets.map(sh => [sh.getName(), sh]));
+  const out = {};
+  list.forEach(st => {
+    const r = { words: 0, memorized: 0, last: '', add7: 0, memo7: 0 };
+    out[st.id] = r;
+    let sh = byName.get(st.id + '(' + st.name + ')');
+    if (!sh) {   // 이름을 바꾼 학생: "ID(" 로 시작하는 옛 시트 중 가장 긴 것
+      const pre = st.id + '(';
+      const old = sheets.filter(x => { const n = x.getName(); return n.indexOf(pre) === 0 && n.charAt(n.length - 1) === ')'; });
+      old.sort((a, b) => b.getLastRow() - a.getLastRow());
+      sh = old[0];
+    }
+    if (!sh) return;
+    const last = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 1);
+    if (last < 2) return;
+    r.words = last - 1;
+    const memoCol = sh.getRange(1, 1, 1, lastCol).getValues()[0].indexOf('외움') + 1;
+    if (memoCol) r.memorized = sh.getRange(2, memoCol, last - 1, 1).getValues().filter(v => v[0] === 'O').length;
+  });
+  // 기록 시트는 한 번만 읽어 학생별로 모읍니다. (ID가 비어 있는 예전 기록은 이름으로 맞춤)
+  const log = ss.getSheetByName(VOCAB_LOG_SHEET);
+  if (log && log.getLastRow() > 1) {
+    const lastCol = log.getLastColumn();
+    const h = log.getRange(1, 1, 1, lastCol).getValues()[0].map(x => String(x || '').trim());
+    const ti = h.indexOf('타임스탬프'), ni = h.indexOf('이름'), yi = h.indexOf('기록유형'), ii = h.indexOf(VOCAB_LOG_ID_HEADER);
+    if (ti !== -1 && ni !== -1) {
+      const ids = new Set(list.map(s => s.id));
+      const nameToId = new Map();
+      list.forEach(s => { if (s.name && !nameToId.has(s.name)) nameToId.set(s.name, s.id); });
+      const since = Utilities.formatDate(new Date(Date.now() - 6 * 86400000), tz, 'yyyy-MM-dd');
+      log.getRange(2, 1, log.getLastRow() - 1, lastCol).getValues().forEach(row => {
+        const rid = ii !== -1 ? String(row[ii] == null ? '' : row[ii]).trim() : '';
+        const id = rid ? (ids.has(rid) ? rid : '') : (nameToId.get(String(row[ni] || '').trim()) || '');
+        if (!id) return;
+        const t = row[ti];
+        const d = t instanceof Date ? Utilities.formatDate(t, tz, 'yyyy-MM-dd') : String(t || '').substring(0, 10);
+        if (!d) return;
+        const r = out[id];
+        if (d > r.last) r.last = d;
+        if (d >= since) {
+          const a = yi !== -1 ? String(row[yi] || '').trim() : 'add';
+          if (a === 'add') r.add7++; else if (a === 'memorize') r.memo7++;
+        }
+      });
+    }
+  }
+  const res = { ok: true, at: Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'), students: out };
+  try { cache.put(key, JSON.stringify(res), 300); } catch (e) {}
+  return res;
 }
 
 // 단어 삭제 (선생님 전용: 단어장조회 화면에서 학생의 단어를 지울 때). user = 대상 학생 {id, name}

@@ -18,6 +18,240 @@ function vocabCorrectTypo(word){
 }
 let ADMIN_TARGET_VOCAB_USER = null;
 
+/* ===================== [선생님] 단어장조회: 학생별 대시보드 (시안 B) =====================
+ * 왼쪽: 학생 목록(getVocabOverview 요약: 단어 수 · 외운 비율 · 마지막 활동)
+ * 오른쪽: 학생 요약 + 최근 14/30일 추가·외움 막대(getDailyLogs) + 단어 표(날짜별 묶기 · 이번 주 추가 · 여러 단어 선택)
+ * 단어장 시트에는 날짜가 없어서, '기록' 시트의 add 기록으로 단어마다 추가한 날짜를 찾습니다.
+ */
+const AV = {
+  on: false,
+  sort: (function () { try { return localStorage.getItem('k2_av_sort') === 'name' ? 'name' : 'recent'; } catch (e) { return 'recent'; } })(),
+  group: (function () { try { return localStorage.getItem('k2_av_group') !== '0'; } catch (e) { return true; } })(),
+  days: 14,
+  ov: null, ovErr: '',
+  logs: new Map(),      // 학생 ID → { loading } | { dates: Map(단어→날짜), byDay: Map(날짜→{a,m}), last, err }
+  picked: new Set()     // 선택한 단어(소문자)
+};
+function _avDay(offset) {
+  const d = new Date(Date.now() + (offset || 0) * 86400000);
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+function _avAgo(date) {
+  if (!date) return '';
+  const n = Math.round((new Date(_avDay(0) + 'T00:00:00') - new Date(date + 'T00:00:00')) / 86400000);
+  return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전`;
+}
+function _avLog() { return ADMIN_TARGET_VOCAB_USER ? AV.logs.get(ADMIN_TARGET_VOCAB_USER.id) : null; }
+function avDatesReady() { const l = _avLog(); return !!(l && l.dates); }
+function avDateOf(x) { const l = _avLog(); return l && l.dates ? (l.dates.get(String(x.word || '').toLowerCase()) || '') : ''; }
+function avIsThisWeek(x) { const d = avDateOf(x); return !!d && d >= _avDay(-6); }
+
+function avSetMode(on) {
+  AV.on = !!on;
+  const page = document.getElementById('vocabPage');
+  if (page) page.classList.toggle('av-on', AV.on);
+  const side = document.getElementById('avSide'), head = document.getElementById('avHead');
+  if (side) side.style.display = AV.on ? '' : 'none';
+  if (head) head.style.display = AV.on ? '' : 'none';
+  const g = document.getElementById('avGroupDate');
+  if (g) g.checked = AV.group;
+  const st = document.getElementById('btnVocabStudy');
+  if (st) st.textContent = AV.on ? '📝 시험지 · 인쇄' : '📝 시험';
+  if (!AV.on && VP.filter === 'week') VP.filter = 'all';
+  if (!AV.on) { const bar = document.getElementById('avSelBar'); if (bar) bar.style.display = 'none'; }
+}
+function avSetSort(v) { AV.sort = v === 'name' ? 'name' : 'recent'; try { localStorage.setItem('k2_av_sort', AV.sort); } catch (e) {} avRenderList(); }
+function avSetGroup(on) { AV.group = !!on; try { localStorage.setItem('k2_av_group', AV.group ? '1' : '0'); } catch (e) {} renderVocabPage(true); }
+function avSetDays(n) { AV.days = n === 30 ? 30 : 14; avRenderHead(); }
+
+function avLoadOverview() {
+  if (!CURRENT_USER || !Array.isArray(MANAGED_STUDENTS) || !MANAGED_STUDENTS.length || typeof swrLoad !== 'function') return;
+  const user = CURRENT_USER;
+  swrLoad({
+    key: 'vocabOverview', scope: user.id, func: 'getVocabOverview',
+    args: [MANAGED_STUDENTS.map(s => ({ id: s.id, name: s.name }))],
+    guard: () => CURRENT_USER === user,
+    onData: res => { AV.ov = (res && res.students) || {}; AV.ovErr = ''; avRenderList(); avRenderHead(); },
+    onError: err => {
+      AV.ovErr = (typeof isMissingServerFunction === 'function' && isMissingServerFunction(err))
+        ? '서버(Code.gs)를 새 버전으로 배포하면 학생마다 단어 수·외운 비율이 표시됩니다.' : '학생별 요약을 불러오지 못했습니다.';
+      avRenderList();
+    }
+  });
+}
+
+function avLoadLogs(target, force) {
+  if (!target || !target.id) return;
+  const cur = AV.logs.get(target.id);
+  if (cur && !force && (cur.loading || cur.dates)) return;
+  AV.logs.set(target.id, { loading: true });
+  const user = CURRENT_USER;
+  gsCall('getDailyLogs', [target, '']).then(list => {
+    if (CURRENT_USER !== user) return;
+    const dates = new Map(), byDay = new Map();
+    let last = '';
+    (Array.isArray(list) ? list : []).forEach(l => {
+      const d = String(l.date || '').slice(0, 10);
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(d)) return;
+      if (d > last) last = d;
+      const day = byDay.get(d) || { a: 0, m: 0 };
+      if (l.action === 'memorize') day.m++;
+      else if (l.action === 'add' || !l.action) {
+        day.a++;
+        const k = String(l.word || '').trim().toLowerCase();
+        if (k && (!dates.has(k) || d > dates.get(k))) dates.set(k, d);   // 지웠다가 다시 넣은 단어는 마지막 날짜
+      }
+      byDay.set(d, day);
+    });
+    AV.logs.set(target.id, { dates, byDay, last });
+  }).catch(err => {
+    AV.logs.set(target.id, { err: String(err && err.message || err) });
+  }).finally(() => {
+    if (ADMIN_TARGET_VOCAB_USER && ADMIN_TARGET_VOCAB_USER.id === target.id) {
+      avRenderHead();
+      if (Array.isArray(VOCAB_CACHE)) renderVocabPage(true);
+    }
+  });
+}
+
+function avRenderList() {
+  const box = document.getElementById('avList');
+  if (!box || !AV.on) return;
+  document.querySelectorAll('#avSide [data-av-sort]').forEach(b => b.classList.toggle('on', b.dataset.avSort === AV.sort));
+  const q = ((document.getElementById('avSearch') || {}).value || '').trim().toLowerCase();
+  const ov = AV.ov || {};
+  let list = (Array.isArray(MANAGED_STUDENTS) ? MANAGED_STUDENTS : []).map(s => ({ id: s.id, name: s.name, o: ov[s.id] || null }));
+  const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'ko');
+  if (AV.sort === 'recent' && AV.ov) list.sort((a, b) => String((b.o && b.o.last) || '').localeCompare(String((a.o && a.o.last) || '')) || byName(a, b));
+  else list.sort(byName);
+  if (q) list = list.filter(s => String(s.name).toLowerCase().includes(q) || String(s.id).toLowerCase().includes(q));
+  const curId = ADMIN_TARGET_VOCAB_USER ? ADMIN_TARGET_VOCAB_USER.id : '';
+  box.innerHTML = list.length ? list.map(s => {
+    const o = s.o;
+    const pct = o && o.words ? Math.round(o.memorized / o.words * 100) : 0;
+    const sub = !AV.ov ? escapeHTML(s.id) : !o || !o.words ? '단어 없음' : `${o.words}개 · 외움 ${pct}%${o.last ? ' · ' + _avAgo(o.last) : ''}`;
+    const stale = o && o.last && o.last < _avDay(-6);
+    return `<button type="button" class="av-st${s.id === curId ? ' on' : ''}" data-av-id="${_escAttr(s.id)}">
+      <span class="av-av">${escapeHTML(String(s.name || '?').slice(0, 1))}</span>
+      <span class="av-st-t"><b>${escapeHTML(s.name)}</b><small${stale ? ' class="stale"' : ''}>${sub}</small>${o && o.words ? `<span class="av-bar"><i style="width:${pct}%"></i></span>` : ''}</span>
+    </button>`;
+  }).join('') : '<div class="av-note">찾는 학생이 없습니다.</div>';
+  box.querySelectorAll('.av-st').forEach(b => b.onclick = () => {
+    const sel = document.getElementById('adminVocabStudentSelect');
+    if (sel) sel.value = b.dataset.avId;
+    onAdminVocabStudentChange(b.dataset.avId);
+    if (window.innerWidth <= 900) { const m = document.querySelector('#vocabPage .av-main'); if (m) m.scrollIntoView({ behavior: 'smooth', block: 'start' }); }
+  });
+  const note = document.getElementById('avListNote');
+  if (note) note.textContent = AV.ovErr || (AV.ov ? '' : '학생별 요약을 불러오는 중...');
+}
+
+function avRenderHead() {
+  const box = document.getElementById('avHead');
+  if (!box || !AV.on) return;
+  const t = ADMIN_TARGET_VOCAB_USER;
+  if (!t) { box.innerHTML = '<div class="av-pick-hint">👈 왼쪽에서 학생을 고르면 단어장과 공부 기록이 보입니다.</div>'; return; }
+  const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : null;
+  const o = AV.ov && AV.ov[t.id];
+  const words = data ? data.length : (o ? o.words : 0);
+  const memo = data ? data.filter(x => x.memorized).length : (o ? o.memorized : 0);
+  const pct = words ? Math.round(memo / words * 100) : 0;
+  const lg = _avLog();
+  const since = _avDay(-6);
+  let add7 = '…', memo7 = '…', last = '', chart = '<div class="av-chart-msg">공부 기록을 불러오는 중...</div>';
+  if (lg && lg.err) chart = `<div class="av-chart-msg">공부 기록을 불러오지 못했습니다. <button type="button" class="av-link" onclick="avLoadLogs(ADMIN_TARGET_VOCAB_USER, true); avRenderHead();">다시</button></div>`;
+  if (lg && lg.byDay) {
+    add7 = 0; memo7 = 0;
+    lg.byDay.forEach((v, d) => { if (d >= since) { add7 += v.a; memo7 += v.m; } });
+    last = lg.last;
+    const days = [];
+    for (let i = AV.days - 1; i >= 0; i--) days.push(_avDay(-i));
+    const vals = days.map(d => lg.byDay.get(d) || { a: 0, m: 0 });
+    const max = Math.max(4, ...vals.map(v => v.a + v.m));
+    const lab = d => { const [, m, dd] = d.split('-'); return `${+m}/${+dd}`; };
+    const step = AV.days > 14 ? 5 : 2;
+    chart = `<div class="av-cols">${vals.map((v, i) => `<div title="${lab(days[i])} · 추가 ${v.a} · 외움 ${v.m}"><i class="m" style="height:${v.m / max * 100}%"></i><i class="a" style="height:${v.a / max * 100}%"></i></div>`).join('')}</div>
+      <div class="av-cols-x">${days.map((d, i) => `<span>${(days.length - 1 - i) % step === 0 ? lab(d) : ''}</span>`).join('')}</div>`;
+  }
+  if (!last && o) last = o.last;
+  box.innerHTML = `<div class="av-head-top">
+      <span class="av-av big">${escapeHTML(String(t.name || '?').slice(0, 1))}</span>
+      <div class="av-head-t"><div class="av-name">${escapeHTML(t.name || '')} <small>단어 ${words}개</small></div>
+        <div class="av-head-p"><span class="av-pill ok">외움 ${memo}</span><span class="av-pill ing">외우는 중 ${words - memo}</span>${last ? `<span class="${last < _avDay(-6) ? 'av-stale' : 'av-muted'}">마지막 활동 ${_avAgo(last)}</span>` : ''}</div></div>
+      <div class="av-kpi"><div><b>${pct}%</b><span>외운 비율</span></div><div><b>${typeof add7 === 'number' ? '+' + add7 : add7}</b><span>최근 7일 추가</span></div><div><b>${typeof memo7 === 'number' ? '+' + memo7 : memo7}</b><span>최근 7일 외움</span></div></div>
+    </div>
+    <div class="av-chart"><div class="av-chart-h"><b>최근 ${AV.days}일 활동</b><span class="av-lg"><i class="a"></i>추가 <i class="m"></i>외움</span><span class="av-sp"></span>
+      <span class="av-seg sm"><button type="button" class="${AV.days === 14 ? 'on' : ''}" onclick="avSetDays(14)">14일</button><button type="button" class="${AV.days === 30 ? 'on' : ''}" onclick="avSetDays(30)">30일</button></span></div>${chart}</div>`;
+}
+
+// 단어 줄 HTML (선생님: '추가한 날짜로 묶기'면 날짜 머리줄을 끼워 넣음)
+function avRowsHtml(all, shown) {
+  if (!AV.on || !AV.group || VP.sort === 'abc' || !avDatesReady()) return shown.map(_vpRowHtml).join('');
+  const cnt = new Map();
+  all.forEach(x => { const d = avDateOf(x); cnt.set(d, (cnt.get(d) || 0) + 1); });
+  let prev = null;
+  return shown.map(x => {
+    const d = avDateOf(x);
+    let h = '';
+    if (d !== prev) {
+      prev = d;
+      const wd = d ? '일월화수목금토'[new Date(d + 'T00:00:00').getDay()] : '';
+      h = `<div class="av-date">${d ? `${d.slice(5).replace('-', '/')} (${wd}) 추가` : '추가 날짜 기록 없음'} · ${cnt.get(d)}개${d ? ` <span>${_avAgo(d)}</span>` : ''}</div>`;
+    }
+    return h + _vpRowHtml(x);
+  }).join('');
+}
+
+function avRenderSelBar() {
+  const bar = document.getElementById('avSelBar');
+  if (!bar) return;
+  const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : [];
+  const have = new Set(data.map(x => String(x.word || '').toLowerCase()));
+  [...AV.picked].forEach(k => { if (!have.has(k)) AV.picked.delete(k); });
+  const n = AV.picked.size;
+  if (!AV.on || !n) { bar.style.display = 'none'; return; }
+  const items = data.filter(x => AV.picked.has(String(x.word || '').toLowerCase()));
+  const notDone = items.filter(x => !x.memorized).length, done = items.length - notDone;
+  bar.style.display = 'flex';
+  bar.innerHTML = `<b>${n}개 선택</b><span class="av-sp"></span>
+    <button type="button" data-av-sel="memo" ${notDone ? '' : 'disabled'}>✅ 외움 표시${notDone ? ` (${notDone})` : ''}</button>
+    <button type="button" data-av-sel="unmemo" ${done ? '' : 'disabled'}>외움 해제${done ? ` (${done})` : ''}</button>
+    <button type="button" data-av-sel="test" class="w">📝 이 단어로 시험지</button>
+    <button type="button" data-av-sel="del">🗑 삭제</button>
+    <button type="button" data-av-sel="clear" class="x">해제</button>`;
+  bar.onclick = e => {
+    const b = e.target.closest('[data-av-sel]');
+    if (!b || b.disabled) return;
+    const a = b.dataset.avSel;
+    if (a === 'clear') { AV.picked.clear(); renderVocabPage(true); return; }
+    if (a === 'test') { vocabStudyOpenSetup({ picked: true }); const box = _vtBox(); if (box) box.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    if (a === 'memo' || a === 'unmemo') {
+      const on = a === 'memo';
+      const target = items.filter(x => !!x.memorized !== on);
+      const user = getActiveVocabUser();
+      target.forEach(x => { x.memorized = on; });
+      renderVocabPage(true);
+      _vtSaveMemorized(target, on).then(() => {
+        showToast(`${target.length}개 단어를 ${on ? '외움으로 표시' : '외움 해제'}했습니다.`, 'success');
+        if (user) avLoadLogs(user, true);   // 외움 기록이 늘었으니 막대 다시 받기
+      }).catch(err => {
+        showToast('외움 표시 저장 실패: ' + escapeHTML(String(err && err.message || err)), 'error');
+        vocabLoadWordList(true);
+      });
+      return;
+    }
+    if (a === 'del') {
+      const list = items.slice(0, 8).map(x => escapeHTML(String(x.word))).join(', ') + (items.length > 8 ? ` 외 ${items.length - 8}개` : '');
+      showCustomConfirm(`<b>단어 ${items.length}개를 삭제할까요?</b><br><div style="font-size:13px; color:#4b5563; margin:8px 0;">${list}</div>학생 단어장에서 사라지며 <b>되돌릴 수 없습니다.</b>`, () => {
+        items.forEach(x => vocabDeleteWord(x.word, true));
+        AV.picked.clear();
+        renderVocabPage(true);
+        VOCAB_SAVE_CHAIN = VOCAB_SAVE_CHAIN.then(() => showToast(`단어 ${items.length}개를 삭제했습니다.`, 'info'));
+      });
+    }
+  };
+}
+
 function getActiveVocabUser() {
   if (CURRENT_USER && CURRENT_USER.role === 'manager' && ADMIN_TARGET_VOCAB_USER) {
     return ADMIN_TARGET_VOCAB_USER;
@@ -29,8 +263,9 @@ function initAdminVocabMode() {
   const bar = document.getElementById('adminVocabBar');
   const addSec = document.getElementById('vocabAddWordSection');
   
+  avSetMode(!!(CURRENT_USER && CURRENT_USER.role === 'manager'));
   if (CURRENT_USER && CURRENT_USER.role === 'manager') {
-    if (bar) bar.style.display = 'flex';
+    if (bar) bar.style.display = 'none';   // 학생 고르기는 왼쪽 목록에서 (드롭다운은 상태 보관용으로만 둡니다)
     // 관리자도 단어를 직접 추가/수정할 수 있도록 단어 추가 섹션 노출
     if (addSec) addSec.style.display = 'block';
     
@@ -42,13 +277,19 @@ function initAdminVocabMode() {
     }
     
     // 만약 선택된 학생이 없다면 빈 상태 유지
+    avRenderList();
+    avLoadOverview();
     if (!ADMIN_TARGET_VOCAB_USER) {
-      document.getElementById('wordList').innerHTML = '<div style="padding:40px; text-align:center; color:#6b7280;">조회할 학생을 선택해 주십시오.</div>';
+      document.getElementById('wordList').innerHTML = '<div class="vw-empty">왼쪽에서 학생을 고르십시오.</div>';
       document.getElementById('vocabStats').style.display = 'none';
+      if (addSec) addSec.style.display = 'none';
+      avRenderHead();
       return;
     }
     // 이미 고른 학생이 있으면 그 학생 단어장을 다시 표시 (불러온 데이터 재사용)
     vocabLoadWordList();
+    avLoadLogs(ADMIN_TARGET_VOCAB_USER);
+    avRenderHead();
   } else {
     if (bar) bar.style.display = 'none';
     if (addSec) addSec.style.display = 'block';
@@ -59,6 +300,8 @@ function initAdminVocabMode() {
 function onAdminVocabStudentChange(id) {
   if (!id) {
     ADMIN_TARGET_VOCAB_USER = null;
+    AV.picked.clear();
+    avRenderHead();
     document.getElementById('wordList').innerHTML = '<div style="padding:40px; text-align:center; color:#6b7280;">조회할 학생을 선택해 주십시오.</div>';
     document.getElementById('vocabStats').style.display = 'none';
     return;
@@ -69,7 +312,11 @@ function onAdminVocabStudentChange(id) {
   
   ADMIN_TARGET_VOCAB_USER = { id: id, name: name };
   VOCAB_CACHE = null; // 캐시 초기화 후 새로 로드
+  AV.picked.clear();
   vocabLoadWordList(true);
+  avLoadLogs(ADMIN_TARGET_VOCAB_USER);
+  avRenderList();
+  avRenderHead();
 }
 
 /* ===================== [속도] 단어장을 휴대폰에 저장해 두기 =====================
@@ -568,7 +815,7 @@ function vocabQuickEdit(oldWord, newWordRaw, newMeaningRaw) {
 }
 
 // 단어 삭제 (선생님 단어장조회 전용). 화면에서 먼저 지우고, 서버 저장이 실패하면 목록을 다시 불러옵니다.
-function vocabDeleteWord(word) {
+function vocabDeleteWord(word, quiet) {
   const user = getActiveVocabUser();
   if (!user || !(CURRENT_USER && CURRENT_USER.role === 'manager')) return;
   const lower = String(word || '').toLowerCase();
@@ -587,7 +834,7 @@ function vocabDeleteWord(word) {
     .then(() => gsCall('deleteWord', [user, word]))
     .then(res => {
       if (res && res.error) throw res.error;
-      showToast('단어를 삭제했습니다.', 'info');
+      if (!quiet) showToast('단어를 삭제했습니다.', 'info');
     })
     .catch(err => {
       const msg = isMissingServerFunction(err) ? '서버(Code.gs)를 새 버전으로 배포해야 삭제할 수 있습니다.' : escapeHTML(String(err && err.message || err));
@@ -1279,6 +1526,7 @@ function _vpFiltered(data) {
   let list = data.filter(x => {
     if (VP.filter === 'learning' && x.memorized) return false;
     if (VP.filter === 'done' && !x.memorized) return false;
+    if (VP.filter === 'week' && !(AV.on && avIsThisWeek(x))) return false;
     if (!q) return true;
     return String(x.word || '').toLowerCase().includes(q) || String(x.meaning || '').toLowerCase().includes(q);
   });
@@ -1306,7 +1554,7 @@ function _vpRowHtml(x) {
   const open = VP.open === w.toLowerCase();
   return `
   <div class="vw-row${x.memorized ? ' done' : ''}${open ? ' open' : ''}" data-word="${_escAttr(w)}">
-    <div class="vw-num">${escapeHTML(String(x.number || ''))}</div>
+    <div class="vw-num">${AV.on ? `<label class="av-pick" title="선택"><input type="checkbox" class="av-pick-cb"${AV.picked.has(w.toLowerCase()) ? ' checked' : ''} aria-label="${_escAttr(w)} 선택"></label>` : ''}${escapeHTML(String(x.number || ''))}</div>
     <div class="vw-main">
       <div class="vw-word" title="눌러서 펼치기">${escapeHTML(w)} ${ttsBtnHtml(w)}</div>
       <div class="vw-meaning">${escapeHTML(String(x.meaning || ''))}</div>
@@ -1336,6 +1584,7 @@ function _vpUpdateCounts(data) {
   const done = data.filter(x => x.memorized).length;
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('vpCntAll', data.length); set('vpCntLearning', data.length - done); set('vpCntDone', done);
+  if (AV.on) set('vpCntWeek', avDatesReady() ? data.filter(avIsThisWeek).length : '…');
 }
 
 function renderVocabPage(keepShown) {
@@ -1358,9 +1607,10 @@ function renderVocabPage(keepShown) {
       ? '<div class="vw-empty">아직 저장한 단어가 없습니다.<br><span>[+ 단어 추가] 또는 문제 풀이 중 지문의 단어를 더블클릭해서 모아 보십시오.</span></div>'
       : '<div class="vw-empty">조건에 맞는 단어가 없습니다.</div>';
   } else {
-    const rows = list.slice(0, VP.shown).map(_vpRowHtml).join('');
+    const rows = avRowsHtml(list, list.slice(0, VP.shown));
     const rest = list.length - VP.shown;
-    box.innerHTML = '<div class="vw-head"><span></span><span>영어</span><span>뜻</span><span>외움</span></div>' + rows +
+    const headFirst = AV.on ? `<label class="av-pick" title="보이는 단어 모두 선택"><input type="checkbox" class="av-pick-all"${list.length && list.every(x => AV.picked.has(String(x.word || '').toLowerCase())) ? ' checked' : ''} aria-label="보이는 단어 모두 선택"></label>` : '';
+    box.innerHTML = `<div class="vw-head"><span>${headFirst}</span><span>영어</span><span>뜻</span><span>외움</span></div>` + rows +
       (rest > 0 ? `<button type="button" class="vw-more vw-btn" data-act="more">더 보기 (${rest}개 남음)</button>` : '');
   }
   box.style.display = 'block';
@@ -1368,6 +1618,7 @@ function renderVocabPage(keepShown) {
   const elScore = document.getElementById('score'); if (elScore) elScore.innerText = '';
   const elShowBtn = document.getElementById('showListBtn'); if (elShowBtn) elShowBtn.style.display = 'none';
   _vpObserveMore();
+  if (AV.on) { avRenderHead(); avRenderSelBar(); }
 }
 
 // 기존 호출부 호환: 데이터 인자는 무시하고 VOCAB_CACHE 기준으로 다시 그립니다.
@@ -1492,12 +1743,24 @@ function _vpBindOnce() {
   const box = document.getElementById('wordList');
   box.addEventListener('change', e => {
     if (e.target.classList.contains('vw-memo')) _vpSetMemorized(e.target.closest('.vw-row'), e.target.checked);
+    if (e.target.classList.contains('av-pick-cb')) {
+      const k = String(e.target.closest('.vw-row').dataset.word || '').toLowerCase();
+      if (e.target.checked) AV.picked.add(k); else AV.picked.delete(k);
+      avRenderSelBar();
+    }
+    if (e.target.classList.contains('av-pick-all')) {
+      _vpFiltered(Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : []).forEach(x => {
+        const k = String(x.word || '').toLowerCase();
+        if (e.target.checked) AV.picked.add(k); else AV.picked.delete(k);
+      });
+      renderVocabPage(true);
+    }
   });
   box.addEventListener('click', e => {
     const more = e.target.closest('[data-act="more"]');
     if (more) { VP.shown += VP_PAGE; renderVocabPage(true); return; }
     const row = e.target.closest('.vw-row');
-    if (!row || e.target.closest('.vw-check')) return;
+    if (!row || e.target.closest('.vw-check') || e.target.closest('.av-pick')) return;
     const vr = e.target.closest('[data-vr]');
     if (vr) { showWordPopover(vr.dataset.vr, vr); return; }   // 유의어·반의어·파생어 칩 → 단어 카드
     const btn = e.target.closest('button[data-act]');
@@ -1583,6 +1846,10 @@ function _vtPool(p) {
   const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE.filter(x => String(x.word || '').trim() && String(x.meaning || '').trim()) : [];
   const num = x => Number(x.number) || 0;
   if (p.scope === 'learning') return data.filter(x => !x.memorized);
+  if (p.scope === 'picked') {
+    const picked = data.filter(x => AV.picked.has(String(x.word || '').toLowerCase()));
+    return p.skipDone ? picked.filter(x => !x.memorized) : picked;
+  }
   if (p.scope === 'range') {
     // 단어 번호 n번 ~ m번 (앞뒤를 거꾸로 넣어도 동작)
     const lo = Math.min(p.rangeFrom | 0, p.rangeTo | 0), hi = Math.max(p.rangeFrom | 0, p.rangeTo | 0);
@@ -1597,12 +1864,15 @@ function _vtPool(p) {
   return base.slice().sort((a, b) => num(b) - num(a)).slice(0, Math.max(1, p.recentN | 0));
 }
 
-function vocabStudyOpenSetup() {
+function vocabStudyOpenSetup(opts) {
   if (CURRENT_USER && CURRENT_USER.role === 'manager' && !ADMIN_TARGET_VOCAB_USER) { showCustomAlert('학생을 먼저 선택해 주십시오.'); return; }
   if (!Array.isArray(VOCAB_CACHE)) { showToast('단어장을 불러오는 중입니다. 잠시 후 다시 눌러 주십시오.', 'info'); return; }
   const p = _vtLoadPrefs();
   const box = _vtBox();
   const isMgr = !!(CURRENT_USER && CURRENT_USER.role === 'manager');   // 인쇄 버튼은 관리자에게만
+  const nPicked = isMgr && AV.on ? AV.picked.size : 0;
+  if (nPicked && opts && opts.picked) { p.scope = 'picked'; p.skipDone = false; }
+  else if (p.scope === 'picked' && !nPicked) p.scope = 'recent';
   const maxNo = (Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : []).reduce((m, x) => Math.max(m, Number(x.number) || 0), 0);
   const radio = (name, val, label, cur) => `<label class="vt-opt"><input type="radio" name="${name}" value="${val}" ${cur === val ? 'checked' : ''}><span>${label}</span></label>`;
   box.innerHTML = `
@@ -1615,6 +1885,7 @@ function vocabStudyOpenSetup() {
           ${radio('vtScope', 'range', `번호 <input type="number" id="vtRangeFrom" min="1" value="${p.rangeFrom}">번 ~ <input type="number" id="vtRangeTo" min="1" value="${p.rangeTo}">번 <span class="vt-pool-info">(1 ~ ${maxNo}번까지 있습니다)</span>`, p.scope)}
           ${radio('vtScope', 'learning', '외우는 중인 단어 전체', p.scope)}
           ${radio('vtScope', 'visible', '지금 목록에 보이는 단어 (검색·탭 기준)', p.scope)}
+          ${nPicked ? radio('vtScope', 'picked', `선택한 단어 ${nPicked}개`, p.scope) : ''}
         </div>
         <label class="vt-check"><input type="checkbox" id="vtSkipDone" ${p.skipDone ? 'checked' : ''}> 외운 단어는 빼기</label>
       </div>

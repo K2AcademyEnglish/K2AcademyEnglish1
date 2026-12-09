@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261209b">
+  <link rel="stylesheet" href="style.css?v=20261209c">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261203a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -245,38 +245,52 @@
       <span id="adminVocabInfo" style="font-size:13px; color:#475569; margin-left:auto;">학생을 선택하면 해당 학생의 단어장과 기록이 표시됩니다.</span>
     </div>
 
-    <!-- 검색 · 단어 추가 · 보기 설정 (관리자 모드에서 학생 미선택 시 숨김 제어에 id 사용) -->
-    <div id="vocabAddWordSection" class="vp-controls" style="display:none;">
-      <div class="vp-toolbar">
-        <input type="text" id="vocabSearchInput" placeholder="🔍 단어 또는 뜻 검색" oninput="vocabOnSearchInput(this)" autocomplete="off">
-        <button type="button" id="btnVocabAdd" class="vp-btn vp-btn-primary">+ 단어 추가</button>
-        <button type="button" id="btnVocabStudy" class="vp-btn vp-btn-study">📝 시험</button>
+    <div class="av-lay">
+      <aside id="avSide" class="av-side" style="display:none;" aria-label="학생 목록">
+        <input type="text" id="avSearch" placeholder="🔍 학생 찾기" oninput="avRenderList()">
+        <div class="av-seg"><button type="button" data-av-sort="recent" onclick="avSetSort('recent')">최근 활동순</button><button type="button" data-av-sort="name" onclick="avSetSort('name')">이름순</button></div>
+        <div id="avList"></div>
+        <div id="avListNote" class="av-note"></div>
+      </aside>
+      <div class="av-main">
+      <section id="avHead" class="av-head" style="display:none;"></section>
+      <!-- 검색 · 단어 추가 · 보기 설정 (관리자 모드에서 학생 미선택 시 숨김 제어에 id 사용) -->
+      <div id="vocabAddWordSection" class="vp-controls" style="display:none;">
+        <div class="vp-toolbar">
+          <input type="text" id="vocabSearchInput" placeholder="🔍 단어 또는 뜻 검색" oninput="vocabOnSearchInput(this)" autocomplete="off">
+          <button type="button" id="btnVocabAdd" class="vp-btn vp-btn-primary">+ 단어 추가</button>
+          <button type="button" id="btnVocabStudy" class="vp-btn vp-btn-study">📝 시험</button>
+        </div>
+        <div class="vp-filters">
+          <div class="vp-tabs" id="vpTabs">
+            <button type="button" class="vp-btn vp-tab on" data-filter="all">전체 <span id="vpCntAll">0</span></button>
+            <button type="button" class="vp-btn vp-tab" data-filter="learning">외우는 중 <span id="vpCntLearning">0</span></button>
+            <button type="button" class="vp-btn vp-tab" data-filter="done">외운 단어 <span id="vpCntDone">0</span></button>
+            <button type="button" class="vp-btn vp-tab av-only" data-filter="week">이번 주 추가 <span id="vpCntWeek">0</span></button>
+          </div>
+          <div class="vp-opts">
+            <select id="vpSort" aria-label="정렬">
+              <option value="recent">최근 추가순</option>
+              <option value="old">오래된순</option>
+              <option value="abc">알파벳순</option>
+            </select>
+            <label class="av-only av-group"><input type="checkbox" id="avGroupDate" onchange="avSetGroup(this.checked)"> 추가한 날짜로 묶기</label>
+            <button type="button" class="vp-btn vp-toggle" data-hide="meaning">뜻 가리기</button>
+            <button type="button" class="vp-btn vp-toggle" data-hide="word">단어 가리기</button>
+          </div>
+        </div>
       </div>
-      <div class="vp-filters">
-        <div class="vp-tabs" id="vpTabs">
-          <button type="button" class="vp-btn vp-tab on" data-filter="all">전체 <span id="vpCntAll">0</span></button>
-          <button type="button" class="vp-btn vp-tab" data-filter="learning">외우는 중 <span id="vpCntLearning">0</span></button>
-          <button type="button" class="vp-btn vp-tab" data-filter="done">외운 단어 <span id="vpCntDone">0</span></button>
-        </div>
-        <div class="vp-opts">
-          <select id="vpSort" aria-label="정렬">
-            <option value="recent">최근 추가순</option>
-            <option value="old">오래된순</option>
-            <option value="abc">알파벳순</option>
-          </select>
-          <button type="button" class="vp-btn vp-toggle" data-hide="meaning">뜻 가리기</button>
-          <button type="button" class="vp-btn vp-toggle" data-hide="word">단어 가리기</button>
-        </div>
+
+      <!-- 단어 시험: 설정 → 문제 → 결과 (vocab.js의 '단어 시험' 부분) -->
+      <div id="avSelBar" class="av-selbar" style="display:none;"></div>
+      <div id="vocabStudy" class="vt" style="display:none;"></div>
+
+      <div id="info"></div>
+      <div id="wordList" class="vw-list" style="margin-top:12px;"></div>
+      <div id="quiz" style="margin-top:12px;"></div>
+      <div id="score" style="margin-top:10px; font-weight:700;"></div>
       </div>
     </div>
-
-    <!-- 단어 시험: 설정 → 문제 → 결과 (vocab.js의 '단어 시험' 부분) -->
-    <div id="vocabStudy" class="vt" style="display:none;"></div>
-
-    <div id="info"></div>
-    <div id="wordList" class="vw-list" style="margin-top:12px;"></div>
-    <div id="quiz" style="margin-top:12px;"></div>
-    <div id="score" style="margin-top:10px; font-weight:700;"></div>
   </div>
 
 
@@ -732,7 +746,7 @@
   <script src="pwa.js?v=20261128a"></script>
   <script src="notice-points.js?v=20261207a"></script>
   <script src="tarot.js?v=20261126a"></script>
-  <script src="vocab.js?v=20261205a"></script>
+  <script src="vocab.js?v=20261209a"></script>
   <script src="student-quiz.js?v=20261207a"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="app-core.js?v=20261207b"></script>
