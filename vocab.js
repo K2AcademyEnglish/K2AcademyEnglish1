@@ -41,7 +41,7 @@ function _avAgo(date) {
   const n = Math.round((new Date(_avDay(0) + 'T00:00:00') - new Date(date + 'T00:00:00')) / 86400000);
   return n <= 0 ? '오늘' : n === 1 ? '어제' : `${n}일 전`;
 }
-function _avLog() { return ADMIN_TARGET_VOCAB_USER ? AV.logs.get(ADMIN_TARGET_VOCAB_USER.id) : null; }
+function _avLog() { const u = getActiveVocabUser(); return u && u.id ? AV.logs.get(u.id) : null; }
 function avDatesReady() { const l = _avLog(); return !!(l && l.dates); }
 function avDateOf(x) { const l = _avLog(); return l && l.dates ? (l.dates.get(String(x.word || '').toLowerCase()) || '') : ''; }
 function avIsThisWeek(x) { const d = avDateOf(x); return !!d && d >= _avDay(-6); }
@@ -54,10 +54,13 @@ function avSetMode(on) {
   if (side) side.style.display = AV.on ? '' : 'none';
   if (head) head.style.display = AV.on ? '' : 'none';
   const g = document.getElementById('avGroupDate');
-  if (g) g.checked = AV.group;
+  if (g) g.checked = AV.group;   // 선생님·학생 같은 설정
   const st = document.getElementById('btnVocabStudy');
   if (st) st.textContent = AV.on ? '📝 시험지 · 인쇄' : '📝 시험';
-  if (!AV.on && VP.filter === 'week') VP.filter = 'all';
+  if (page) page.classList.toggle('sv-on', !AV.on && SV.on);
+  const home = document.getElementById('svHome');
+  if (home) home.style.display = !AV.on && SV.on ? '' : 'none';
+  if (!AV.on && !SV.on && VP.filter === 'week') VP.filter = 'all';
   if (!AV.on) { const bar = document.getElementById('avSelBar'); if (bar) bar.style.display = 'none'; }
 }
 function avSetSort(v) { AV.sort = v === 'name' ? 'name' : 'recent'; try { localStorage.setItem('k2_av_sort', AV.sort); } catch (e) {} avRenderList(); }
@@ -88,7 +91,7 @@ function avLoadLogs(target, force) {
   const user = CURRENT_USER;
   gsCall('getDailyLogs', [target, '']).then(list => {
     if (CURRENT_USER !== user) return;
-    const dates = new Map(), byDay = new Map();
+    const dates = new Map(), byDay = new Map(), tests = [];
     let last = '';
     (Array.isArray(list) ? list : []).forEach(l => {
       const d = String(l.date || '').slice(0, 10);
@@ -96,6 +99,12 @@ function avLoadLogs(target, force) {
       if (d > last) last = d;
       const day = byDay.get(d) || { a: 0, m: 0 };
       if (l.action === 'memorize') day.m++;
+      else if (l.action === 'test') {
+        day.t = (day.t || 0) + 1;
+        const sc = String(l.meaning || '').match(/(\d+)\s*\/\s*(\d+)\s*(\w*)/);
+        tests.push({ date: d, correct: sc ? +sc[1] : 0, total: sc ? +sc[2] : 0, mode: sc ? sc[3] : '',
+          wrong: String(l.word || '').replace(/^'/, '').split('|').map(w => w.trim().toLowerCase()).filter(Boolean) });
+      }
       else if (l.action === 'add' || !l.action) {
         day.a++;
         const k = String(l.word || '').trim().toLowerCase();
@@ -103,13 +112,15 @@ function avLoadLogs(target, force) {
       }
       byDay.set(d, day);
     });
-    AV.logs.set(target.id, { dates, byDay, last });
+    tests.reverse();   // 최근 시험 먼저 (기록은 시간순)
+    AV.logs.set(target.id, { dates, byDay, last, tests });
   }).catch(err => {
     AV.logs.set(target.id, { err: String(err && err.message || err) });
   }).finally(() => {
-    if (ADMIN_TARGET_VOCAB_USER && ADMIN_TARGET_VOCAB_USER.id === target.id) {
+    const active = getActiveVocabUser();
+    if (active && active.id === target.id) {
       avRenderHead();
-      if (Array.isArray(VOCAB_CACHE)) renderVocabPage(true);
+      if (Array.isArray(VOCAB_CACHE)) renderVocabPage(true); else svRenderHome();
     }
   });
 }
@@ -186,7 +197,7 @@ function avRenderHead() {
 
 // 단어 줄 HTML (선생님: '추가한 날짜로 묶기'면 날짜 머리줄을 끼워 넣음)
 function avRowsHtml(all, shown) {
-  if (!AV.on || !AV.group || VP.sort === 'abc' || !avDatesReady()) return shown.map(_vpRowHtml).join('');
+  if (!(AV.on || SV.on) || !AV.group || VP.sort === 'abc' || !avDatesReady()) return shown.map(_vpRowHtml).join('');
   const cnt = new Map();
   all.forEach(x => { const d = avDateOf(x); cnt.set(d, (cnt.get(d) || 0) + 1); });
   let prev = null;
@@ -196,7 +207,8 @@ function avRowsHtml(all, shown) {
     if (d !== prev) {
       prev = d;
       const wd = d ? '일월화수목금토'[new Date(d + 'T00:00:00').getDay()] : '';
-      h = `<div class="av-date">${d ? `${d.slice(5).replace('-', '/')} (${wd}) 추가` : '추가 날짜 기록 없음'} · ${cnt.get(d)}개${d ? ` <span>${_avAgo(d)}</span>` : ''}</div>`;
+      h = `<div class="av-date">${d ? `${d.slice(5).replace('-', '/')} (${wd}) 추가` : '추가 날짜 기록 없음'} · ${cnt.get(d)}개${d ? ` <span>${_avAgo(d)}</span>` : ''}` +
+        (SV.on && !AV.on && d ? `<button type="button" class="sv-day-btn" data-sv-day="${d}">이 날 단어 시험</button>` : '') + '</div>';
     }
     return h + _vpRowHtml(x);
   }).join('');
@@ -252,6 +264,139 @@ function avRenderSelBar() {
   };
 }
 
+/* ===================== [학생] 단어장 홈 (시안 B) =====================
+ * 맨 위: 오늘 외울 단어 → 바로 시험 / 🔥 연속 공부 일수 · 이번 주 출석 / 다시 볼 단어(최근 시험에서 틀린 단어)
+ * '공부한 날' = 기록 시트에 단어 추가 · 외움 · 시험(test) 기록이 있는 날. 시험 기록은 logVocabTest로 남깁니다.
+ */
+const SV = { on: false };
+const SV_TODO_MAX = 20, SV_REVIEW_MAX = 20;
+
+function _svItems(keys) {
+  const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : [];
+  const by = new Map(data.map(x => [String(x.word || '').toLowerCase(), x]));
+  return keys.map(k => by.get(k)).filter(x => x && String(x.word || '').trim() && String(x.meaning || '').trim());
+}
+// 오늘 외울 단어: 어제·오늘 추가했는데 아직 못 외운 단어. 없으면 최근에 모은 '외우는 중' 단어.
+function _svTodo() {
+  const data = (Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : []).filter(x => !x.memorized && String(x.word || '').trim() && String(x.meaning || '').trim());
+  const num = x => Number(x.number) || 0;
+  if (avDatesReady()) {
+    const y = _avDay(-1);
+    const recent = data.filter(x => avDateOf(x) >= y).sort((a, b) => num(b) - num(a));
+    if (recent.length) return { items: recent.slice(0, SV_TODO_MAX), fresh: true };
+  }
+  return { items: data.sort((a, b) => num(b) - num(a)).slice(0, 10), fresh: false };
+}
+function _svStreak(lg) {
+  if (!lg || !lg.byDay) return null;
+  const has = d => lg.byDay.has(d);
+  let i = has(_avDay(0)) ? 0 : -1, n = 0;
+  while (has(_avDay(i))) { n++; i--; }
+  return { n, today: has(_avDay(0)) };
+}
+function _svReview(lg) {
+  if (!lg || !lg.tests) return [];
+  const since = _avDay(-13), seen = new Set(), keys = [];
+  lg.tests.filter(t => t.date >= since).forEach(t => t.wrong.forEach(k => { if (!seen.has(k)) { seen.add(k); keys.push(k); } }));
+  return _svItems(keys).filter(x => !x.memorized).slice(0, SV_REVIEW_MAX);
+}
+function _svStart(items, mode) {
+  if (!items.length) { showToast('시험 볼 단어가 없습니다.', 'info'); return; }
+  const p = Object.assign({}, VT_DEFAULT, { mode: mode || 'choice', dir: 'e2k', count: items.length, scope: 'recent', skipDone: false });
+  vocabStudyStart(p, items.slice());
+}
+function svStartToday(mode) { _svStart(_svTodo().items, mode); }
+function svStartReview() { _svStart(_svReview(_avLog()), 'choice'); }
+function svStartDay(d) {
+  const items = (Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : []).filter(x => avDateOf(x) === d && String(x.meaning || '').trim());
+  _svStart(items, 'choice');
+}
+
+function svRenderHome() {
+  const box = document.getElementById('svHome');
+  if (!box) return;
+  if (!SV.on || AV.on) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : null;
+  if (!data) { box.innerHTML = ''; return; }
+  const lg = _avLog();
+  const memo = data.filter(x => x.memorized).length;
+  const pct = data.length ? Math.round(memo / data.length * 100) : 0;
+  const learning = data.length - memo;
+
+  // ① 오늘 외울 단어
+  const todo = _svTodo();
+  let todoHtml;
+  if (!data.length) {
+    todoHtml = `<div class="sv-todo"><h4>단어장을 채워 볼까요?</h4><p>[+ 단어 추가]를 누르거나, 문제 풀 때 지문의 단어를 두 번 눌러 모아 보세요.</p></div>`;
+  } else if (!todo.items.length) {
+    todoHtml = `<div class="sv-todo done"><h4>외우는 중인 단어가 없어요 🎉</h4><p>모은 단어를 모두 외웠어요. 새 단어를 모아 보세요.</p></div>`;
+  } else {
+    const n = todo.items.length;
+    todoHtml = `<div class="sv-todo">
+      <h4>${todo.fresh ? '오늘 외울 단어' : '외우는 중인 단어'} ${n}개</h4>
+      <p>${todo.fresh ? '어제·오늘 모았는데 아직 못 외운 단어예요.' : '최근에 모은 단어 중 아직 못 외운 단어예요.'}</p>
+      <button type="button" class="sv-go" onclick="svStartToday('choice')">⚡ 바로 시험 (객관식 ${n}문제)</button>
+      <div class="sv-sub"><button type="button" onclick="svStartToday('card')">🃏 카드로 먼저 보기</button><button type="button" onclick="svStartToday('write')">✍️ 주관식으로</button></div>
+    </div>`;
+  }
+
+  // ② 연속 공부 · 이번 주 출석
+  const st = _svStreak(lg);
+  let streakHtml;
+  if (!st) {
+    streakHtml = `<div class="sv-streak"><span class="sv-fire">🔥</span><div><b class="sv-muted">…</b><div class="sv-muted">공부 기록을 불러오는 중</div></div>`;
+  } else {
+    const msg = st.today ? `오늘도 했어요! 내일 하면 ${st.n + 1}일` : st.n ? `오늘 하면 ${st.n + 1}일 연속!` : '오늘부터 다시 시작해 볼까요?';
+    streakHtml = `<div class="sv-streak"><span class="sv-fire${st.n ? '' : ' off'}">🔥</span><div><b>${st.n}일 연속</b> <span class="sv-muted">단어 공부</span><div class="sv-muted">${msg}</div></div>`;
+  }
+  streakHtml += `<span class="sv-memo"><b>${memo}</b><span>외운 단어</span></span></div>`;
+  if (lg && lg.byDay) {
+    streakHtml += '<div class="sv-week">' + [6, 5, 4, 3, 2, 1, 0].map(i => {
+      const d = _avDay(-i), on = lg.byDay.has(d);
+      const v = lg.byDay.get(d) || {};
+      const tip = on ? `추가 ${v.a || 0} · 외움 ${v.m || 0} · 시험 ${v.t || 0}` : '공부 기록 없음';
+      const wd = '일월화수목금토'[new Date(d + 'T00:00:00').getDay()];
+      return `<div title="${d.slice(5).replace('-', '/')} ${tip}"><i class="${on ? 'on' : ''}${i === 0 ? ' today' : ''}">${on ? '✓' : i === 0 ? '오늘' : '·'}</i>${wd}</div>`;
+    }).join('') + '</div>';
+  }
+
+  // ③ 다시 볼 단어
+  const rv = _svReview(lg);
+  const rvHtml = rv.length ? `<div class="sv-card sv-review">
+      <div class="sv-rh"><b>다시 볼 단어</b><span class="sv-muted">최근 2주 시험에서 틀린 단어</span></div>
+      <div class="sv-chips">${rv.map(x => `<span title="${_escAttr(x.meaning)}">${escapeHTML(x.word)}</span>`).join('')}</div>
+      <button type="button" class="sv-again" onclick="svStartReview()">이 ${rv.length}개만 다시 시험</button>
+    </div>` : '';
+
+  box.innerHTML = todoHtml + `<div class="sv-card">${streakHtml}</div>` + rvHtml +
+    `<div class="sv-listh"><b>내 단어 ${data.length}</b><span class="sv-muted">외우는 중 ${learning} · 외움 ${pct}%</span></div>`;
+}
+
+// 시험을 마치면 서버 기록 + 이 화면의 기록에도 바로 반영
+function svLogTest(solved) {
+  const user = getActiveVocabUser();
+  if (!user || !user.id) return;
+  const wrong = [...new Set((VT.wrong || []).map(x => String(x.word || '').trim().toLowerCase()).filter(Boolean))];
+  const info = { total: solved, correct: VT.correct, mode: VT.mode, wrong };
+  svNoteLocal(user, 'test', '', info);
+  gsCall('logVocabTest', [user, info]).catch(err => {
+    // 서버를 아직 새 버전으로 배포하지 않았으면 조용히 넘어갑니다(이 기기 화면에는 이미 반영됨).
+    if (!(typeof isMissingServerFunction === 'function' && isMissingServerFunction(err))) console.warn('시험 기록 저장 실패', err);
+  });
+}
+// 서버를 다시 받지 않고 지금 화면의 기록(AV.logs)에 바로 더하기
+function svNoteLocal(user, action, word, info) {
+  const lg = user && user.id ? AV.logs.get(user.id) : null;
+  if (!lg || !lg.byDay) return;
+  const d = _avDay(0);
+  const day = lg.byDay.get(d) || { a: 0, m: 0 };
+  if (action === 'add') { day.a++; if (word) lg.dates.set(String(word).toLowerCase(), d); }
+  if (action === 'test') { day.t = (day.t || 0) + 1; lg.tests.unshift({ date: d, correct: info.correct, total: info.total, mode: info.mode, wrong: info.wrong }); }
+  lg.byDay.set(d, day);
+  if (d > lg.last) lg.last = d;
+}
+
 function getActiveVocabUser() {
   if (CURRENT_USER && CURRENT_USER.role === 'manager' && ADMIN_TARGET_VOCAB_USER) {
     return ADMIN_TARGET_VOCAB_USER;
@@ -263,6 +408,7 @@ function initAdminVocabMode() {
   const bar = document.getElementById('adminVocabBar');
   const addSec = document.getElementById('vocabAddWordSection');
   
+  SV.on = !!(CURRENT_USER && CURRENT_USER.role !== 'manager');
   avSetMode(!!(CURRENT_USER && CURRENT_USER.role === 'manager'));
   if (CURRENT_USER && CURRENT_USER.role === 'manager') {
     if (bar) bar.style.display = 'none';   // 학생 고르기는 왼쪽 목록에서 (드롭다운은 상태 보관용으로만 둡니다)
@@ -294,6 +440,8 @@ function initAdminVocabMode() {
     if (bar) bar.style.display = 'none';
     if (addSec) addSec.style.display = 'block';
     vocabLoadWordList();
+    if (CURRENT_USER) avLoadLogs(CURRENT_USER);
+    svRenderHome();
   }
 }
 
@@ -447,6 +595,7 @@ let _vocabNewWordTimer = null;
 function vocabUpdateStats(){
   const targetUser = getActiveVocabUser();
   if(!targetUser) return;
+  if (AV.on || SV.on) return;   // 새 화면에서는 '오늘' 숫자 대신 위쪽 요약을 씁니다(기록은 avLoadLogs로 한 번에 받음)
 
   // 브라우저 환경 표준 KST 날짜 계산 (Utilities 참조 오류 제거)
   const now = new Date();
@@ -790,6 +939,7 @@ function vocabQuickSave(rawWord, rawMeaning) {
   }
   if (user === CURRENT_USER) rememberMiniWord(word, merged);
   _queueVocabServer('addWordToFormAndSheet', [user, word, inputMeanings.join(', ')], '단어 저장 실패');
+  if (status === 'new') svNoteLocal(user, 'add', word);
   if (status === 'new') { const el = document.getElementById('todayAdded'); if (el) el.textContent = (parseInt(el.textContent, 10) || 0) + 1; }
   document.dispatchEvent(new CustomEvent('vocab:changed', { detail: { word: word } }));
   return { ok: true, status: status, word: word, meaning: merged };
@@ -1526,7 +1676,7 @@ function _vpFiltered(data) {
   let list = data.filter(x => {
     if (VP.filter === 'learning' && x.memorized) return false;
     if (VP.filter === 'done' && !x.memorized) return false;
-    if (VP.filter === 'week' && !(AV.on && avIsThisWeek(x))) return false;
+    if (VP.filter === 'week' && !avIsThisWeek(x)) return false;
     if (!q) return true;
     return String(x.word || '').toLowerCase().includes(q) || String(x.meaning || '').toLowerCase().includes(q);
   });
@@ -1584,7 +1734,7 @@ function _vpUpdateCounts(data) {
   const done = data.filter(x => x.memorized).length;
   const set = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   set('vpCntAll', data.length); set('vpCntLearning', data.length - done); set('vpCntDone', done);
-  if (AV.on) set('vpCntWeek', avDatesReady() ? data.filter(avIsThisWeek).length : '…');
+  if (AV.on || SV.on) set('vpCntWeek', avDatesReady() ? data.filter(avIsThisWeek).length : '…');
 }
 
 function renderVocabPage(keepShown) {
@@ -1619,6 +1769,7 @@ function renderVocabPage(keepShown) {
   const elShowBtn = document.getElementById('showListBtn'); if (elShowBtn) elShowBtn.style.display = 'none';
   _vpObserveMore();
   if (AV.on) { avRenderHead(); avRenderSelBar(); }
+  else if (SV.on) svRenderHome();
 }
 
 // 기존 호출부 호환: 데이터 인자는 무시하고 VOCAB_CACHE 기준으로 다시 그립니다.
@@ -1759,6 +1910,8 @@ function _vpBindOnce() {
   box.addEventListener('click', e => {
     const more = e.target.closest('[data-act="more"]');
     if (more) { VP.shown += VP_PAGE; renderVocabPage(true); return; }
+    const dayBtn = e.target.closest('[data-sv-day]');
+    if (dayBtn) { svStartDay(dayBtn.dataset.svDay); return; }
     const row = e.target.closest('.vw-row');
     if (!row || e.target.closest('.vw-check') || e.target.closest('.av-pick')) return;
     const vr = e.target.closest('[data-vr]');
@@ -1833,6 +1986,7 @@ function _vtShowStudy(on) {
   if (box) box.style.display = on ? 'block' : 'none';
   if (controls) controls.classList.toggle('vt-hidden', on);
   if (list) list.classList.toggle('vt-hidden', on);
+  ['svHome', 'avHead', 'avSelBar'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('vt-hidden', on); });
   if (on) window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function vocabStudyExit() {
@@ -2145,6 +2299,7 @@ function _vtFinish(quit) {
   const box = _vtBox();
   const solved = quit ? VT.idx + (VT.answered ? 1 : 0) : VT.items.length;
   if (solved > 0) vocabUpdateQuizStats(VT.correct, solved);
+  if (solved > 0) svLogTest(solved);
   const pct = solved ? Math.round(VT.correct / solved * 100) : 0;
 
   // ③ 외움이었는데 틀린 단어 → '외우는 중'으로 저장

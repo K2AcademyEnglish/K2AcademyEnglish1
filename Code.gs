@@ -42,7 +42,7 @@ const PUBLIC_API_ = new Set([
   'ping',
   // 단어장
   'getVocabulary', 'addWordToFormAndSheet', 'editWord', 'deleteWord', 'setWordMemorized', 'setWordsMemorized',
-  'getTypoCorrections', 'getWordTranslation', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview',
+  'getTypoCorrections', 'getWordTranslation', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview', 'logVocabTest',
   // 문제 풀이 / 오답 / 과제(학생)
   'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'logAttempt',
   'getWrongStats', 'getWrongNote', 'getAllMyAssignments', 'loadRetryData', 'getAssignmentResult',
@@ -94,7 +94,7 @@ const _ARG0_ = a => a[0];
 const STUDENT_API_ = {
   getStudentBootstrap: _ARG0_,
   getVocabulary: _ARG0_, addWordToFormAndSheet: _ARG0_, editWord: _ARG0_, setWordMemorized: _ARG0_, setWordsMemorized: _ARG0_,
-  getDailyLogs: _ARG0_,
+  getDailyLogs: _ARG0_, logVocabTest: _ARG0_,
   logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
   getTarotStatus: _ARG0_, drawTarot: _ARG0_
@@ -780,6 +780,29 @@ function getDailyLogs(studentObjOrName, sinceDate) {
     });
   }
   return logs;
+}
+
+// 단어 시험 기록: 시험(카드 넘기기 포함)을 마칠 때마다 '기록' 시트에 한 줄을 남깁니다.
+//   단어 칸 = 틀린(몰라요) 단어들을 | 로 이어 붙임, 뜻 칸 = "맞힌수/문제수 방식", 기록유형 = test
+// 학생 단어장의 연속 공부 일수 · '다시 볼 단어' · 선생님 화면의 마지막 활동에 쓰입니다.
+function logVocabTest(user, info) {
+  try {
+    if (!user || typeof user !== 'object' || !user.id) return { ok: false, msg: '로그인이 필요합니다.' };
+    info = info || {};
+    const total = Math.max(0, Math.min(500, parseInt(info.total, 10) || 0));
+    if (!total) return { ok: false, msg: '푼 문제가 없습니다.' };
+    const correct = Math.max(0, Math.min(total, parseInt(info.correct, 10) || 0));
+    const mode = ['choice', 'write', 'card'].indexOf(String(info.mode)) !== -1 ? String(info.mode) : 'choice';
+    let wrong = (Array.isArray(info.wrong) ? info.wrong : []).map(w => String(w || '').trim().replace(/\|/g, ' ').slice(0, 60))
+      .filter(Boolean).slice(0, 100).join('|').slice(0, 3000);
+    if (/^[=+\-@]/.test(wrong)) wrong = "'" + wrong;   // 시트가 수식으로 읽지 않도록
+    const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
+    const name = String(user.name || '').trim();
+    _withLock_(() => _vocabLogAppend_(ss, user, [[new Date(), name, wrong, correct + '/' + total + ' ' + mode, 'test']]));
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, msg: String(e && e.message || e) };
+  }
 }
 
 // [선생님] 단어장조회 왼쪽 학생 목록용 요약: 학생마다 단어 수 · 외운 수 · 마지막 활동일 · 최근 7일 추가/외움 수.

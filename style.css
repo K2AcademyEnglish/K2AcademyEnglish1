@@ -2918,10 +2918,10 @@ html body #adminHistoryView button.hs-gridtog { width: auto; height: auto; margi
 /* ===================== 단어장조회: 학생별 대시보드 (시안 B, 선생님 전용 #vocabPage.av-on) ===================== */
 #vocabPage .av-only, #vocabPage .av-selbar { display: none; }
 #vocabPage.av-on { max-width: var(--panel-wide-width); }
-#vocabPage.av-on .av-only { display: inline-flex; }
-html body #vocabPage.av-on.panel button.vp-tab.av-only { display: inline-flex !important; align-items: center; }
+#vocabPage.av-on .av-only, #vocabPage.sv-on .av-only { display: inline-flex; }
+html body #vocabPage.av-on.panel button.vp-tab.av-only, html body #vocabPage.sv-on.panel button.vp-tab.av-only { display: inline-flex !important; align-items: center; }
 html body #vocabPage.panel button.vp-tab.av-only { display: none !important; }
-#vocabPage.av-on #vocabStats { display: none !important; }
+#vocabPage.av-on #vocabStats, #vocabPage.sv-on #vocabStats { display: none !important; }
 #vocabPage.av-on .av-lay { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 16px; align-items: start; }
 #vocabPage .av-main { min-width: 0; }
 #vocabPage .av-side { position: sticky; top: 70px; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px; background: #fff; max-height: calc(100vh - 100px); overflow: auto; }
@@ -2993,3 +2993,39 @@ html body #vocabPage.panel .av-selbar button:disabled { opacity: .4; cursor: def
   #vocabPage .av-side { position: static; max-height: 240px; }
   #vocabPage .av-kpi { margin-left: 0; width: 100%; justify-content: space-around; }
 }
+
+/* ===================== 학생 단어장 홈 (시안 B, #vocabPage.sv-on) ===================== */
+#vocabPage .sv-home { display: flex; flex-direction: column; gap: 10px; margin-bottom: 6px; }
+#vocabPage .sv-todo { background: linear-gradient(135deg, #005c82, #003755); color: #fff; border-radius: 16px; padding: 16px; }
+#vocabPage .sv-todo.done { background: linear-gradient(135deg, #15803d, #166534); }
+#vocabPage .sv-todo h4 { margin: 0; font-size: 18px; color: #fff; }
+#vocabPage .sv-todo p { margin: 4px 0 12px; font-size: 13.5px; opacity: .88; line-height: 1.5; }
+#vocabPage .sv-todo p:last-child { margin-bottom: 0; }
+html body #vocabPage.panel .sv-todo button.sv-go { display: block; width: 100% !important; height: auto !important; margin: 0 !important; padding: 13px 14px !important; font-size: 16px !important; font-weight: 800; border: 0 !important; border-radius: 12px !important; background: #fff !important; color: #003755 !important; box-shadow: none !important; }
+#vocabPage .sv-sub { display: flex; gap: 6px; margin-top: 8px; }
+html body #vocabPage.panel .sv-sub button { flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 9px 6px !important; font-size: 13px !important; font-weight: 700; border: 0 !important; border-radius: 10px !important; background: rgba(255,255,255,.16) !important; color: #fff !important; box-shadow: none !important; }
+#vocabPage .sv-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; }
+#vocabPage .sv-streak { display: flex; align-items: center; gap: 10px; padding: 12px 14px; }
+#vocabPage .sv-fire { font-size: 28px; line-height: 1; }
+#vocabPage .sv-fire.off { filter: grayscale(1); opacity: .45; }
+#vocabPage .sv-streak b { font-size: 18px; color: #c2410c; }
+#vocabPage .sv-muted { color: #64748b; font-size: 12.5px; }
+#vocabPage .sv-memo { margin-left: auto; text-align: right; display: flex; flex-direction: column; }
+#vocabPage .sv-memo b { color: #15803d; font-size: 19px; }
+#vocabPage .sv-memo span { font-size: 11.5px; color: #64748b; }
+#vocabPage .sv-week { display: flex; gap: 5px; padding: 0 14px 14px; }
+#vocabPage .sv-week > div { flex: 1; text-align: center; font-size: 11px; color: #64748b; }
+#vocabPage .sv-week i { display: grid; place-items: center; height: 30px; margin-bottom: 3px; border-radius: 8px; background: #f1f5f9; color: #94a3b8; font-style: normal; font-weight: 800; font-size: 11px; }
+#vocabPage .sv-week i.on { background: #f97316; color: #fff; }
+#vocabPage .sv-week i.today { outline: 2px solid #f97316; outline-offset: 1px; }
+#vocabPage .sv-week i.today:not(.on) { background: #fff7ed; color: #c2410c; }
+#vocabPage .sv-review { padding: 12px 14px; }
+#vocabPage .sv-rh { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+#vocabPage .sv-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+#vocabPage .sv-chips span { font-size: 13.5px; font-weight: 700; padding: 5px 10px; border-radius: 999px; background: #fee2e2; color: #b91c1c; }
+html body #vocabPage.panel button.sv-again { display: block; width: 100% !important; height: auto !important; margin: 10px 0 0 !important; padding: 10px !important; font-size: 14px !important; font-weight: 700; border: 1px solid #fca5a5 !important; border-radius: 10px !important; background: #fff !important; color: #b91c1c !important; box-shadow: none !important; }
+#vocabPage .sv-listh { display: flex; justify-content: space-between; align-items: baseline; padding: 6px 2px 0; }
+#vocabPage .sv-listh b { font-size: 16px; color: #0f172a; }
+#vocabPage .av-date { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+html body #vocabPage.panel button.sv-day-btn { width: auto !important; height: auto !important; margin: 0 0 0 auto !important; padding: 3px 10px !important; font-size: 12px !important; font-weight: 700; border: 1px solid #b6d4e6 !important; border-radius: 8px !important; background: #fff !important; color: #005c82 !important; box-shadow: none !important; }
+html body #vocabPage.sv-on.panel button.vp-tab { white-space: nowrap; }
