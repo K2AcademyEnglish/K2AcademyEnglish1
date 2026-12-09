@@ -2234,6 +2234,8 @@ let WK_LOADED_FOR = '';      // 표에 올라온 데이터가 어느 학생 것�
 let WK_LOAD_SEQ = 0;
 let WK_SORT = { key: 'source', dir: 1 };
 let WK_GROUP_SIZE = new Map(); // 지문 세트 키 → 문항 수 (2 이상이면 세트)
+let WK_SWAP = null;            // 시험지에서 [↻ 바꾸기]를 펼친 문항 QID
+let WK_ORDER = (function () { try { return localStorage.getItem('k2_wk_order') === 'level' ? 'level' : 'source'; } catch (e) { return 'source'; } })();  // 시험지 순서
 
 function _wkGradeId(name) {
     const g = WK_GRADES.find(x => x.name === name);
@@ -2321,6 +2323,7 @@ function resetWeeklyView(message) {
     WK_LOAD_SEQ++;
     WEEKLY_INVENTORY_DATA = [];
     WK_SEL.clear();
+    WK_SWAP = null;
     WK_LOADED_FOR = '';
     const chips = document.getElementById('weeklyWeakTypeChips');
     if (chips) chips.innerHTML = '<span class="wk-empty">학생을 고르면 표시됩니다.</span>';
@@ -2483,26 +2486,33 @@ function renderWeeklyTable(message) {
     updateWkTabBadges();
     _wkBindHeaderOnce();
 
+    renderWkScopeSummary();
     const showMsg = html => {
         tbody.innerHTML = `<tr class="wk-msg"><td colspan="8">${html}</td></tr>`;
+        const cnt = document.getElementById('wkCandCount');
+        if (cnt) cnt.textContent = '';
         updateWkCount();
     };
     if (message) return showMsg(message);
     if (!WK_LOADED_FOR || WEEKLY_INVENTORY_DATA.length === 0) return showMsg('학생을 고르고 왼쪽에서 출제 범위를 정해 주십시오.');
 
-    const onlySel = document.getElementById('chkWkOnlySelected') && document.getElementById('chkWkOnlySelected').checked;
-    const excludeSolved = document.getElementById('chkWkExcludeSolved') && document.getElementById('chkWkExcludeSolved').checked;
+    const chk = id => { const el = document.getElementById(id); return !!(el && el.checked); };
+    const hideSel = chk('chkWkHideSelected');      // 시험지에 이미 넣은 문항은 후보에서 숨김
+    const excludeSolved = chk('chkWkExcludeSolved');
     const hasScope = WK_GRADES.some(g => weeklySelState[g.id].years.size || weeklySelState[g.id].months.size);
-    if (!hasScope && !onlySel) return showMsg('왼쪽 <b>② 출제 범위</b>에서 학년 탭을 눌러 연도나 월을 골라 주십시오.');
+    if (!hasScope) { _wkFillTypeFilter([]); return showMsg('위 <b>② 범위 · 조건</b>에서 학년 탭을 눌러 연도나 월을 골라 주십시오.'); }
 
     const noDesc = !_wkIncludeDesc();
-    const rows = WEEKLY_INVENTORY_DATA.filter(row => {
-        if (onlySel) return WK_SEL.has(String(row.qid));
+    const scopeRows = WEEKLY_INVENTORY_DATA.filter(row => {
         if (excludeSolved && row.isSolved) return false;
         if (noDesc && _wkIsDesc(row)) return false;
         return _wkInScope(row);
     });
-    if (!rows.length) return showMsg(onlySel ? '선택한 문항이 없습니다.' : '조건에 맞는 문항이 없습니다. 범위를 넓혀 보십시오.');
+    const typeF = _wkFillTypeFilter(scopeRows);
+    const rows = scopeRows.filter(row => !(hideSel && WK_SEL.has(String(row.qid))) && !(typeF && String(row.type || '') !== typeF));
+    const cnt = document.getElementById('wkCandCount');
+    if (cnt) cnt.textContent = `${rows.length}개${typeF ? ' · ' + typeF : ''}`;
+    if (!rows.length) return showMsg(scopeRows.length ? '보여 줄 후보가 없습니다. 유형 거르기나 \'시험지에 없는 것만\'을 풀어 보십시오.' : '조건에 맞는 문항이 없습니다. 범위를 넓혀 보십시오.');
 
     const k = WK_SORT.key, dir = WK_SORT.dir;
     rows.sort((a, b) => {
@@ -2518,10 +2528,7 @@ function renderWeeklyTable(message) {
     const html = rows.map(row => {
         const qid = String(row.qid);
         const sel = WK_SEL.has(qid);
-        let stat;
-        if (!row.isSolved) stat = '<span class="wk-st none">미풀이</span>';
-        else if (row.wrongCount > 0) stat = '<span class="wk-st warn">오답 있음</span>';
-        else stat = '<span class="wk-st ok">완료</span>';
+        const stat = _wkStatHtml(row);
         const wrong = row.wrongCount > 0 ? `<span class="wk-wrong">${row.wrongCount}회</span>` : '<span class="wk-dash">-</span>';
         const recent = _wkIsRecent(row);
         const asg = row.assignCount > 0
@@ -2652,6 +2659,7 @@ function _wkSelectedRows() {
 }
 
 function renderWeeklySummary() {
+    renderWkPaper();
     const box = document.getElementById('weeklySummary');
     if (!box) return;
     const rows = _wkSelectedRows();
@@ -2672,6 +2680,154 @@ function renderWeeklySummary() {
       ${weak.length ? `<span class="wk-sum-item">취약 유형 <b>${weakN}</b>문항</span>` : ''}
       <span class="wk-sum-item">미풀이 <b>${unsolved}</b>문항</span>
       ${recentN ? `<span class="wk-sum-item warn">최근 4주 배부 <b>${recentN}</b>문항</span>` : ''}`;
+}
+
+/* ---------- 오른쪽 '나갈 시험지' (시안 B) ----------
+ * 고른 문항(WK_SEL)을 실제 인쇄 순서대로 번호를 붙여 보여 줍니다.
+ * [↻ 바꾸기]: 같은 유형·가까운 난이도의 범위 안 후보 3개 중 하나로 바로 바꿉니다(안 푼 것·배부 적은 것 먼저).
+ * 순서: 출처 순(기본) / 쉬운 것부터(지문 세트는 함께). 배부·인쇄도 이 순서를 따릅니다.
+ */
+
+function _wkStatHtml(row) {
+    if (!row.isSolved) return '<span class="wk-st none">미풀이</span>';
+    if (row.wrongCount > 0) return '<span class="wk-st warn">오답 있음</span>';
+    return '<span class="wk-st ok">완료</span>';
+}
+function _wkIsSet(row) { return (WK_GROUP_SIZE.get(String(row.groupHash || row.qid)) || 0) > 1; }
+function _wkSrcText(row) { return [row.grade, row.year, row.month, row.detail].filter(Boolean).join(' '); }
+
+// 후보 표의 유형 거르기 목록 (취약 유형 먼저). 지금 고른 값을 돌려줍니다.
+function _wkFillTypeFilter(rows) {
+    const sel = document.getElementById('wkTypeFilter');
+    if (!sel) return '';
+    const cur = sel.value;
+    const weak = _wkWeakTypes();
+    const types = [...new Set(rows.map(r => String(r.type || '')).filter(Boolean))]
+        .sort((a, b) => ((_wkIsWeak({ type: b }, weak) ? 1 : 0) - (_wkIsWeak({ type: a }, weak) ? 1 : 0)) || a.localeCompare(b));
+    if (cur && !types.includes(cur)) types.unshift(cur);
+    sel.innerHTML = '<option value="">모든 유형</option>' + types.map(t => `<option value="${escapeHTML(t)}"${t === cur ? ' selected' : ''}>${_wkIsWeak({ type: t }, weak) ? '● ' : ''}${escapeHTML(t)}</option>`).join('');
+    return cur;
+}
+
+// 접힌 '② 범위 · 조건' 한 줄 요약
+function renderWkScopeSummary() {
+    const el = document.getElementById('wkScopeSummary');
+    if (!el) return;
+    const parts = [];
+    WK_GRADES.forEach(g => {
+        const s = weeklySelState[g.id];
+        if (!s.years.size && !s.months.size) return;
+        const ys = [...s.years].sort().join('·') || '전체 연도';
+        const ms = [...s.months].sort((a, b) => _wkNum(a) - _wkNum(b)).join('·') || '전체';
+        parts.push(`${g.name} ${ys} · ${ms}`);
+    });
+    if (!parts.length) { el.textContent = '학년 탭에서 연도·월을 고르십시오.'; return; }
+    const n = WEEKLY_INVENTORY_DATA.filter(_wkInScope).length;
+    const lv = (document.getElementById('weeklyLevelSlider') || {}).value || '';
+    const opts = [];
+    if (document.getElementById('chkWkSkipRecent') && document.getElementById('chkWkSkipRecent').checked) opts.push('4주 배부 제외');
+    if (_wkNoSameOrigin()) opts.push('원본 겹침 제외');
+    if (_wkIncludeDesc()) opts.push('서술형 포함');
+    el.innerHTML = `<b>${escapeHTML(parts.join(' / '))}</b> · 후보 ${n} · 중심 Lv.${escapeHTML(lv)}${opts.length ? ' · ' + opts.join(' · ') : ''}`;
+}
+
+function setWkOrder(o) {
+    WK_ORDER = o === 'level' ? 'level' : 'source';
+    try { localStorage.setItem('k2_wk_order', WK_ORDER); } catch (e) {}
+    renderWkPaper();
+}
+// 시험지(인쇄) 순서
+function _wkOrderedRows() {
+    const rows = _wkSelectedRows();
+    if (WK_ORDER !== 'level') return rows.sort(_wkCompareSource);
+    const gsum = new Map();
+    rows.forEach(r => { const g = String(r.groupHash || r.qid); const x = gsum.get(g) || [0, 0]; x[0] += _wkDiff(r); x[1]++; gsum.set(g, x); });
+    const gd = r => { const x = gsum.get(String(r.groupHash || r.qid)); return x[0] / x[1]; };
+    return rows.sort((a, b) => (gd(a) - gd(b)) || _wkCompareSource(a, b));
+}
+
+function _wkSwapCands(row) {
+    const on = id => { const el = document.getElementById(id); return !!(el && el.checked); };
+    const excludeSolved = on('chkWkExcludeSolved'), skipRecent = on('chkWkSkipRecent');
+    const noDesc = !_wkIncludeDesc(), noSame = _wkNoSameOrigin();
+    const origins = new Set(_wkSelectedRows().filter(r => String(r.qid) !== String(row.qid)).map(_wkOriginId));
+    const d = _wkDiff(row), type = String(row.type || '');
+    return WEEKLY_INVENTORY_DATA.filter(r => {
+        if (WK_SEL.has(String(r.qid)) || _wkIsSet(r) || String(r.type || '') !== type || !_wkInScope(r)) return false;
+        if ((excludeSolved && r.isSolved) || (skipRecent && _wkIsRecent(r)) || (noDesc && _wkIsDesc(r))) return false;
+        if (noSame && (origins.has(_wkOriginId(r)) || _wkOriginId(r) === _wkOriginId(row))) return false;
+        return true;
+    }).sort((a, b) => (Math.abs(_wkDiff(a) - d) - Math.abs(_wkDiff(b) - d)) || ((a.isSolved ? 1 : 0) - (b.isSolved ? 1 : 0))
+        || ((a.assignCount || 0) - (b.assignCount || 0)) || _wkCompareSource(a, b)).slice(0, 3);
+}
+
+function renderWkPaper() {
+    const box = document.getElementById('wkPaperList');
+    if (!box) return;
+    _wkBindPaperOnce(box);
+    document.querySelectorAll('#weeklyMakerPage .wk-ord').forEach(b => b.classList.toggle('on', b.dataset.ord === WK_ORDER));
+    const rows = _wkOrderedRows();
+    const head = document.getElementById('wkPaperLevel');
+    if (head) head.textContent = rows.length ? `주간평가 Level ${Math.round(rows.reduce((a, r) => a + _wkDiff(r), 0) / rows.length)}` : '주간평가';
+    if (!rows.length) {
+        WK_SWAP = null;
+        box.innerHTML = `<div class="wk-paper-empty">${WK_LOADED_FOR ? '⚡ <b>20문항 자동 선택</b>을 누르거나<br>왼쪽 후보 문항을 눌러 시험지에 넣으십시오.' : '학생을 고르면 여기에 시험지가 만들어집니다.'}</div>`;
+        return;
+    }
+    if (WK_SWAP && !WK_SEL.has(WK_SWAP)) WK_SWAP = null;
+    const weak = _wkWeakTypes();
+    let prevG = null;
+    box.innerHTML = rows.map((r, i) => {
+        const qid = String(r.qid), set = _wkIsSet(r), g = String(r.groupHash || r.qid);
+        const contSet = set && g === prevG;   // 같은 세트의 두 번째 문항부터는 묶어서 표시
+        prevG = g;
+        const recent = _wkIsRecent(r);
+        let html = `<div class="wk-pq${set ? ' set' : ''}${contSet ? ' cont' : ''}${WK_SWAP === qid ? ' swap' : ''}" data-qid="${escapeHTML(qid)}">
+          <span class="wk-pq-no">${i + 1}</span>
+          <div class="wk-pq-main">
+            <div class="wk-pq-t">${weak.length && _wkIsWeak(r, weak) ? '<span class="wk-weak-dot" title="취약 유형">●</span>' : ''}${escapeHTML(r.type || '-')} <span class="wk-diff">${escapeHTML(String(r.difficulty || '-'))}</span> ${_wkStatHtml(r)}${recent ? ` <span class="wk-asg recent">${_wkDaysAgo(r.lastAssigned)} 배부</span>` : ''}</div>
+            <div class="wk-pq-s">${escapeHTML(_wkSrcText(r))} · ${escapeHTML(String(r.number || ''))}${set ? ' <span class="wk-set">세트</span>' : ''}</div>
+          </div>
+          <div class="wk-pq-acts">${set ? '' : `<button type="button" class="wk-pq-btn" data-wk-act="swap" title="같은 유형·비슷한 난이도로 바꾸기">↻ 바꾸기</button>`}<button type="button" class="wk-pq-btn x" data-wk-act="del" title="${set ? '세트 전체 빼기' : '빼기'}">✕</button></div>
+        </div>`;
+        if (WK_SWAP === qid) {
+            const cands = _wkSwapCands(r);
+            html += `<div class="wk-swapbox"><div class="wk-swap-h"><b>비슷한 문항으로 바꾸기</b> <span>같은 유형 · 난이도 가까운 순 · 안 푼 것 먼저</span></div>` +
+                (cands.length ? cands.map(c => `<div class="wk-swap-opt"><span>${escapeHTML(_wkSrcText(c))} · ${escapeHTML(String(c.number || ''))} <span class="wk-diff">${escapeHTML(String(c.difficulty || '-'))}</span> ${_wkStatHtml(c)}${c.assignCount ? ` <span class="wk-asg">배부 ${c.assignCount}회</span>` : ''}</span>
+                    <button type="button" class="wk-pq-btn pri" data-wk-act="pick" data-new="${escapeHTML(String(c.qid))}">이걸로</button></div>`).join('')
+                  : '<div class="wk-swap-none">범위 안에 바꿀 같은 유형 문항이 없습니다. 범위를 넓히거나 조건을 풀어 보십시오.</div>') +
+                `<div class="wk-swap-more"><button type="button" class="wk-pq-btn" data-wk-act="more" data-type="${escapeHTML(String(r.type || ''))}">후보 표에서 이 유형 모두 보기</button></div></div>`;
+        }
+        return html;
+    }).join('');
+}
+
+let _wkPaperBound = false;
+function _wkBindPaperOnce(box) {
+    if (_wkPaperBound) return;
+    _wkPaperBound = true;
+    box.addEventListener('click', e => {
+        const b = e.target.closest('[data-wk-act]');
+        if (!b) return;
+        const item = b.closest('.wk-pq'), act = b.dataset.wkAct;
+        if (act === 'swap' && item) { WK_SWAP = WK_SWAP === item.dataset.qid ? null : item.dataset.qid; renderWkPaper(); return; }
+        if (act === 'del' && item) { if (WK_SWAP === item.dataset.qid) WK_SWAP = null; _wkToggleQid(item.dataset.qid, false); renderWeeklyTable(); return; }
+        if (act === 'pick' && WK_SWAP) {
+            const old = WK_SWAP;
+            WK_SEL.delete(old); WK_SEL.add(String(b.dataset.new)); WK_SWAP = null;
+            renderWeeklyTable();
+            const el = document.querySelector(`#wkPaperList .wk-pq[data-qid="${CSS.escape(String(b.dataset.new))}"]`);
+            if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest' }); }
+            return;
+        }
+        if (act === 'more') {
+            const sel = document.getElementById('wkTypeFilter');
+            if (sel) { if (![...sel.options].some(o => o.value === b.dataset.type)) sel.insertAdjacentHTML('beforeend', `<option value="${escapeHTML(b.dataset.type)}">${escapeHTML(b.dataset.type)}</option>`); sel.value = b.dataset.type; }
+            renderWeeklyTable();
+            const t = document.querySelector('#weeklyMakerPage .wk-main');
+            if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+    });
 }
 
 /* 자동 선택: 범위 안 문항을 지문 세트 단위로 묶어
@@ -2771,15 +2927,15 @@ function runWeeklyAutoSelection() {
     }
 
     WK_SEL.clear();
+    WK_SWAP = null;
     picked.forEach(c => c.items.forEach(r => WK_SEL.add(String(r.qid))));
-    const onlySel = document.getElementById('chkWkOnlySelected');
-    if (onlySel) onlySel.checked = false;
     WK_SORT = { key: 'source', dir: 1 };
     renderWeeklyTable();
-
-    // 선택된 첫 행이 보이게
-    const first = document.querySelector('#weeklyInvTbody tr.wk-row.selected');
-    if (first) first.scrollIntoView({ block: 'nearest' });
+    // 범위·조건은 한 줄로 접고, 오른쪽 시험지를 보여 줍니다.
+    const scopeBox = document.getElementById('wkScopeBox');
+    if (scopeBox && total) scopeBox.open = false;
+    const paper = document.querySelector('#weeklyMakerPage .wk-paper');
+    if (paper && total && window.innerWidth <= 960) paper.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
     const weakNote = weakMissing.length ? ` (범위 안에 없는 취약 유형: ${weakMissing.join(', ')})` : '';
     if (total < WK_TARGET) {
@@ -2794,7 +2950,7 @@ function runWeeklyAutoSelection() {
     } else if (weakNote) {
         showToast(`${total}문항을 골랐습니다.${weakNote}`, 'error');
     } else {
-        showToast(`${total}문항을 골랐습니다. 표에서 확인하고 바꿀 수 있습니다.`);
+        showToast(`${total}문항을 골랐습니다. 오른쪽 시험지에서 [↻ 바꾸기]로 바꿀 수 있습니다.`);
     }
 }
 
@@ -2804,7 +2960,7 @@ function submitWeeklyFinal() {
     const tId = selectEl ? selectEl.value : '';
     if (!tId) { showCustomAlert('학생을 먼저 골라 주십시오.'); return; }
     if (WK_LOADED_FOR !== tId) { showCustomAlert('선택한 학생의 기록을 아직 불러오지 않았습니다. 잠시 후 다시 눌러 주십시오.'); return; }
-    const rows = _wkSelectedRows().sort(_wkCompareSource);
+    const rows = _wkOrderedRows();   // 오른쪽 시험지에 보이는 순서 그대로
     if (!rows.length) { showCustomAlert('배부할 문항을 골라 주십시오.'); return; }
 
     const name = _wkStudentName(tId);

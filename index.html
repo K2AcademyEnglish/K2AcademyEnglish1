@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261207a">
+  <link rel="stylesheet" href="style.css?v=20261209a">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261203a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -293,75 +293,100 @@
 <div class="panel wide" id="weeklyMakerPage">
   <div class="wk-head">
     <h2>📅 주간평가 출제</h2>
-    <div class="wk-flow"><span>① 학생</span><span>② 범위</span><span>③ 자동 선택</span><span>④ 검토 · 배부</span></div>
+    <div class="wk-flow"><span>① 학생</span><span>② 범위</span><span>③ 자동 선택</span><span>④ 시험지 확인 · 배부</span></div>
   </div>
 
-  <section class="wk-card wk-student">
-    <div class="wk-step"><b class="wk-num">1</b>학생 선택</div>
-    <div class="wk-student-row">
-      <select id="weeklyStudentSelect"><option value="">학생 선택</option></select>
-      <button type="button" class="wk-ghost" onclick="loadWeeklyStudentData()">↻ 다시 불러오기</button>
-      <span id="weeklyAnalysisStatus" class="wk-status">학생을 고르면 풀이 기록을 불러옵니다.</span>
+  <div class="wk-b-layout">
+    <div class="wk-b-left">
+      <section class="wk-card wk-student">
+        <div class="wk-step"><b class="wk-num">1</b>학생 선택</div>
+        <div class="wk-student-row">
+          <select id="weeklyStudentSelect"><option value="">학생 선택</option></select>
+          <button type="button" class="wk-ghost" onclick="loadWeeklyStudentData()">↻ 다시 불러오기</button>
+          <span id="weeklyAnalysisStatus" class="wk-status">학생을 고르면 풀이 기록을 불러옵니다.</span>
+        </div>
+        <div class="wk-weak">
+          <div class="wk-weak-head">취약 유형 <span class="wk-hint">최근 35일 · 정답률 낮은 순 · ✓ 표시한 유형을 우선 출제</span></div>
+          <div id="weeklyWeakTypeChips" class="wk-weak-chips"><span class="wk-empty">학생을 고르면 표시됩니다.</span></div>
+        </div>
+      </section>
+
+      <details class="wk-card wk-scope" id="wkScopeBox" open>
+        <summary class="wk-scope-sum">
+          <span class="wk-step"><b class="wk-num">2</b>범위 · 조건</span>
+          <span id="wkScopeSummary" class="wk-scope-line">학년 탭에서 연도·월을 고르십시오.</span>
+          <span class="wk-scope-tog"></span>
+        </summary>
+        <div class="wk-scope-grid">
+          <div>
+            <p class="wk-hint" style="margin:0 0 8px;">학년 탭에서 연도·월을 고르십시오. 여러 학년을 섞어도 됩니다.</p>
+            <div id="weeklyFilterContainer"></div>
+          </div>
+          <div class="wk-scope-opts">
+            <div class="wk-level">
+              <span class="wk-level-label">중심 난이도</span>
+              <input type="range" id="weeklyLevelSlider" min="1" max="15" value="5" oninput="document.getElementById('weeklyLevelVal').innerText = this.value + '단계'; renderWkScopeSummary();">
+              <b id="weeklyLevelVal">5단계</b>
+            </div>
+            <p class="wk-hint">중심 난이도 ±2단계에서 2·4·8·4·2개, 모두 20문항을 고릅니다.</p>
+            <label class="wk-opt"><input type="checkbox" id="chkWkSkipRecent" checked onchange="renderWkScopeSummary()"> 최근 4주 안에 배부한 문항 빼기</label>
+            <label class="wk-opt"><input type="checkbox" id="chkWkIncludeDesc" onchange="onWkDescToggle()"> 서술형 포함</label>
+            <label class="wk-opt" title="예: h1_24_03_21 (기출)과 h1_24_03_21_GC001, h1_24_03_21_BH001 (변형)은 같은 원본으로 봅니다"><input type="checkbox" id="chkWkNoSameOrigin" checked onchange="renderWkScopeSummary()"> 같은 원본(기출·변형) 겹치지 않게</label>
+            <button type="button" class="wk-auto-btn" onclick="runWeeklyAutoSelection()">⚡ 20문항 자동 선택</button>
+          </div>
+        </div>
+      </details>
+
+      <section class="wk-card wk-main">
+        <div class="wk-toolbar">
+          <div class="wk-step" style="margin:0;"><b class="wk-num">3</b>후보 문항 <span class="wk-hint" id="wkCandCount" style="margin:0"></span></div>
+          <div class="wk-tools">
+            <select id="wkTypeFilter" onchange="renderWeeklyTable()" aria-label="유형으로 거르기"><option value="">모든 유형</option></select>
+            <label><input type="checkbox" id="chkWkHideSelected" checked onchange="renderWeeklyTable()"> 시험지에 없는 것만</label>
+            <label><input type="checkbox" id="chkWkExcludeSolved" onchange="renderWeeklyTable()"> 안 푼 문제만</label>
+          </div>
+        </div>
+        <div class="weekly-table-wrap">
+          <table id="weeklyInvTable" class="wk-table">
+            <thead>
+              <tr>
+                <th class="c-chk"><input type="checkbox" id="weeklyCheckAll" title="보이는 문항 모두 시험지에 넣기"></th>
+                <th class="c-src" data-wsort="source">출처</th>
+                <th class="c-num" data-wsort="number">번호</th>
+                <th class="c-type" data-wsort="type">유형</th>
+                <th class="c-diff" data-wsort="difficulty">난이도</th>
+                <th class="c-stat" data-wsort="status">상태</th>
+                <th class="c-wrong" data-wsort="wrong">오답</th>
+                <th class="c-asg" data-wsort="assign">배부</th>
+              </tr>
+            </thead>
+            <tbody id="weeklyInvTbody">
+              <tr class="wk-msg"><td colspan="8">학생을 고르고 위에서 출제 범위를 정해 주십시오.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
     </div>
-    <div class="wk-weak">
-      <div class="wk-weak-head">취약 유형 <span class="wk-hint">최근 35일 · 정답률 낮은 순 · ✓ 표시한 유형을 우선 출제</span></div>
-      <div id="weeklyWeakTypeChips" class="wk-weak-chips"><span class="wk-empty">학생을 고르면 표시됩니다.</span></div>
-    </div>
-  </section>
 
-  <div class="weekly-layout">
-    <aside class="wk-card wk-side">
-      <div class="wk-step"><b class="wk-num">2</b>출제 범위</div>
-      <p class="wk-hint" style="margin:0 0 8px;">학년 탭에서 연도·월을 고르십시오. 여러 학년을 섞어도 됩니다.</p>
-      <div id="weeklyFilterContainer"></div>
-
-      <div class="wk-step wk-step-gap"><b class="wk-num">3</b>난이도 · 자동 선택</div>
-      <div class="wk-level">
-        <span class="wk-level-label">중심 난이도</span>
-        <input type="range" id="weeklyLevelSlider" min="1" max="15" value="5" oninput="document.getElementById('weeklyLevelVal').innerText = this.value + '단계';">
-        <b id="weeklyLevelVal">5단계</b>
-      </div>
-      <p class="wk-hint">중심 난이도 ±2단계에서 2·4·8·4·2개, 모두 20문항을 고릅니다.</p>
-      <label class="wk-opt"><input type="checkbox" id="chkWkSkipRecent" checked> 최근 4주 안에 배부한 문항 빼기</label>
-      <label class="wk-opt"><input type="checkbox" id="chkWkIncludeDesc" onchange="onWkDescToggle()"> 서술형 포함</label>
-      <label class="wk-opt" title="예: h1_24_03_21 (기출)과 h1_24_03_21_GC001, h1_24_03_21_BH001 (변형)은 같은 원본으로 봅니다"><input type="checkbox" id="chkWkNoSameOrigin" checked> 같은 원본(기출·변형) 겹치지 않게</label>
-      <button type="button" class="wk-auto-btn" onclick="runWeeklyAutoSelection()">⚡ 20문항 자동 선택</button>
-    </aside>
-
-    <section class="wk-card wk-main">
-      <div class="wk-toolbar">
-        <div class="wk-step" style="margin:0;"><b class="wk-num">4</b>검토 · 배부 <span class="wk-count"><b id="weeklySelectedCount">0</b> / 20</span></div>
-        <div class="wk-tools">
-          <label><input type="checkbox" id="chkWkOnlySelected" onchange="renderWeeklyTable()"> 선택한 것만</label>
-          <label><input type="checkbox" id="chkWkExcludeSolved" onchange="renderWeeklyTable()"> 안 푼 문제만</label>
-          <button type="button" class="wk-ghost" onclick="clearWeeklySelection()">선택 해제</button>
+    <aside class="wk-paper" aria-label="나갈 시험지">
+      <div class="wk-paper-head">
+        <div class="wk-paper-title">
+          <b id="wkPaperLevel">주간평가</b>
+          <span class="wk-count"><b id="weeklySelectedCount">0</b> / 20</span>
+        </div>
+        <input type="text" id="weeklyTitleInput" placeholder="시험 제목 (비우면 '이름 주간평가(Lv.N) - N월 N주차')">
+        <div class="wk-paper-order">순서
+          <button type="button" class="wk-ord" data-ord="source" onclick="setWkOrder('source')">출처 순</button>
+          <button type="button" class="wk-ord" data-ord="level" onclick="setWkOrder('level')">쉬운 것부터</button>
         </div>
       </div>
       <div id="weeklySummary" class="wk-summary"></div>
-      <div class="weekly-table-wrap">
-        <table id="weeklyInvTable" class="wk-table">
-          <thead>
-            <tr>
-              <th class="c-chk"><input type="checkbox" id="weeklyCheckAll" title="보이는 문항 모두 선택"></th>
-              <th class="c-src" data-wsort="source">출처</th>
-              <th class="c-num" data-wsort="number">번호</th>
-              <th class="c-type" data-wsort="type">유형</th>
-              <th class="c-diff" data-wsort="difficulty">난이도</th>
-              <th class="c-stat" data-wsort="status">상태</th>
-              <th class="c-wrong" data-wsort="wrong">오답</th>
-              <th class="c-asg" data-wsort="assign">배부</th>
-            </tr>
-          </thead>
-          <tbody id="weeklyInvTbody">
-            <tr class="wk-msg"><td colspan="8">학생을 고르고 왼쪽에서 출제 범위를 정해 주십시오.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="weekly-submit-bar">
-        <input type="text" id="weeklyTitleInput" placeholder="시험 제목 (비워 두면 '이름 주간평가(Lv.N) - N월 N주차')">
+      <div id="wkPaperList" class="wk-paper-body"></div>
+      <div class="wk-paper-foot">
+        <button type="button" class="wk-ghost" onclick="clearWeeklySelection()">모두 빼기</button>
         <button type="button" id="btnSubmitWeeklyFinal">🖨️ 배부하고 인쇄</button>
       </div>
-    </section>
+    </aside>
   </div>
 </div>
 
@@ -694,7 +719,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261205a", "qbank.js": "20261208a", "students.js": "20261207a", "print-report.js": "20261205a"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261209a", "qbank.js": "20261208a", "students.js": "20261207a", "print-report.js": "20261205a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261207b"></script>
   <script src="pwa.js?v=20261128a"></script>
