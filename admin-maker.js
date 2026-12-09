@@ -193,7 +193,7 @@ function addSelectedToCart() {
     picked.sort((a, b) => (order.has(a) ? order.get(a) : 1e9) - (order.has(b) ? order.get(b) : 1e9)).forEach(q => MAKER_CART.add(q));
     INV_CHECKED.clear();
     updateCartUI();
-    renderCartTable();
+    _mcApplyOrder();
     renderInventoryTable(); // 담긴 것은 비활성화 처리하기 위해 다시 그림
     // 바구니가 오른쪽에 늘 보이므로 알림 창 대신 바구니를 잠깐 강조합니다.
     const aside = document.getElementById('createFooter');
@@ -202,7 +202,7 @@ function addSelectedToCart() {
 
 function clearCart() {
     if(MAKER_CART.size === 0) return;
-    showCustomConfirm('바구니를 모두 비우시겠습니까?', () => {
+    showCustomConfirm('나갈 과제지를 모두 비우시겠습니까?', () => {
         MAKER_CART.clear();
         updateCartUI();
         renderCartTable();
@@ -215,94 +215,171 @@ function toggleCartList() {
     renderCartTable();
 }
 
-// [신규] 바구니 내부 리스트 렌더링
+// 나갈 과제지: 문항마다 ↻ 바꾸기 / ✕ 빼기, 같은 지문 세트는 묶어서 표시, 끌어서 순서 바꾸기
+let MC_SWAP = null;   // ↻ 후보를 펼친 문항 qid
+function _mcRow(qid) { return INVENTORY_DATA.find(r => r.qid === qid); }
+function _mcGroupKey(r) { return String((r && (r.groupHash || r.qid)) || ''); }
+function _mcSetSize(r) {
+    const g = _mcGroupKey(r);
+    let n = 0; INVENTORY_DATA.forEach(x => { if (_mcGroupKey(x) === g) n++; });
+    return n;
+}
 function renderCartTable() {
     _mkSyncCartTop();
-    const tbody = document.getElementById('cartTbody');
-    if (!tbody) return;
-    tbody.innerHTML = '';
-    
+    _mcSyncOrderBtns();
+    const box = document.getElementById('cartTbody');
+    if (!box) return;
+    _mcBindPaperOnce(box);
     if (MAKER_CART.size === 0) {
-        tbody.innerHTML = '<tr><td class="mc-empty">문제를 고른 뒤 [바구니 담기]를 누르면 여기에 쌓입니다.</td></tr>';
+        MC_SWAP = null;
+        box.innerHTML = '<div class="mc-empty">왼쪽 목록에서 문제를 고른 뒤<br>[과제지에 넣기]를 누르면 여기에 쌓입니다.</div>';
         return;
     }
-    
-    const fragment = document.createDocumentFragment();
-    let dragSrcEl = null;
-    
-    // MAKER_CART(Set)를 순회하며 INVENTORY_DATA에서 정보 찾기
-    Array.from(MAKER_CART).forEach(qid => {
-        const row = INVENTORY_DATA.find(r => r.qid === qid);
-        if (!row) return;
-        
-        const tr = document.createElement('tr');
-        tr.style.borderBottom = '1px solid #eee';
-        tr.setAttribute('draggable', 'true');
-        tr.setAttribute('data-qid', row.qid);
-        tr.style.cursor = 'grab';
-        
-        tr.addEventListener('dragstart', function(e) {
-            dragSrcEl = this;
-            e.dataTransfer.effectAllowed = 'move';
-            e.dataTransfer.setData('text/html', this.innerHTML);
-            this.style.opacity = '0.4';
-        });
-        tr.addEventListener('dragover', function(e) {
-            e.preventDefault();
-            e.dataTransfer.dropEffect = 'move';
-            return false;
-        });
-        tr.addEventListener('dragenter', function(e) {
-            this.style.background = '#f3f4f6';
-        });
-        tr.addEventListener('dragleave', function(e) {
-            this.style.background = '';
-        });
-        tr.addEventListener('drop', function(e) {
-            e.stopPropagation();
-            this.style.background = '';
-            if (dragSrcEl !== this) {
-                tbody.insertBefore(dragSrcEl, Array.from(tbody.children).indexOf(dragSrcEl) < Array.from(tbody.children).indexOf(this) ? this.nextSibling : this);
-                syncCartOrder();
-            }
-            return false;
-        });
-        tr.addEventListener('dragend', function(e) {
-            this.style.opacity = '1';
-        });
-
-        const sourceStr = [row.grade, row.year, row.month, row.detail].filter(Boolean).join(' ');
+    if (MC_SWAP && !MAKER_CART.has(MC_SWAP)) MC_SWAP = null;
+    let prevG = null, i = 0;
+    box.innerHTML = Array.from(MAKER_CART).map(qid => {
+        const row = _mcRow(qid);
+        if (!row) return '';
+        i++;
+        const g = _mcGroupKey(row), set = _mcSetSize(row) > 1, cont = set && g === prevG;
+        prevG = g;
         const num = row.number ? (String(row.number).split('_').slice(3).join('_') || row.number) : '';
         const recent = mkRecentAssignInfo(row);
-        const idx = fragment.children.length + 1;
-        tr.className = 'mc-row' + (recent.length ? ' recent' : '');
-        tr.title = '끌어서 순서를 바꿀 수 있습니다.';
-        tr.innerHTML = `
-          <td class="mc-n">${idx}</td>
-          <td class="mc-info">
-            <div class="mc-src">${escapeHTML(sourceStr)}${num ? ' ' + escapeHTML(num) + '번' : ''}</div>
-            <div class="mc-meta">${escapeHTML(row.type || '-')} · ${escapeHTML(String(row.difficulty || '-'))}단계${row.wrongCount > 0 ? ` · <span style="color:#dc2626;">오답 ${row.wrongCount}회</span>` : ''}${recent.length ? ` · <span class="mc-recent">최근 배부 ${recent.map(r => escapeHTML(r.name) + ' ' + _mkMd(r.ts)).join(', ')}</span>` : ''}</div>
-          </td>
-          <td class="mc-x"><button type="button" aria-label="바구니에서 빼기" onclick="removeFromCart('${escapeAttr(row.qid)}')">×</button></td>
-        `;
-        fragment.appendChild(tr);
+        const d = parseInt(row.difficulty, 10);
+        let html = `<div class="mc-pq${set ? ' set' : ''}${cont ? ' cont' : ''}${recent.length ? ' recent' : ''}${MC_SWAP === qid ? ' swap' : ''}" draggable="true" data-qid="${escapeAttr(qid)}" title="끌어서 순서를 바꿀 수 있습니다.">
+          <span class="mc-n">${i}</span>
+          <div class="mc-info">
+            <div class="mc-src">${num ? `<b>${escapeHTML(num)}번</b> ` : ''}${escapeHTML(_mkSourceText(row))}${set ? ' <span class="mc-set">세트</span>' : ''}</div>
+            <div class="mc-meta">${escapeHTML(row.type || '-')}${row.wrongCount > 0 ? ` · <span class="mc-bad">오답 ${row.wrongCount}회</span>` : ''}${recent.length ? ` · <span class="mc-recent">최근 배부 ${recent.map(r => escapeHTML(r.name) + ' ' + _mkMd(r.ts)).join(', ')}</span>` : ''}</div>
+          </div>
+          <span class="mc-dl${isNaN(d) ? '' : ' d' + Math.min(5, Math.max(1, d))}">${escapeHTML(String(row.difficulty || '-'))}</span>
+          ${set ? '' : `<button type="button" class="mc-act" data-mc-act="swap" title="같은 유형·비슷한 난이도로 바꾸기" aria-label="바꾸기">↻</button>`}
+          <button type="button" class="mc-act x" data-mc-act="del" title="${set ? '세트 전체 빼기' : '빼기'}" aria-label="빼기">✕</button>
+        </div>`;
+        if (MC_SWAP === qid) {
+            const cands = _mcSwapCands(row);
+            html += `<div class="mc-swapbox"><div class="mc-swap-h"><b>비슷한 문제로 바꾸기</b> <span>같은 유형 · 난이도 가까운 순 · 안 푼 것 먼저</span></div>` +
+                (cands.length ? cands.map(c => {
+                    const cn = c.number ? (String(c.number).split('_').slice(3).join('_') || c.number) : '';
+                    const st = c.wrongCount > 0 ? `<span class="mc-bad">오답 ${c.wrongCount}회</span>` : (c.isSolved ? '정답' : '안 품');
+                    return `<div class="mc-swap-opt"><span>${cn ? `<b>${escapeHTML(cn)}번</b> ` : ''}${escapeHTML(_mkSourceText(c))} · 난이도 ${escapeHTML(String(c.difficulty || '-'))} · ${st}</span>
+                      <button type="button" class="mc-act pri" data-mc-act="pick" data-new="${escapeAttr(c.qid)}">이걸로</button></div>`;
+                }).join('') : '<div class="mc-swap-none">지금 조건 안에 바꿀 같은 유형 문제가 없습니다. 왼쪽 출처를 넓혀 보십시오.</div>') + '</div>';
+        }
+        return html;
+    }).join('');
+}
+
+// ↻ 후보: 같은 유형, 세트 아님, 과제지에 없음, 같은 원본(기출·변형) 아님, 왼쪽 출처·더 거르기 조건 안에서
+function _mcSwapCands(row) {
+    const on = id => !!(document.getElementById(id) || {}).checked;
+    const exSolved = on('chkInvExcludeSolved'), exDesc = on('chkExcludeDescriptive'), exRecent = on('chkExcludeRecentAsg'), onlyOrig = _mkOnlyOrig();
+    const effSrc = _mkEffectiveSrc();
+    const d = parseInt(row.difficulty, 10) || 0, type = String(row.type || '');
+    const origin = _wkOriginId(row);
+    const inSrc = r => {
+        if (!effSrc.size) return true;
+        const p = _mkRowPath(r); let k = '';
+        for (let i = 0; i < p.length && p[i]; i++) { k = k ? k + _SEP + p[i] : p[i]; if (effSrc.has(k)) return true; }
+        return false;
+    };
+    return INVENTORY_DATA.filter(r => {
+        if (MAKER_CART.has(r.qid) || String(r.type || '') !== type || _mcSetSize(r) > 1) return false;
+        if ((exSolved && r.isSolved) || (exDesc && String(r.type).includes('서술형')) || (onlyOrig && _mkIsVariant(r))) return false;
+        if (exRecent && mkRecentAssignInfo(r).length) return false;
+        if (_wkOriginId(r) === origin || !inSrc(r)) return false;
+        return true;
+    }).sort((a, b) => (Math.abs((parseInt(a.difficulty, 10) || 0) - d) - Math.abs((parseInt(b.difficulty, 10) || 0) - d))
+        || ((a.isSolved ? 1 : 0) - (b.isSolved ? 1 : 0)) || ((a.assignCount || 0) - (b.assignCount || 0))).slice(0, 3);
+}
+
+let _mcDrag = null;
+function _mcBindPaperOnce(box) {
+    if (box._mcBound) return;
+    box._mcBound = true;
+    box.addEventListener('click', e => {
+        const b = e.target.closest('[data-mc-act]');
+        if (!b) return;
+        const item = b.closest('.mc-pq'), act = b.dataset.mcAct;
+        if (act === 'swap' && item) { MC_SWAP = MC_SWAP === item.dataset.qid ? null : item.dataset.qid; renderCartTable(); return; }
+        if (act === 'del' && item) { removeFromCart(item.dataset.qid); return; }
+        if (act === 'pick' && MC_SWAP) {
+            // 같은 자리에 넣습니다.
+            const arr = Array.from(MAKER_CART), at = arr.indexOf(MC_SWAP), nq = b.dataset.new;
+            if (at >= 0) arr[at] = nq;
+            MAKER_CART = new Set(arr); MC_SWAP = null;
+            updateCartUI(); renderCartTable(); renderInventoryTable();
+            const el = box.querySelector(`.mc-pq[data-qid="${CSS.escape(nq)}"]`);
+            if (el) { el.classList.add('flash'); el.scrollIntoView({ block: 'nearest' }); }
+        }
     });
-    
-    tbody.appendChild(fragment);
+    box.addEventListener('dragstart', e => {
+        const it = e.target.closest('.mc-pq'); if (!it) return;
+        _mcDrag = it; it.classList.add('drag');
+        e.dataTransfer.effectAllowed = 'move';
+        try { e.dataTransfer.setData('text/plain', it.dataset.qid); } catch (x) {}
+    });
+    box.addEventListener('dragover', e => {
+        if (!_mcDrag) return;
+        const it = e.target.closest('.mc-pq'); if (!it || it === _mcDrag) return;
+        e.preventDefault();
+        const r = it.getBoundingClientRect();
+        box.insertBefore(_mcDrag, (e.clientY - r.top) > r.height / 2 ? it.nextSibling : it);
+    });
+    box.addEventListener('drop', e => { if (_mcDrag) e.preventDefault(); });
+    box.addEventListener('dragend', () => {
+        if (!_mcDrag) return;
+        _mcDrag.classList.remove('drag'); _mcDrag = null;
+        syncCartOrder();
+    });
 }
 
 function syncCartOrder() {
-    const rows = document.querySelectorAll('#cartTbody tr[data-qid]');
-    const newCart = new Set();
-    rows.forEach((tr, i) => {
-        newCart.add(tr.getAttribute('data-qid'));
-        const n = tr.querySelector('.mc-n');
-        if (n) n.textContent = i + 1;
+    const items = document.querySelectorAll('#cartTbody .mc-pq[data-qid]');
+    const arr = Array.from(items).map(el => el.dataset.qid);
+    // 세트는 떨어지지 않게: 세트의 첫 문항 자리에 나머지를 모읍니다.
+    const seen = new Set(), out = [];
+    arr.forEach(q => {
+        if (seen.has(q)) return;
+        const g = _mcGroupKey(_mcRow(q));
+        arr.filter(x => !seen.has(x) && _mcGroupKey(_mcRow(x)) === g).forEach(x => { seen.add(x); out.push(x); });
     });
-    MAKER_CART = newCart;
-    const chk = document.getElementById('chkCartOrder');
-    if (chk) chk.checked = true; // 손으로 순서를 바꾸면 그 순서대로 출제
+    MAKER_CART = new Set(out);
+    _mcSetOrder('custom', true);
+    renderCartTable();
 }
+
+// 출제 순서: 섞기(세트 단위 무작위) / 번호순 / 유형별 / 쉬운 것부터 / 직접(끌어서)
+let MC_ORDER = (function () { try { return localStorage.getItem('k2_mc_order') || 'mix'; } catch (e) { return 'mix'; } })();
+const MC_ORDER_SORT = { number: 'number_asc', type: 'type_asc', diff: 'difficulty_asc' };
+function _mcSetOrder(o, keep) {
+    MC_ORDER = ['mix', 'number', 'type', 'diff', 'custom'].includes(o) ? o : 'mix';
+    if (MC_ORDER !== 'custom') { try { localStorage.setItem('k2_mc_order', MC_ORDER); } catch (e) {} }
+    const chk = document.getElementById('chkCartOrder');
+    if (chk) chk.checked = MC_ORDER !== 'mix';
+    if (!keep) _mcApplyOrder();
+    _mcSyncOrderBtns();
+}
+function _mcApplyOrder() {
+    const t = MC_ORDER_SORT[MC_ORDER];
+    if (t) sortCartList(t); else renderCartTable();
+}
+function _mcSyncOrderBtns() {
+    document.querySelectorAll('#createFooter [data-mc-ord]').forEach(b => {
+        b.classList.toggle('on', b.dataset.mcOrd === MC_ORDER);
+        if (b.dataset.mcOrd === 'custom') b.disabled = MC_ORDER !== 'custom';
+    });
+    const chk = document.getElementById('chkCartOrder');
+    if (chk) chk.checked = MC_ORDER !== 'mix';
+}
+(function () {
+    const bind = () => {
+        const bar = document.querySelector('#createFooter .mc-ord');
+        if (bar && !bar._bound) { bar._bound = true; bar.addEventListener('click', e => { const b = e.target.closest('[data-mc-ord]'); if (b && !b.disabled) _mcSetOrder(b.dataset.mcOrd); }); }
+        _mcSyncOrderBtns();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
 
 function sortCartList(type) {
     if (!type || MAKER_CART.size === 0) return;
@@ -349,13 +426,21 @@ function sortCartList(type) {
     });
     
     MAKER_CART.clear();
-    arr.forEach(item => MAKER_CART.add(item.qid));
+    // 같은 지문 세트는 떨어지지 않게 모읍니다.
+    arr.forEach(item => {
+        if (MAKER_CART.has(item.qid)) return;
+        const g = _mcGroupKey(item);
+        arr.filter(x => x.qid && _mcGroupKey(x) === g).forEach(x => MAKER_CART.add(x.qid));
+    });
     renderCartTable();
 }
 
 // [신규] 바구니에서 개별 문항 제거
 function removeFromCart(qid) {
     if (MAKER_CART.has(qid)) {
+        const row = _mcRow(qid);
+        const g = row ? _mcGroupKey(row) : '';
+        if (row && _mcSetSize(row) > 1) Array.from(MAKER_CART).forEach(q => { if (_mcGroupKey(_mcRow(q)) === g) MAKER_CART.delete(q); });
         MAKER_CART.delete(qid);
         updateCartUI();
         
@@ -811,6 +896,12 @@ function _mkNumMatch(row, q) {
   }
   return rawNum === q;
 }
+// 기출·변형 문제: 시트 이름(QID 앞부분)이나 출처 글자에 '기출'·'변형'이 들어 있습니다. 예) h1_24_03기출!5
+function _mkIsVariant(r) {
+  const sheet = String((r && r.qid) || '').split('!')[0];
+  return /기출|변형/.test(sheet) || /기출|변형/.test(String((r && r.month) || '') + ' ' + String((r && r.detail) || ''));
+}
+function _mkOnlyOrig() { return !!(document.getElementById('chkOnlyOriginal') || {}).checked; }
 function _mkSourceText(r) { return [r.grade, r.year, r.month, r.detail].filter(Boolean).join(' '); }
 // 검색: 쉼표로 나눈 묶음 중 하나라도 맞으면 통과. 묶음 안의 낱말은 번호이거나 출처 글자에 들어 있어야 함
 function _mkSearchMatch(row, groups) {
@@ -933,6 +1024,7 @@ function _mkRenderActiveChips(count) {
   if (types.length) chips.push({ kind: 'type', val: '', label: types.length > 3 ? `유형 ${types.length}개` : types.join('·') });
   const diffs = Array.from(invSelState.common.difficulties).map(Number).sort((a, b) => a - b);
   if (diffs.length) chips.push({ kind: 'diff', val: '', label: '난이도 ' + diffs.join(',') });
+  if (_mkOnlyOrig()) chips.push({ kind: 'orig', val: '', label: '원문만' });
   const chipHtml = c => `<span class="mk-ac-chip">${escapeHTML(c.label)}<button type="button" aria-label="${escapeAttr(c.label)} 조건 끄기" data-ac-kind="${c.kind}" data-ac-val="${escapeAttr(c.val)}">×</button></span>`;
   if (chips.length <= MK_AC_MAX) {
     MK_AC_OPEN = false;
@@ -961,6 +1053,7 @@ function _mkOnActiveChipClick(e) {
     renderSrcTree();
   } else if (kind === 'type') { invSelState.common.types.clear(); initInventoryChips(); }
   else if (kind === 'diff') { invSelState.common.difficulties.clear(); initInventoryChips(); }
+  else if (kind === 'orig') { const o = document.getElementById('chkOnlyOriginal'); if (o) o.checked = false; }
   renderInventoryTable();
 }
 
@@ -1005,11 +1098,13 @@ function renderInventoryTable() {
   const excludeSolved = !!(document.getElementById('chkInvExcludeSolved') || {}).checked;
   const excludeDescriptive = !!(document.getElementById('chkExcludeDescriptive') || {}).checked;
   const excludeRecent = !!(document.getElementById('chkExcludeRecentAsg') || {}).checked;
+  const onlyOrig = _mkOnlyOrig();
   const minWrong = parseInt((document.getElementById('invMinWrongCount') || {}).value, 10) || 0;
   const types = invSelState.common.types, diffs = invSelState.common.difficulties;
   let hiddenRecent = 0;
 
   const filtered = INVENTORY_DATA.filter(row => {
+    if (onlyOrig && _mkIsVariant(row)) return false;
     if (excludeSolved && row.isSolved) return false;
     if (excludeDescriptive && String(row.type).includes('서술형')) return false;
     if (minWrong > 0 && (row.wrongCount || 0) < minWrong) return false;
@@ -1071,12 +1166,12 @@ function _mkRowHtml(row) {
   if (recentInfo.length && !inCart) cls.push('recent');
   return `<tr class="${cls.join(' ')}" data-qid="${escapeAttr(row.qid)}">
       <td class="c-chk"><input type="checkbox" class="inv-check" value="${escapeAttr(row.qid)}" data-group="${escapeAttr(row.groupHash)}"${inCart ? ' disabled' : ''}${checked ? ' checked' : ''} aria-label="선택"></td>
-      <td class="c-src" title="${escapeAttr(_mkSourceText(row) + (numLabel ? ' ' + numLabel + '번' : ''))}">${numLabel ? `<b class="mk-no">${escapeHTML(numLabel)}번</b> ` : ''}${recentTag}${inCart ? '<span class="mk-incart">바구니</span> ' : ''}<span class="mk-src">${escapeHTML(_mkSourceText(row))}</span></td>
+      <td class="c-src" title="${escapeAttr(_mkSourceText(row) + (numLabel ? ' ' + numLabel + '번' : ''))}"><button type="button" class="mk-pv-btn${MK_PV_OPEN.has(row.qid) ? ' on' : ''}" data-pv="${escapeAttr(row.qid)}" title="문제 미리보기" aria-label="문제 미리보기">👁</button>${numLabel ? `<b class="mk-no">${escapeHTML(numLabel)}번</b> ` : ''}${recentTag}${inCart ? '<span class="mk-incart">과제지</span> ' : ''}<span class="mk-src">${escapeHTML(_mkSourceText(row))}</span></td>
       <td class="c-type">${escapeHTML(row.type || '-')}</td>
       <td class="c-diff">${escapeHTML(String(row.difficulty || '-'))}</td>
       <td class="c-rec">${rec}${asg}</td>
       <td class="c-rate">${rate}</td>
-    </tr>`;
+    </tr>${MK_PV_OPEN.has(row.qid) ? _mkPvRowHtml(row.qid) : ''}`;
 }
 function _mkRenderMore() {
   const tbody = document.getElementById('invTbody');
@@ -1108,6 +1203,9 @@ function _mkUpdateHeadArrows() {
 
 // 줄 누르기: 같은 지문 세트(그룹)는 함께 고르고 풉니다.
 function _mkOnRowClick(e) {
+  const pv = e.target.closest('[data-pv]');
+  if (pv) { e.preventDefault(); _mkTogglePreview(pv.dataset.pv); return; }
+  if (e.target.closest('tr.mk-pv-row')) return;
   const tr = e.target.closest('tr.inv-row');
   if (!tr) return;
   const cb = tr.querySelector('.inv-check');
@@ -2280,7 +2378,7 @@ if (btnPrintChecked) {
     updateCartUI();
     renderCartTable();
 
-    if(MAKER_CART.size === 0) { showCustomAlert('바구니에 담긴 문제가 없습니다.'); return; }
+    if(MAKER_CART.size === 0) { showCustomAlert('과제지에 넣은 문제가 없습니다.'); return; }
 
     let targetUsers = SELECTED_MULTI_STUDENTS.slice();
     if (!targetUsers.length) {
@@ -2314,7 +2412,7 @@ if (btnPrintChecked) {
         showRecentDupDialog(dups, targetUsers, (removeQids) => {
             removeQids.forEach(q => MAKER_CART.delete(q));
             updateCartUI(); renderCartTable(); renderInventoryTable();
-            if (MAKER_CART.size === 0) { showCustomAlert('바구니에 남은 문제가 없습니다.'); return; }
+            if (MAKER_CART.size === 0) { showCustomAlert('과제지에 남은 문제가 없습니다.'); return; }
             doAssign(makeTitle());
         });
     });
@@ -2400,7 +2498,7 @@ function showRecentDupDialog(dups, targetUsers, onGo) {
     ov.innerHTML = `<div class="mk-dup-box" role="dialog" aria-modal="true" aria-labelledby="mkDupTitle">
         <div class="mk-dup-head">
           <h3 id="mkDupTitle">⚠️ 최근에 낸 문제가 ${dups.length}개 들어 있습니다</h3>
-          <div>${escapeHTML(targetUsers.map(u => u.name).join(', '))} · 바구니 ${MAKER_CART.size}문항</div>
+          <div>${escapeHTML(targetUsers.map(u => u.name).join(', '))} · 과제지 ${MAKER_CART.size}문항</div>
         </div>
         <div class="mk-dup-body">
           <p>아래 문항은 최근 ${MK_RECENT_DAYS}일 안에 같은 학생에게 배부했습니다. 체크한 문항은 빼고 출제합니다.</p>
@@ -2420,7 +2518,7 @@ function showRecentDupDialog(dups, targetUsers, onGo) {
     const checkedQids = () => Array.from(ov.querySelectorAll('.mk-dup-chk:checked')).map(c => c.value);
     const updLeft = () => {
         const n = checkedQids().length;
-        ov.querySelector('.mk-dup-left').textContent = n ? `체크한 ${n}문항을 빼면 ${MAKER_CART.size - n}문항으로 출제됩니다.` : '체크한 문항이 없습니다. 바구니 그대로 출제됩니다.';
+        ov.querySelector('.mk-dup-left').textContent = n ? `체크한 ${n}문항을 빼면 ${MAKER_CART.size - n}문항으로 출제됩니다.` : '체크한 문항이 없습니다. 과제지 그대로 출제됩니다.';
         ov.querySelector('.mk-dup-go').disabled = !n;
     };
     ov.addEventListener('change', updLeft);
@@ -3524,7 +3622,7 @@ function switchCartTab(tab) {
     if (aside) aside.classList.toggle('mc-wide', MC_TAB === 'recent');
     document.querySelectorAll('#createFooter .mc-tab').forEach(b => {
         const on = b.dataset.mcTab === MC_TAB;
-        b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+        b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });
     const cartPane = document.getElementById('mcPaneCart');
     const recentPane = document.getElementById('recentAssignmentsPanel');
@@ -3561,9 +3659,74 @@ function syncMakerInsightChips() {
     renderInventoryTable = function () {
         const r = orig.apply(this, arguments);
         syncMakerInsightChips();
+        _mkAccCounts();
         return r;
     };
 })();
+
+// 왼쪽 접는 칸: 제목 옆에 고른 개수, 접힘/펼침은 이 브라우저에 기억
+function _mkAccCounts() {
+    const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
+    const src = _mkSrcChipKeys().length;
+    set('mkAccSrc', src ? src + '개' : '');
+    const diffs = Array.from(invSelState.common.difficulties).map(Number).sort((a, b) => a - b);
+    set('mkAccDiff', diffs.length ? (diffs.length > 2 && diffs[diffs.length - 1] - diffs[0] === diffs.length - 1 ? diffs[0] + '~' + diffs[diffs.length - 1] : diffs.join(',')) : '');
+    const t = invSelState.common.types.size;
+    set('mkAccType', t ? t + '개' : '');
+    const on = id => !!(document.getElementById(id) || {}).checked;
+    const w = parseInt((document.getElementById('invMinWrongCount') || {}).value, 10) || 0;
+    const n = ['chkOnlyOriginal', 'chkInvExcludeSolved', 'chkExcludeRecentAsg', 'chkExcludeDescriptive'].filter(on).length + (w > 0 ? 1 : 0);
+    set('mkAccOpt', n ? n + '개' : '');
+}
+(function () {
+    const bind = () => {
+        let st = {};
+        try { st = JSON.parse(localStorage.getItem('k2_mk_acc') || '{}') || {}; } catch (e) { st = {}; }
+        document.querySelectorAll('#adminFilterArea details.mk-acc').forEach(d => {
+            if (d._bound) return; d._bound = true;
+            if (st[d.dataset.acc] === false) d.open = false;
+            d.addEventListener('toggle', () => {
+                try { const cur = JSON.parse(localStorage.getItem('k2_mk_acc') || '{}') || {}; cur[d.dataset.acc] = d.open; localStorage.setItem('k2_mk_acc', JSON.stringify(cur)); } catch (e) {}
+            });
+        });
+        _mkAccCounts();
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bind); else bind();
+})();
+
+// 목록 줄의 👁: 문제 본문을 줄 아래에 펼쳐 봅니다(한 번 받은 것은 기억)
+const MK_PV_OPEN = new Set();
+const MK_PV_CACHE = new Map();
+function _mkPvText(v) { return escapeHTML(String(v || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()); }
+function _mkPvRowHtml(qid) {
+    const q = MK_PV_CACHE.get(qid);
+    let body;
+    if (!q) body = '<span class="mk-pv-load">⏳ 문제를 불러오는 중...</span>';
+    else if (q.err) body = `<span class="mk-pv-err">${escapeHTML(q.err)}</span>`;
+    else {
+        const box = ['box1', 'box2', 'box3', 'box4'].map(k => q[k]).filter(Boolean).map(_mkPvText).join('<br>');
+        body = `<div class="mk-pv-q"><b>${_mkPvText(q.question) || '(발문 없음)'}</b></div>` +
+            (box ? `<div class="mk-pv-box">${box}</div>` : '') +
+            `<div class="mk-pv-a">정답 <b>${escapeHTML(String(q.answer || '-'))}</b></div>`;
+    }
+    return `<tr class="mk-pv-row" data-pv-of="${escapeAttr(qid)}"><td colspan="6"><div class="mk-pv">${body}</div></td></tr>`;
+}
+function _mkTogglePreview(qid) {
+    const tr = document.querySelector(`#invTbody tr.inv-row[data-qid="${CSS.escape(qid)}"]`);
+    const old = document.querySelector(`#invTbody tr.mk-pv-row[data-pv-of="${CSS.escape(qid)}"]`);
+    const btn = tr && tr.querySelector('.mk-pv-btn');
+    if (MK_PV_OPEN.has(qid)) { MK_PV_OPEN.delete(qid); if (old) old.remove(); if (btn) btn.classList.remove('on'); return; }
+    MK_PV_OPEN.add(qid);
+    if (btn) btn.classList.add('on');
+    if (tr) tr.insertAdjacentHTML('afterend', _mkPvRowHtml(qid));
+    if (MK_PV_CACHE.has(qid)) return;
+    const paint = () => { const r = document.querySelector(`#invTbody tr.mk-pv-row[data-pv-of="${CSS.escape(qid)}"]`); if (r) r.outerHTML = _mkPvRowHtml(qid); };
+    gsCall('getQuestionsByQids', [[qid]]).then(list => {
+        const q = (list || []).find(x => String(x.qid) === String(qid)) || (list || [])[0];
+        MK_PV_CACHE.set(qid, q || { err: '문제를 찾지 못했습니다.' });
+        paint();
+    }).catch(err => { MK_PV_CACHE.set(qid, { err: '불러오지 못했습니다: ' + String(err && err.message || err) }); paint(); setTimeout(() => MK_PV_CACHE.delete(qid), 100); });
+}
 
 // 오른쪽 바구니가 위쪽 머리글 바로 아래에 붙어 있도록 머리글 높이를 CSS 변수로 알려 줍니다.
 function _mkSyncCartTop() {
@@ -3589,6 +3752,7 @@ function _mkCurrentCondition() {
     solved: !!(v('chkInvExcludeSolved') || {}).checked,
     recent: !!(v('chkExcludeRecentAsg') || {}).checked,
     desc: !!(v('chkExcludeDescriptive') || {}).checked,
+    orig: _mkOnlyOrig(),
     wrong: parseInt((v('invMinWrongCount') || {}).value, 10) || 0
   };
 }
@@ -3598,6 +3762,7 @@ function _mkConditionLabel(c) {
   if (srcs.length) parts.push(srcs.length > 2 ? srcs.slice(0, 2).join(', ') + ` 외 ${srcs.length - 2}` : srcs.join(', '));
   if ((c.types || []).length) parts.push(c.types.length > 3 ? `유형 ${c.types.length}개` : c.types.join('·'));
   if ((c.diffs || []).length) parts.push('난이도 ' + c.diffs.map(Number).sort((a, b) => a - b).join(','));
+  if (c.orig) parts.push('원문만');
   return parts.join(' / ') || '조건 없음';
 }
 function renderMakerPresets() {
@@ -3621,7 +3786,7 @@ function applyMakerPreset(i) {
   invSelState.common.types.clear(); (c.types || []).forEach(t => invSelState.common.types.add(t));
   invSelState.common.difficulties.clear(); (c.diffs || []).forEach(d => invSelState.common.difficulties.add(String(d)));
   const set = (id, on) => { const el = document.getElementById(id); if (el) el.checked = !!on; };
-  set('chkInvExcludeSolved', c.solved); set('chkExcludeRecentAsg', c.recent !== false); set('chkExcludeDescriptive', c.desc !== false);
+  set('chkInvExcludeSolved', c.solved); set('chkExcludeRecentAsg', c.recent !== false); set('chkExcludeDescriptive', c.desc !== false); set('chkOnlyOriginal', c.orig);
   const w = document.getElementById('invMinWrongCount'); if (w) w.value = c.wrong ? c.wrong : '';
   INV_CHECKED.clear();
   renderSrcTree();
