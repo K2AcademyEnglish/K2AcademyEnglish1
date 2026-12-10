@@ -202,7 +202,7 @@ function addSelectedToCart() {
 
 function clearCart() {
     if(MAKER_CART.size === 0) return;
-    showCustomConfirm('나갈 과제지를 모두 비우시겠습니까?', () => {
+    showCustomConfirm('바구니를 모두 비우시겠습니까?', () => {
         MAKER_CART.clear();
         updateCartUI();
         renderCartTable();
@@ -232,7 +232,7 @@ function renderCartTable() {
     _mcBindPaperOnce(box);
     if (MAKER_CART.size === 0) {
         MC_SWAP = null;
-        box.innerHTML = '<div class="mc-empty">왼쪽 목록에서 문제를 고른 뒤<br>[과제지에 넣기]를 누르면 여기에 쌓입니다.</div>';
+        box.innerHTML = '<div class="mc-empty">왼쪽 목록에서 문제를 고른 뒤<br>[바구니에 넣기]를 누르면 여기에 쌓입니다.</div>';
         return;
     }
     if (MC_SWAP && !MAKER_CART.has(MC_SWAP)) MC_SWAP = null;
@@ -2378,7 +2378,7 @@ if (btnPrintChecked) {
     updateCartUI();
     renderCartTable();
 
-    if(MAKER_CART.size === 0) { showCustomAlert('과제지에 넣은 문제가 없습니다.'); return; }
+    if(MAKER_CART.size === 0) { showCustomAlert('바구니에 넣은 문제가 없습니다.'); return; }
 
     let targetUsers = SELECTED_MULTI_STUDENTS.slice();
     if (!targetUsers.length) {
@@ -2412,7 +2412,7 @@ if (btnPrintChecked) {
         showRecentDupDialog(dups, targetUsers, (removeQids) => {
             removeQids.forEach(q => MAKER_CART.delete(q));
             updateCartUI(); renderCartTable(); renderInventoryTable();
-            if (MAKER_CART.size === 0) { showCustomAlert('과제지에 남은 문제가 없습니다.'); return; }
+            if (MAKER_CART.size === 0) { showCustomAlert('바구니에 남은 문제가 없습니다.'); return; }
             doAssign(makeTitle());
         });
     });
@@ -2498,7 +2498,7 @@ function showRecentDupDialog(dups, targetUsers, onGo) {
     ov.innerHTML = `<div class="mk-dup-box" role="dialog" aria-modal="true" aria-labelledby="mkDupTitle">
         <div class="mk-dup-head">
           <h3 id="mkDupTitle">⚠️ 최근에 낸 문제가 ${dups.length}개 들어 있습니다</h3>
-          <div>${escapeHTML(targetUsers.map(u => u.name).join(', '))} · 과제지 ${MAKER_CART.size}문항</div>
+          <div>${escapeHTML(targetUsers.map(u => u.name).join(', '))} · 바구니 ${MAKER_CART.size}문항</div>
         </div>
         <div class="mk-dup-body">
           <p>아래 문항은 최근 ${MK_RECENT_DAYS}일 안에 같은 학생에게 배부했습니다. 체크한 문항은 빼고 출제합니다.</p>
@@ -2518,7 +2518,7 @@ function showRecentDupDialog(dups, targetUsers, onGo) {
     const checkedQids = () => Array.from(ov.querySelectorAll('.mk-dup-chk:checked')).map(c => c.value);
     const updLeft = () => {
         const n = checkedQids().length;
-        ov.querySelector('.mk-dup-left').textContent = n ? `체크한 ${n}문항을 빼면 ${MAKER_CART.size - n}문항으로 출제됩니다.` : '체크한 문항이 없습니다. 과제지 그대로 출제됩니다.';
+        ov.querySelector('.mk-dup-left').textContent = n ? `체크한 ${n}문항을 빼면 ${MAKER_CART.size - n}문항으로 출제됩니다.` : '체크한 문항이 없습니다. 바구니 그대로 출제됩니다.';
         ov.querySelector('.mk-dup-go').disabled = !n;
     };
     ov.addEventListener('change', updLeft);

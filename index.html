@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261210h">
+  <link rel="stylesheet" href="style.css?v=20261210i">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261203a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -479,7 +479,7 @@
         </div>
         <div class="mk-select-row">
             <span class="mk-sel-count"><b id="invSelectedCount">0</b>개 선택</span>
-            <button id="btnAddToCart" type="button" class="mk-btn-add" onclick="addSelectedToCart()">과제지에 넣기 →</button>
+            <button id="btnAddToCart" type="button" class="mk-btn-add" onclick="addSelectedToCart()">바구니에 넣기 →</button>
             <button type="button" class="mk-btn-ghost" onclick="clearInvSelection()">선택 해제</button>
             <span class="mk-sep"></span>
             <span class="mk-rand">랜덤 <input type="number" id="invRandomCount" value="10" min="1" aria-label="랜덤 개수"> 개 <button id="btnInvRandom" type="button" class="mk-btn-ghost">고르기</button></span>
@@ -562,7 +562,7 @@
       <!-- 나갈 과제지: 제목 · 요약 · 순서 · 문항(↻ 바꾸기 / ✕ 빼기) -->
       <div class="mc-ph">
         <div class="mc-ph-row">
-          <b class="mc-ph-t">📄 나갈 과제 <span id="cartCountDisplay">0</span>문항</b>
+          <b class="mc-ph-t">🧺 바구니 <span id="cartCountDisplay">0</span>문항</b>
           <span id="cartDiffSummary" class="cart-diff-sum"></span>
           <span class="mc-ph-sp"></span>
           <button type="button" class="mc-tab mc-ph-btn" data-mc-tab="recent" aria-pressed="false" onclick="switchCartTab(MC_TAB === 'recent' ? 'cart' : 'recent')">📋 최근 과제</button>
@@ -753,7 +753,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261209d", "qbank.js": "20261208a", "students.js": "20261209a", "print-report.js": "20261205a"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261210a", "qbank.js": "20261208a", "students.js": "20261209a", "print-report.js": "20261205a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261207b"></script>
   <script src="pwa.js?v=20261210a"></script>
