@@ -168,7 +168,7 @@
       : { on: false, text: '이 브라우저에서는 휴대폰 알림을 받을 수 없어요.' };
     if (!kept(u)) return { on: false, text: '<b>로그인 유지</b>를 체크하고 로그인하면 받을 수 있어요.' };
     if (S.pending || S.busy) return { on: false, text: '알림을 켜는 중이에요. 잠시만 기다려 주세요.', btn: 'wait', label: '⏳ 켜는 중', disabled: true };
-    if (Notification.permission === 'granted' && tok && tok.uid === u.id && !lsGet(offKey(u.id))) return { on: true, text: '새 과제·포인트·공지를 휴대폰 알림으로 받고 있어요.', btn: 'off', label: '끄기' };
+    if (Notification.permission === 'granted' && tok && tok.uid === u.id && !lsGet(offKey(u.id))) return { on: true, text: '새 과제·포인트·공지를 휴대폰 알림으로 받고 있어요.', diag: true, btn: 'off', label: '끄기' };
     if (Notification.permission === 'denied') return { on: false, text: '휴대폰 설정에서 알림이 막혀 있어요.', diag: true, btn: 'on', label: '켜는 방법' };
     return { on: false, text: '새 과제·포인트·공지를 휴대폰 알림으로 받을 수 있어요.', diag: true, btn: 'on', label: '켜기' };
   }
@@ -208,7 +208,20 @@
     : /CriOS|Chrome/i.test(ua) ? '크롬' : isIOS ? '사파리' : '브라우저';
   const PERM_KO = { granted: '허용됨', denied: '차단됨', default: '아직 허용 안 함' };
   const diagText = () => '알림 권한: ' + (PERM_KO[supported() ? Notification.permission : ''] || '지원 안 함') +
-    ' · ' + browserName() + (isStandalone() ? ' 앱' : ' 창');
+    ' · ' + browserName() + (isStandalone() ? ' 앱' : ' 창') + ' · 알림파일 ' + (S.swVer || '확인 중');
+  // 휴대폰이 쓰고 있는 sw.js 버전을 물어봅니다(예전 파일이면 답이 없음 → '예전 버전')
+  function askSwVer() {
+    if (!('serviceWorker' in navigator) || !secure) return;
+    setTimeout(() => { if (!S.swVer) { S.swVer = '없음'; updatePanel(); } }, 5000);   // 서비스 워커가 아예 없을 때
+    navigator.serviceWorker.ready.then(reg => {
+      if (!reg.active) return;
+      const ch = new MessageChannel();
+      const t = setTimeout(() => { S.swVer = '예전 버전'; updatePanel(); }, 1500);
+      ch.port1.onmessage = ev => { clearTimeout(t); S.swVer = String(ev.data || ''); updatePanel(); };
+      reg.active.postMessage({ type: 'k2-sw-ver' }, [ch.port2]);
+    }).catch(() => {});
+  }
+  askSwVer();
 
   // 처리 중에는 버튼을 '켜는 중'으로 바꾸고 다시 누르지 못하게 합니다.
   function setPending(v) { S.pending = !!v; render(); }

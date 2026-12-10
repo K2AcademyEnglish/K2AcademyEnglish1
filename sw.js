@@ -6,6 +6,13 @@
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
 
+// 이 파일의 버전. 휴대폰이 새 sw.js를 쓰고 있는지 알림 창(종 아이콘)의 회색 글씨에서 확인할 수 있습니다.
+// sw.js를 고치면 이 값도 바꿔 주세요.
+const SW_VER = '20261210b';
+self.addEventListener('message', e => {
+  if (e.data && e.data.type === 'k2-sw-ver' && e.ports && e.ports[0]) e.ports[0].postMessage(SW_VER);
+});
+
 const OFFLINE_HTML = `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>케이투학원 영어</title>
 <style>body{margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;font-family:sans-serif;background:#f3f4f6;color:#111827;text-align:center}

@@ -20,7 +20,10 @@
 
   // 서비스 워커 등록 (설치 조건). 구글 스크립트 화면 안에서는 등록하지 않습니다.
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname)) && !/googleusercontent|script\.google/.test(location.host)) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => {}); });
+    // 앱을 열 때마다 sw.js가 바뀌었는지 바로 확인합니다(알림 아이콘·처리 방식을 고쳤을 때 빨리 반영되도록).
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then(reg => { try { reg.update(); } catch (e) {} }).catch(() => {});
+    });
   }
 
   function canOffer() {
