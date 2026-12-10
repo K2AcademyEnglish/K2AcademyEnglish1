@@ -3304,3 +3304,107 @@ html body #studentMainPage .k2-push-bar button.k2-push-on:disabled { background:
 .k2set-tbl { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
 .k2set-tbl td { padding: 6px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
 .k2set-tbl td:first-child { font-weight: 700; color: #0f172a; white-space: nowrap; width: 1%; padding-right: 12px; }
+
+/* ===== 나의 과제 (탭 + 한 줄 목록) ===== */
+#assignmentPage .asg-tabs { display:flex; background:#e5edf2; border-radius:12px; padding:4px; margin:4px 0 6px; gap:4px; }
+#assignmentPage .asg-tabs button.asg-tab { flex:1; width:auto; margin:0; min-height:0; padding:10px 0 !important; border:none; border-radius:9px; background:transparent; color:#4b5563; font-size:15px !important; font-weight:700; cursor:pointer; box-shadow:none; }
+#assignmentPage .asg-tabs button.asg-tab.on { background:#fff; color:#005c82; box-shadow:0 1px 3px rgba(0,0,0,.08); }
+#assignmentPage .asg-n:not(:empty) { display:inline-block; min-width:20px; padding:0 6px; margin-left:6px; border-radius:10px; background:#ef4444; color:#fff; font-size:12px; line-height:20px; vertical-align:1px; }
+#assignmentPage .asg-n.done:not(:empty) { background:#cbd5e1; color:#334155; }
+#assignmentPage .asg-g { display:flex; justify-content:space-between; font-size:13px; font-weight:800; color:#6b7280; margin:16px 4px 6px; }
+#assignmentPage .asg-g.late span:first-child { color:#b91c1c; }
+#assignmentPage .asg-list { background:#fff; border:1px solid #e5e7eb; border-radius:12px; overflow:hidden; }
+#assignmentPage .asg-it { display:flex; align-items:center; gap:10px; padding:12px; border-top:1px solid #f1f5f9; }
+#assignmentPage .asg-it:first-child { border-top:none; }
+#assignmentPage .asg-ic { width:38px; height:38px; flex:none; border-radius:10px; background:#e0f2fe; color:#005c82; display:flex; align-items:center; justify-content:center; font-size:17px; }
+#assignmentPage .asg-it.wk .asg-ic { background:#003755; color:#fff; }
+#assignmentPage .asg-it.old .asg-ic { background:#fee2e2; }
+#assignmentPage .asg-it.done .asg-ic { background:#f1f5f9; color:#6b7280; font-weight:800; }
+#assignmentPage .asg-tx { flex:1; min-width:0; }
+#assignmentPage .asg-tx .t { font-weight:700; font-size:15px; color:#111827; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+#assignmentPage .asg-tx .m { font-size:12.5px; color:#6b7280; margin-top:2px; }
+#assignmentPage .asg-late { color:#b91c1c; }
+#assignmentPage .asg-list button.asg-go { flex:none; width:auto; margin:0; min-height:0; padding:9px 14px !important; border:none; border-radius:9px; background:#005c82; color:#fff; font-size:14px !important; font-weight:700; cursor:pointer; }
+#assignmentPage .asg-it.wk button.asg-go { background:#003755; }
+#assignmentPage .asg-list button.asg-go.ghost { background:#fff; color:#374151; border:1px solid #d1d5db; }
+#assignmentPage .asg-hide { display:none !important; }
+#assignmentPage button.asg-more { display:block; width:100%; margin:10px 0 0; padding:11px 0 !important; border:1px dashed #cbd5e1; border-radius:10px; background:#fff; color:#005c82; font-weight:700; font-size:14px !important; cursor:pointer; }
+#assignmentPage .asg-empty { padding:28px 10px; text-align:center; color:#6b7280; font-size:15px; }
+
+/* ===== OMR 공통: 다시 풀기 안내 · 진행 막대 · 지난 답 ===== */
+.omr-header .omr-msg { font-size:14px; margin-top:6px; line-height:1.5; color:#374151; }
+.omr-header .omr-prog { display:flex; align-items:center; gap:8px; margin-top:10px; }
+.omr-header .omr-prog-bar { flex:1; height:8px; border-radius:4px; background:#e5e7eb; overflow:hidden; }
+.omr-header .omr-prog-bar i { display:block; height:100%; width:0; background:#005c82; border-radius:4px; transition:width .25s; }
+.omr-header .omr-prog.graded .omr-prog-bar i { background:#10b981; }
+.omr-header .omr-prog-t { font-size:12px; font-weight:700; color:#4b5563; white-space:nowrap; }
+#quizPage.wk-omr .omr-header .omr-prog { margin:0; padding:8px 16px 10px; background:#e6f1f7; }
+#quizPage.wk-omr .omr-header .omr-msg { margin-top:0; }
+#omrDock .od-prev { font-weight:normal; color:#6b7280; margin-left:4px; }
+#omrDock .od-opt.was { border-color:#fca5a5; color:#ef4444; background:#fff; opacity:.6; text-decoration:line-through; }
+/* 주간평가 결과: 남색 칸 위 초록·빨강 글자가 안 보이던 문제 */
+#quizPage.wk-omr .omr-card.ol-ok .omr-row .ol-ans { background:#d1fae5; color:#059669; }
+#quizPage.wk-omr .omr-card.ol-fix .omr-row .ol-ans { background:#fef9c3; color:#ca8a04; }
+#quizPage.wk-omr .omr-card.ol-bad.ol-locked .omr-row .ol-ans { background:#fee2e2; color:#b91c1c; }
+#quizPage.wk-omr .omr-card.ol-bad:not(.ol-answered) .omr-row .ol-ans { background:#fee2e2; color:#dc2626; }
+.omr-row .ol-ty:empty { visibility:hidden; }
+
+/* ===== OMR 휴대폰(767px 이하): 한 줄 5칸 작은 네모 ===== */
+@media (max-width: 767px) {
+  .omr-container.omr-list { grid-template-columns: repeat(5, minmax(0, 1fr)) !important; gap: 6px; }
+  .omr-list > .omr-card { border-radius: 10px; }
+  .omr-list > .omr-card .omr-row { flex-direction: column; justify-content: center; gap: 3px; height: 54px; padding: 4px 2px; }
+  .omr-list > .omr-card.ol-cur .omr-row { height: 52px; padding: 3px 1px; }
+  .omr-row .ol-no { min-width: 0; font-size: 16px; line-height: 1; text-align: center; }
+  .omr-row .ol-ty { position: absolute; left: 4px; top: 2px; flex: none; font-size: 9px; font-weight: 700; color: #94a3b8; }
+  .omr-row .ol-ty:empty { display: none; }
+  .omr-row .ol-ans { min-width: 0; max-width: 100%; height: 20px; padding: 0 5px; border-radius: 6px; font-size: 13px; }
+  .omr-row .ol-ans.is-text { min-width: 0; font-size: 10px; }
+  .omr-row .ol-lock { right: 4px; top: 1px; }
+  #quizPage:not(.wk-omr) .omr-header { padding: 12px 14px !important; }
+  #quizPage .omr-header h2 { font-size: 17px !important; margin: 0 !important; }
+  .omr-header .omr-msg { font-size: 13px; }
+}
+
+/* ===== OMR 태블릿·PC(768px 이상): 왼쪽 번호 목록 + 오른쪽 문제·답 ===== */
+body.omr-wide { --omr-list-w: 230px; }
+@media (min-width: 1100px) { body.omr-wide { --omr-list-w: 260px; } }
+body.omr-wide.omr-dock-on > #quizPage.panel { box-sizing: border-box; width: var(--omr-list-w) !important; max-width: none; margin: 0 !important; padding: 12px 12px 24px !important; }
+body.omr-wide #quizPage:not(.wk-omr) .omr-header { padding: 12px !important; text-align: left; }
+body.omr-wide #quizPage .omr-header h2 { font-size: 16px !important; }
+body.omr-wide #quizPage .omr-header .omr-msg { font-size: 12.5px; }
+body.omr-wide #quizPage.wk-omr .wk-band { padding: 8px 10px; }
+body.omr-wide #quizPage.wk-omr .wk-band-title { font-size: 16px; }
+body.omr-wide #quizPage.wk-omr .wk-sub { padding: 8px 10px; }
+body.omr-wide #quizPage.wk-omr .omr-header .omr-prog { padding: 6px 10px 8px; }
+body.omr-wide .omr-container.omr-list { grid-template-columns: 1fr !important; gap: 5px; }
+body.omr-wide .omr-list > .omr-card > .explanation-box,
+body.omr-wide .omr-list > .omr-card > .online-box { display: none !important; }
+body.omr-wide .omr-list > .omr-card.exp-open,
+body.omr-wide .omr-list > .omr-card.online-open { grid-column: auto; }
+body.omr-wide .omr-row { height: 42px; }
+body.omr-wide .omr-card.ol-cur .omr-row { height: 40px; }
+body.omr-wide.omr-dock-on #globalFooter {
+  display: grid !important; position: fixed; top: var(--omr-top, 64px); bottom: 0; right: 0;
+  left: var(--omr-list-w); max-width: none; max-height: none; margin: 0;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  gap: 10px; padding: 12px; background: #f1f5f9; border-top: none; border-left: 1px solid #e2e8f0; box-shadow: none;
+}
+body.omr-wide.omr-dock-on.vocab-dock-open #globalFooter { right: 340px; }
+body.omr-wide #omrDock { display: contents; }
+body.omr-wide #omrDock .od-paper {
+  display: block; grid-row: 1; grid-column: 1; max-width: none; max-height: none; margin: 0; min-height: 0;
+  overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; border-bottom: 1px solid #e2e8f0;
+}
+body.omr-wide #omrDock .od-paper:empty::before { content: '오른쪽(아래)의 [온라인] 버튼을 누르면 여기에 문제가 나옵니다.'; display: block; text-align: center; color: #94a3b8; font-size: 14px; padding: 40px 10px; }
+body.omr-wide #omrDock .od-ctrl { grid-row: 2; grid-column: 1; max-width: none; width: 100%; margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px 4px; box-sizing: border-box; }
+body.omr-wide #omrBtnContainer { grid-row: 3; grid-column: 1; max-width: none !important; margin: 0 !important; }
+body.omr-wide #omrDock .od-head { flex-wrap: wrap; row-gap: 6px; }
+body.omr-wide #omrDock .od-ty { display: none; }
+body.omr-wide #omrDock .od-st { order: 10; flex-basis: 100%; }
+@media (min-width: 1100px) {
+  body.omr-wide.omr-dock-on #globalFooter { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto minmax(0, 1fr) auto; }
+  body.omr-wide #omrDock .od-paper { grid-row: 1 / -1; }
+  body.omr-wide #omrDock .od-ctrl { grid-row: 1; grid-column: 2; }
+  body.omr-wide #omrBtnContainer { grid-row: 3; grid-column: 2; }
+}

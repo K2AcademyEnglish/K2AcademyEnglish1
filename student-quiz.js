@@ -1230,52 +1230,121 @@ function _loadMyAssignmentsNow(){
 
 let MY_ASSIGNMENTS_CACHE = []; // 내 과제 데이터를 임시 저장할 배열
 
+/* 나의 과제: [할 과제 | 끝낸 과제] 탭 + 한 줄 목록
+ * 할 과제는 '최근 과제'(7일 이내)와 '밀린 과제'(8일 이상)로, 끝낸 과제는 달별로 묶습니다. */
+const ASG_OLD_DAYS = 8;        // 이 날 수 이상 지난 미완료 과제는 '밀린 과제'
+const ASG_DONE_PAGE = 15;      // 끝낸 과제는 처음에 이만큼만 보여 주고 [더 보기]
+let ASG_TAB = 'todo';
+
+function asgDaysAgo(dateValue) {
+  const m = String(dateValue || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return null;
+  const d = new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]));
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  return Math.round((t - d) / 86400000);
+}
+function asgShortDate(dateValue) {
+  const m = String(dateValue || '').match(/\d{4}-(\d{1,2})-(\d{1,2})/);
+  return m ? `${Number(m[1])}/${Number(m[2])}` : String(dateValue || '');
+}
+function asgSetTab(tab) {
+  ASG_TAB = tab === 'done' ? 'done' : 'todo';
+  document.querySelectorAll('#assignmentPage .asg-tab').forEach(b => {
+    const on = b.dataset.asgTab === ASG_TAB;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
+  const a = document.getElementById('assignmentList'), d = document.getElementById('completedAssignmentList');
+  if (a) a.style.display = ASG_TAB === 'todo' ? '' : 'none';
+  if (d) d.style.display = ASG_TAB === 'done' ? '' : 'none';
+}
+document.addEventListener('click', e => {
+  const tab = e.target.closest && e.target.closest('#assignmentPage [data-asg-tab]');
+  if (tab) { asgSetTab(tab.dataset.asgTab); return; }
+  const more = e.target.closest && e.target.closest('#assignmentPage [data-asg-more]');
+  if (more) {
+    const box = more.closest('.asg-pane');
+    if (box) box.querySelectorAll('.asg-hide').forEach(x => x.classList.remove('asg-hide'));
+    more.remove();
+  }
+});
+
 function renderAssignmentList(container, data, isCompleted) {
   container.innerHTML = '';
-  if(!data || !data.length) { 
-    container.innerHTML = `<div style="padding:20px; text-align:center; color:#9ca3af; font-size:14px;">목록이 없습니다.</div>`;
+  data = data || [];
+  const n = document.getElementById(isCompleted ? 'asgDoneN' : 'asgTodoN');
+  if (n) n.textContent = data.length ? String(data.length) : '';
+  asgSetTab(ASG_TAB);
+  if (!data.length) {
+    container.innerHTML = isCompleted
+      ? `<div class="asg-empty">최근 3달 동안 끝낸 과제가 없습니다.</div>`
+      : `<div class="asg-empty">🎉 남은 과제가 없어요!</div>`;
     return;
   }
 
   // 데이터 캐싱: 나중에 ID로 문항 정보를 찾을 수 있게 저장
   data.forEach(item => { ASGN_CACHE[item.id] = item; });
 
-  data.forEach(asgn => {
-      const card = document.createElement('div');
-      card.className = 'question-card';
-      card.style.marginBottom = '12px';
-      card.style.borderLeft = isCompleted ? '5px solid #6b7280' : (asgn.isWeekly ? '5px solid #003755' : '5px solid #005c82');
-      if (asgn.isWeekly) card.classList.add('wk-asgn-card');
+  const row = (asgn, k) => {
+    const days = asgDaysAgo(asgn.date);
+    const old = !isCompleted && days != null && days >= ASG_OLD_DAYS;
+    const when = isCompleted ? asgShortDate(asgn.date)
+      : days == null ? asgShortDate(asgn.date)
+      : days <= 0 ? '오늘' : days === 1 ? '어제'
+      : old ? `<b class="asg-late">${days}일 지남</b>` : `${days}일 전`;
+    const meta = [asgn.isWeekly ? '주간평가' : '', `${asgn.count}문항`, when].filter(Boolean).join(' · ');
+    const icon = isCompleted ? '✓' : asgn.isWeekly ? '📅' : '📝';
+    const cls = ['asg-it'];
+    if (asgn.isWeekly) cls.push('wk');
+    if (old) cls.push('old');
+    if (isCompleted) cls.push('done');
+    if (isCompleted && k >= ASG_DONE_PAGE) cls.push('asg-hide');
+    const id = escapeHTML(String(asgn.id));
+    const btn = isCompleted
+      ? `<button type="button" class="asg-go ghost" onclick="startRetryAssignment('${id}', null, true)">결과</button>`
+      : `<button type="button" class="asg-go asgn-open-btn" onclick="startAssignment('${id}', 'omr')">풀기</button>`;
+    return `<div class="${cls.join(' ')}" data-asg-id="${id}"><div class="asg-ic">${icon}</div>`
+      + `<div class="asg-tx"><div class="t">${sanitizeInlineHTML(asgn.title)}</div><div class="m">${meta}</div></div>${btn}</div>`;
+  };
+  const group = (title, items, extraCls, startK) => items.length
+    ? `<div class="asg-g ${extraCls || ''}"><span>${title}</span><span>${items.length}개</span></div>`
+      + `<div class="asg-list">${items.map((a, i) => row(a, startK + i)).join('')}</div>` : '';
 
-      let dateStr = asgn.date;
-      try { dateStr = String(asgn.date).substring(5, 16).replace('-','/'); } catch(e){}
+  let html = '';
+  if (isCompleted) {
+    // 달별로 묶기 (서버가 최신순으로 줌)
+    const months = [];
+    data.forEach(a => {
+      const m = String(a.date || '').match(/\d{4}-(\d{1,2})/);
+      const key = m ? `${Number(m[1])}월` : '날짜 없음';
+      let g = months.find(x => x.key === key);
+      if (!g) months.push(g = { key, items: [] });
+      g.items.push(a);
+    });
+    let k = 0;
+    months.forEach(g => {
+      const hidden = k >= ASG_DONE_PAGE;
+      const part = group(g.key, g.items, '', k);
+      html += hidden ? part.replace('class="asg-g ', 'class="asg-g asg-hide ').replace('class="asg-list"', 'class="asg-list asg-hide"') : part;
+      k += g.items.length;
+    });
+    if (data.length > ASG_DONE_PAGE) html += `<button type="button" class="asg-more" data-asg-more="1">더 보기 (${data.length - ASG_DONE_PAGE}개)</button>`;
+  } else {
+    // 주간평가를 먼저, 그다음 최신순
+    const sorted = data.slice().sort((a, b) => (b.isWeekly ? 1 : 0) - (a.isWeekly ? 1 : 0));
+    const recent = [], late = [];
+    sorted.forEach(a => { const d = asgDaysAgo(a.date); (d != null && d >= ASG_OLD_DAYS ? late : recent).push(a); });
+    html = group('최근 과제', recent, '', 0) + group('⚠️ 밀린 과제', late, 'late', recent.length);
+  }
+  container.innerHTML = html;
 
-      const statusBadge = isCompleted 
-        ? `<span style="background:#e5e7eb; color:#374151; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold;">완료됨</span>`
-        : `<span style="background:#dbf0fc; color:#004b6d; padding:4px 8px; border-radius:6px; font-size:12px; font-weight:bold;">미완료</span>`;
-
-      // ★ 버튼 수정: qids를 직접 넘기지 않고 id와 모드만 전달
-      const btnHtml = isCompleted
-        ? `<button class="btn-ghost" style="width:100%; padding:8px; font-size:14px;" onclick="startRetryAssignment('${asgn.id}', null, true)">📊 결과 확인</button>`
-        : `<button class="btn-primary asgn-open-btn" style="width:100%; padding:10px 0; font-size:14px; background:${asgn.isWeekly ? '#003755' : '#005c82'}; color:white; border:none; border-radius:8px; cursor:pointer; font-weight:bold;" onclick="startAssignment('${asgn.id}', 'omr')">📝 과제 풀기 (OMR & 온라인)</button>`;
-
-      card.innerHTML = `
-        <div style="display:flex; justify-content:space-between; align-items:flex-start;">
-          <div>
-            <h3 style="margin:0 0 6px; font-size:16px; color:#111827;">${asgn.isWeekly ? '<span class="wk-badge">주간평가</span>' : ''}${sanitizeInlineHTML(asgn.title)}</h3>
-            <div style="font-size:12px; color:#6b7280;">📅 ${dateStr} | 📝 ${asgn.count}문항</div>
-          </div>
-          ${statusBadge}
-        </div>
-        <div style="margin-top:10px;">${btnHtml}</div>
-      `;
-      // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
-      if (!isCompleted) {
-        const ob = card.querySelector('.asgn-open-btn');
-        if (ob) ob.addEventListener('pointerdown', () => prefetchOMR(asgn.id), { once: true, passive: true });
-      }
-      container.appendChild(card);
-  });
+  // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
+  if (!isCompleted) {
+    container.querySelectorAll('.asg-it').forEach(it => {
+      const ob = it.querySelector('.asgn-open-btn');
+      if (ob) ob.addEventListener('pointerdown', () => prefetchOMR(it.dataset.asgId), { once: true, passive: true });
+    });
+  }
 }
 
 // 과제지 QR로 들어온 경우: 내 과제 중 같은 문항 목록인 과제를 찾아 OMR을 엽니다.
@@ -1614,6 +1683,16 @@ function ensureOMRQuestionDetail(q) {
 }
 
 /* [프론트엔드] OMR 답안지 및 결과 화면 렌더링 함수 (최적화 통합 버전) */
+// OMR 머리글: 다시 풀기 안내 + 진행 막대(OMRL이 채움)
+const OMR_PROG_HTML = '<div class="omr-prog"><span class="omr-prog-bar"><i></i></span><span class="omr-prog-t"></span></div>';
+function omrRetryMsg(wrong, blank) {
+  if (!wrong && !blank) return '🎉 모두 정답입니다!';
+  const parts = [];
+  if (wrong) parts.push(`<b style="color:#dc2626">틀린 ${wrong}문제</b>`);
+  if (blank) parts.push(`<b style="color:#d97706">빈칸 ${blank}문제</b>`);
+  return `${parts.join('와 ')}만 다시 풀면 돼요. 맞은 문제는 잠겨 있어요.`;
+}
+
 function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
   (qs || []).forEach(_applyFullDetail);          // 이미 받아 둔 본문이 있으면 바로 채움
   setTimeout(() => prefetchOMRDetails(qs), 1200); // 나머지 본문은 뒤에서 한 번에
@@ -1661,16 +1740,8 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
   if (isReviewMode) {
       headerHtml = `<h2 style="margin:0; color:#4b5563; font-size:20px;">📊 과제 결과 확인</h2>`;
   } else if (isRetry) {
-      let msg = '';
-      if (realWrongCount > 0 && blankCount > 0) msg = `<b style="color:#dc2626">${realWrongCount}문제</b>가 틀렸고, <b style="color:#d97706">${blankCount}문제</b>가 미입력 상태입니다.`;
-      else if (realWrongCount > 0) msg = `<b style="color:#dc2626">${realWrongCount}문제</b>가 틀렸습니다.`;
-      else if (blankCount > 0) msg = `<b style="color:#d97706">${blankCount}문제</b>가 미입력 상태입니다.`;
-      else msg = '모두 정답입니다!';
-
       headerHtml = `<h2 style="margin:0; color:#4b5563; font-size:20px;">↺ 오답 및 미입력 풀기</h2>
-                    <div style="font-size:14px; margin-top:5px;">
-                        ${msg} 정답은 고정되며, <b>오답과 빈칸만 다시 풀 수 있습니다.</b>
-                    </div>`;
+                    <div class="omr-msg">${omrRetryMsg(realWrongCount, blankCount)}</div>`;
   } else {
       headerHtml = `<h2 style="margin:0; color:#004b6d; font-size:20px;">📝 과제 답안 제출</h2>`;
   }
@@ -1688,7 +1759,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
 
   const header = document.createElement('div');
   header.className = 'omr-header' + (isWeeklyOMR ? ' wk-omr-header' : '');
-  header.innerHTML = headerHtml;
+  header.innerHTML = headerHtml + OMR_PROG_HTML;
   fragment.appendChild(header);
 
   // 3. 문제들을 담을 OMR 컨테이너 생성
@@ -1717,6 +1788,7 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
     if (isRealWrong) {
         card.setAttribute('data-retrying', 'true');
         card.setAttribute('data-currently-wrong', 'true');
+        if (!isReviewMode) card.setAttribute('data-prev', String(q.type || '').includes('서술형') ? 'desc' : prevSelected);   // 지난번에 고른(틀린) 답 표시용
     }
 
     const currentWrongCount = qHistory ? (qHistory.wrongCount || 0) : 0;
@@ -1971,15 +2043,17 @@ function updateOMRFooterButtons(isReviewMode, isRetry, wrongCount, assignmentId,
       const b = document.createElement('button');
       b.id = id; b.className = 'btn btn-primary';
       b.textContent = text;
-      b.style.cssText = `width:100%; flex:1; background:${bg};`;
+      b.style.cssText = `width:100%; flex:1; background:${bg}; white-space:nowrap;`;
       b.onclick = onClick;
       return b;
   };
 
   if (isReviewMode) {
-      btnContainer.appendChild(createBtn('btnBackList', '목록으로', '#6b7280', () => routeTo('assignment')));
+      const back = createBtn('btnBackList', '목록으로', '#6b7280', () => routeTo('assignment'));
+      if (wrongCount > 0) back.style.flex = '0 0 34%';
+      btnContainer.appendChild(back);
       if (wrongCount > 0) {
-          btnContainer.appendChild(createBtn('btnRetryWrong', `↺ 오답 다시 풀기 (${wrongCount}개)`, '#d97706', () => {
+          btnContainer.appendChild(createBtn('btnRetryWrong', `↺ 오답 ${wrongCount}개 다시 풀기`, '#d97706', () => {
              enterInstantRetryMode(assignmentId, qs);
           }));
       }
@@ -2021,16 +2095,17 @@ function enterInstantRetryMode(assignmentId, qs) {
     });
 
     if (header) {
-        let msg = '';
-        if (currentWrong > 0 && currentBlank > 0) msg = `<b style="color:#dc2626">${currentWrong}문제</b>가 틀렸고, <b style="color:#d97706">${currentBlank}문제</b>가 미입력 상태입니다.`;
-        else if (currentWrong > 0) msg = `<b style="color:#dc2626">${currentWrong}문제</b>가 틀렸습니다.`;
-        else if (currentBlank > 0) msg = `<b style="color:#d97706">${currentBlank}문제</b>가 미입력 상태입니다.`;
-        else msg = '모두 정답입니다!';
-
-        header.innerHTML = `<h2 style="margin:0; color:#4b5563; font-size:20px;">↺ 오답 및 미입력 풀기</h2>
-                            <div style="font-size:14px; margin-top:5px;">
-                                ${msg} 정답은 고정되며, <b>오답과 빈칸만 다시 풀 수 있습니다.</b>
-                            </div>`;
+        const msg = omrRetryMsg(currentWrong, currentBlank);
+        const wkSub = header.querySelector('.wk-sub');
+        if (wkSub) {
+            // 주간평가: 남색 머리 띠는 그대로 두고 아래 줄만 바꿈
+            const cnt = wkSub.querySelector('.wk-sub-count');
+            wkSub.innerHTML = `<div class="wk-sub-title">↺ 오답 및 미입력 풀기</div><div class="omr-msg">${msg}</div>${cnt ? cnt.outerHTML : ''}`;
+            if (!header.querySelector('.omr-prog')) header.insertAdjacentHTML('beforeend', OMR_PROG_HTML);
+        } else {
+            header.innerHTML = `<h2 style="margin:0; color:#4b5563; font-size:20px;">↺ 오답 및 미입력 풀기</h2>
+                                <div class="omr-msg">${msg}</div>` + OMR_PROG_HTML;
+        }
     }
 
     // 2. 문제 카드 스캔 및 오답 잠금 해제
@@ -2047,6 +2122,10 @@ function enterInstantRetryMode(assignmentId, qs) {
         const isWrong = (title && title.classList.contains('wrong')) || card.getAttribute('data-currently-wrong') === 'true';
         
         if (isWrong) {
+            // 지난번에 고른(틀린) 답을 기억해 두었다가 OMR 패널에 '지난 답'으로 보여 줍니다.
+            const was = card.querySelector('.omr-options-wrap input[type="radio"]:checked');
+            if (was) card.setAttribute('data-prev', was.value);
+            else if (card.querySelector('.desc-input')) card.setAttribute('data-prev', 'desc');
             // 계속 틀린 문제만 재시도 및 이동 타겟으로 설정
             card.removeAttribute('data-graded');
             card.setAttribute('data-retrying', 'true');
@@ -2748,7 +2827,8 @@ window.OMRL = (function () {
     if (c.getAttribute('data-already-correct') === 'true' && !st) st = 'ok';
     // 서술형은 쓴 글 대신 '입력'만 보여 줍니다(긴 답이 줄을 넓히지 않도록).
     const ans = !answered ? '' : isDesc ? '입력' : CIRC[Number(checked.value) - 1] || checked.value;
-    return { idx, q, isDesc, radios, descs, checked, answered, locked, st, ans, no: idx + 1, type: String(q.type || '') };
+    const prev = (st === 'bad' && !locked) ? (c.getAttribute('data-prev') || '') : '';
+    return { idx, q, isDesc, radios, descs, checked, answered, locked, st, ans, prev, no: idx + 1, type: String(q.type || '') };
   }
 
   /* ---------- 줄 ---------- */
@@ -2767,9 +2847,11 @@ window.OMRL = (function () {
       const f = info(c), row = c.querySelector(':scope > .omr-row');
       if (!row) return;
       row.querySelector('.ol-no').textContent = f.no;
-      row.querySelector('.ol-ty').textContent = f.type;
+      // '객관식'은 거의 모든 칸이 같아서 적지 않고, 서술형 등 다른 유형만 적습니다.
+      row.querySelector('.ol-ty').textContent = f.type === '객관식' ? '' : (f.isDesc ? '서술형' : f.type);
       const a = row.querySelector('.ol-ans');
-      a.textContent = f.ans || (f.isDesc ? '미입력' : '–');
+      const prevTxt = f.prev && !f.answered ? (f.isDesc ? '✕' : (CIRC[Number(f.prev) - 1] || f.prev) + '✕') : '';
+      a.textContent = f.ans || prevTxt || (f.isDesc ? '미입력' : '–');
       a.classList.toggle('is-text', f.isDesc);
       row.querySelector('.ol-lock').textContent = f.locked && (f.st === 'ok' || f.st === 'fix') ? '✓' : '';
       c.classList.toggle('ol-answered', f.answered);
@@ -2781,6 +2863,19 @@ window.OMRL = (function () {
       const exp = c.querySelector('.explanation-box');
       c.classList.toggle('exp-open', !!(exp && exp.style.display === 'block'));
     });
+    paintProg();
+  }
+  // 머리글 진행 막대: 처음 풀 때는 '입력한 수', 채점 뒤에는 '맞은 수'
+  function paintProg() {
+    const pg = document.querySelector('#quizPage .omr-prog');
+    if (!pg) return;
+    const all = cards().map(info);
+    const total = all.length || 1;
+    const graded = all.some(f => f.locked || f.st);
+    const n = graded ? all.filter(f => f.st === 'ok' || f.st === 'fix').length : all.filter(f => f.answered).length;
+    pg.querySelector('i').style.width = Math.round(n / total * 100) + '%';
+    pg.querySelector('.omr-prog-t').textContent = `${graded ? '맞음' : '입력'} ${n} / ${all.length}`;
+    pg.classList.toggle('graded', graded);
   }
 
   /* ---------- 하단 패널 ---------- */
@@ -2823,7 +2918,8 @@ window.OMRL = (function () {
     const onlineOpen = S.paper;
     const expOpen = c.classList.contains('exp-open');
     const stTxt = f.st === 'ok' ? '<span class="od-st ok">정답 ✓</span>' : f.st === 'fix' ? '<span class="od-st fix">정답 ▲</span>'
-      : (f.st === 'bad' && f.locked) ? '<span class="od-st bad">오답 ✖</span>' : (f.st === 'bad' ? '<span class="od-st bad">다시 풀기</span>' : '');
+      : (f.st === 'bad' && f.locked) ? '<span class="od-st bad">오답 ✖</span>'
+      : (f.st === 'bad' ? `<span class="od-st bad">다시 풀기${f.prev && !f.isDesc ? ` <span class="od-prev">지난 답 ${CIRC[Number(f.prev) - 1] || esc(f.prev)}</span>` : ''}</span>` : '');
     let body;
     if (f.isDesc) {
       body = '<div class="od-desc">' + f.descs.map((inp, k) => {
@@ -2837,6 +2933,7 @@ window.OMRL = (function () {
         const lb = labels[k];
         const cls = ['od-opt'];
         if (r.checked && !f.locked) cls.push('active');
+        else if (f.prev && r.value === f.prev) cls.push('was');
         if (lb) ['correct', 'wrong', 'corrected', 'dimmed'].forEach(x => { if (lb.classList.contains(x)) cls.push(x); });
         return `<button type="button" class="${cls.join(' ')}" data-opt="${esc(r.value)}"${r.disabled ? ' disabled' : ''}>${CIRC[k] || r.value}</button>`;
       }).join('') + '</div>';
@@ -2868,6 +2965,15 @@ window.OMRL = (function () {
   function fitBody() {
     const footer = document.getElementById('globalFooter');
     if (!footer || !document.body.classList.contains('omr-dock-on')) return;
+    if (document.body.classList.contains('omr-wide')) {
+      // 오른쪽 칸은 머리줄 바로 아래부터 화면 끝까지
+      const hd = document.getElementById('globalHeader');
+      const top = hd && getComputedStyle(hd).display !== 'none' ? Math.max(0, hd.getBoundingClientRect().bottom) : 0;
+      document.documentElement.style.setProperty('--omr-top', Math.round(top) + 'px');
+      document.documentElement.style.removeProperty('--omr-dock-h');
+      document.body.style.removeProperty('padding-bottom');
+      return;
+    }
     const dk = document.getElementById('omrDock');
     const paper = dk && dk.querySelector('.od-paper');
     const paperH = paper && S.paper ? paper.offsetHeight : 0;
@@ -2984,6 +3090,19 @@ window.OMRL = (function () {
    * 상자의 선택지 ↔ OMR 연동(bindOnlinePaper)은 카드에 묶여 있어 위치와 상관없이 그대로 동작합니다.
    */
   const isPhone = () => window.innerWidth <= 820;
+  // 태블릿·PC(768px 이상): 왼쪽 번호 목록 + 오른쪽 문제·답 칸(시험지를 늘 펼쳐 둠)
+  const WIDE_MQ = window.matchMedia ? window.matchMedia('(min-width: 768px)') : null;
+  const isWide = () => !!(WIDE_MQ && WIDE_MQ.matches);
+  function applyWide() {
+    const on = active() && isWide();
+    const was = document.body.classList.contains('omr-wide');
+    document.body.classList.toggle('omr-wide', on);
+    if (on && !was) {
+      if (S.cur < 0) { const t = firstTarget(); if (t >= 0) { S.cur = t; paintRows(); paintDock(false); } }
+      if (!S.paper && S.cur >= 0) { openPaper(S.cur); paintDock(false); }
+    }
+    fitBody();
+  }
   function returnBox() {
     const dk = document.getElementById('omrDock');
     const paper = dk && dk.querySelector('.od-paper');
@@ -3079,8 +3198,13 @@ window.OMRL = (function () {
     box.classList.add('omr-list');
     document.body.classList.add('omr-dock-on');
     addRows();
-    S.cur = S.review ? -1 : firstTarget();
+    // 결과 보기: 휴대폰은 아무것도 고르지 않고, 태블릿·PC는 첫 오답(없으면 1번)을 오른쪽에 펼칩니다.
+    if (S.review) {
+      const bad = isWide() ? cards().map(info).find(f => f.st === 'bad') : null;
+      S.cur = !isWide() ? -1 : bad ? bad.idx : (cards().length ? 0 : -1);
+    } else S.cur = firstTarget();
     paintRows(); paintDock(false);
+    applyWide();
     S.mo = new MutationObserver(schedule);
     S.mo.observe(box, { subtree: true, attributes: true, attributeFilter: ['class', 'disabled', 'style', 'data-currently-wrong', 'data-already-correct'] });
     box.addEventListener('click', schedule);
@@ -3103,6 +3227,8 @@ window.OMRL = (function () {
     if (S.ro) { S.ro.disconnect(); S.ro = null; }
     const d = document.getElementById('omrDock');
     if (d) d.remove();
+    document.body.classList.remove('omr-wide');
+    document.documentElement.style.removeProperty('--omr-top');
     if (document.body.classList.contains('omr-dock-on')) { document.body.classList.remove('omr-dock-on'); document.body.style.removeProperty('padding-bottom'); document.documentElement.style.removeProperty('--omr-dock-h'); }
     S.box = null; S.cur = -1;
   }
@@ -3116,7 +3242,9 @@ window.OMRL = (function () {
     if (wrong > 0 || blank > 0) select(t); else { S.cur = -1; paintRows(); paintDock(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   }
   document.addEventListener('keydown', onKey);
-  window.addEventListener('resize', () => { if (active()) fitBody(); });
+  window.addEventListener('resize', () => { if (active()) applyWide(); });
+  // 머리줄이 화면과 함께 올라가면 오른쪽 칸도 그만큼 위로 붙입니다.
+  window.addEventListener('scroll', () => { if (document.body.classList.contains('omr-wide')) fitBody(); }, { passive: true });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (active()) fitBody(); });
   return { init, off, active, afterGrade, select };
 })();
