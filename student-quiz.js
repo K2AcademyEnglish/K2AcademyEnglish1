@@ -678,8 +678,15 @@ function renderWrongNote() {
   }
   if (!wrap.querySelector('#wnList')) {
     wrap.innerHTML = `
-      <div class="wn-card wn-summary-card">
+      <div class="wn-strip" id="wnStrip"></div>
+      <div class="wn-status wn-tabs" id="wnStatus" role="tablist">
+        <button type="button" data-s="open">남은 오답 <b id="wnCntOpen">0</b></button>
+        <button type="button" data-s="fixed">고친 문제 <b id="wnCntFixed">0</b></button>
+        <button type="button" data-s="all">전체 <b id="wnCntAll">0</b></button>
+      </div>
+      <div class="wn-card wn-summary-card${window.matchMedia && matchMedia('(max-width: 720px)').matches ? ' wn-fold' : ''}" id="wnAnaCard">
         <div class="wn-top">
+          <button type="button" class="wn-top-t" id="wnAnaToggle" aria-label="내 약한 유형 펼치기/접기">📊 내 약한 유형 <span class="wn-caret">▾</span></button>
           <div class="wn-period" id="wnPeriod">
             <button type="button" data-p="7">최근 7일</button>
             <button type="button" data-p="30">최근 30일</button>
@@ -691,11 +698,6 @@ function renderWrongNote() {
       </div>
       <div class="wn-card wn-list-card">
         <div class="wn-filters">
-          <div class="wn-status" id="wnStatus">
-            <button type="button" data-s="open">남은 오답 <b id="wnCntOpen">0</b></button>
-            <button type="button" data-s="fixed">고친 문제 <b id="wnCntFixed">0</b></button>
-            <button type="button" data-s="all">전체 <b id="wnCntAll">0</b></button>
-          </div>
           <div class="wn-grade-chips" id="wnGrades"></div>
           <input type="search" id="wnSearch" class="wn-search" placeholder="🔍 연도·월·번호 검색 (예: 2023 6월 22)" autocomplete="off">
           <select id="wnSortSel" class="wn-sort-sel" aria-label="정렬">
@@ -723,19 +725,21 @@ function renderWrongNote() {
             <tbody id="wnList"></tbody>
           </table>
         </div>
-        <div class="wn-bar">
-          <span class="wn-sel">선택 <b id="wnSelCount">0</b>개</span>
-          <span class="wn-rand"><input type="number" id="wnRandN" min="1" max="100" value="${WN.randomN}"><button type="button" class="wn-ghost" id="wnRandom">개 랜덤 고르기</button></span>
-          <button type="button" class="wn-ghost" id="wnClear">선택 해제</button>
-          <button type="button" class="wn-play" id="wnPlay">선택한 문제 풀기</button>
-        </div>
-      </div>`;
+      </div>
+      <div class="wn-bar">
+        <span class="wn-sel">선택 <b id="wnSelCount">0</b>개</span>
+        <span class="wn-rand"><input type="number" id="wnRandN" min="1" max="100" value="${WN.randomN}"><button type="button" class="wn-ghost" id="wnRandom">개 랜덤</button></span>
+        <button type="button" class="wn-ghost" id="wnClear">해제</button>
+        <button type="button" class="wn-play" id="wnPlay">▶ 선택한 문제 풀기</button>
+      </div>
+      <div class="wn-foot-hint">틀린 횟수는 과제마다 한 번씩 셉니다 · 마지막에 맞히면 '고침'</div>`;
     _wnBind(wrap);
   }
   _wnRenderAll();
 }
 
 function _wnBind(wrap) {
+  wrap.querySelector('#wnAnaToggle').addEventListener('click', () => wrap.querySelector('#wnAnaCard').classList.toggle('wn-fold'));
   wrap.querySelector('#wnPeriod').addEventListener('click', e => {
     const b = e.target.closest('button[data-p]'); if (!b) return;
     WN.period = Number(b.dataset.p);
@@ -838,11 +842,15 @@ function _wnRenderSummary() {
   const open = d.rows.filter(r => !r.fixed).length, fixed = d.rows.length - open;
   const label = WN.period ? `최근 ${WN.period}일` : '전체 기간';
   const rate = d.total ? Math.round(d.correct / d.total * 100) : null;
-  document.getElementById('wnSummary').innerHTML = `
-    <span class="wn-sum-label">${label}</span>
-    ${WN_HAS_RATES ? `<span>푼 문항 <b>${d.total}</b></span><span>정답률 <b>${rate == null ? '-' : rate + '%'}</b></span>` : ''}
-    <span class="wn-sum-open">남은 오답 <b>${open}</b></span>
-    <span class="wn-sum-fixed">고친 문제 <b>${fixed}</b></span>`;
+  document.getElementById('wnSummary').innerHTML = WN_HAS_RATES
+    ? `<span>푼 문항 <b>${d.total}</b></span><span>정답률 <b>${rate == null ? '-' : rate + '%'}</b></span>` : '';
+  // 위 빨간 띠: 남은 오답(크게) · 고친 비율 막대
+  const fixPct = d.rows.length ? Math.round(fixed / d.rows.length * 100) : 0;
+  const strip = document.getElementById('wnStrip');
+  if (strip) strip.innerHTML = `
+    <div class="wn-s-ic" aria-hidden="true">📕</div>
+    <div class="wn-s-who"><b>오답노트</b><small>${label} · 고친 문제 ${fixed}개${WN_HAS_RATES && rate != null ? ` · 정답률 ${rate}%` : ''}</small><i title="틀린 문제 중 다시 풀어 맞힌 비율"><em style="width:${fixPct}%"></em></i></div>
+    <div class="wn-s-tot"><b>${open}</b><small>남은 오답</small></div>`;
 }
 
 function _wnRenderChips() {

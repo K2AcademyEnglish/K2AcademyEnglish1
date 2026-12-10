@@ -3493,3 +3493,54 @@ html body #vocabPage.panel .svn-row button.svn-ok:disabled { opacity: .45; }
 #vocabPage .svn-it span { flex: 1; min-width: 0; font-size: 12.5px; color: #4b5563; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 html body #vocabPage.panel .svn-it button[data-svn-add] { flex: none; width: auto !important; height: auto !important; margin: 0 !important; padding: 6px 11px !important; border: 0 !important; border-radius: 8px !important; background: #059669 !important; color: #fff !important; font-size: 13px !important; font-weight: 800; box-shadow: none !important; }
 html body #vocabPage.panel .svn-it.have button[data-svn-add] { background: #e5e7eb !important; color: #6b7280 !important; }
+
+/* ===================== 오답노트: 첫 화면·단어장과 같은 모양 (2026-12-10) ===================== */
+#wrongPage .wn-head { display: none; }
+#wrongPage .wn-strip { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #dc2626, #991b1b); color: #fff; text-align: left; }
+#wrongPage .wn-s-ic { width: 44px; height: 44px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+#wrongPage .wn-s-who { flex: 1; min-width: 0; }
+#wrongPage .wn-s-who > b { display: block; font-size: 16px; }
+#wrongPage .wn-s-who small { display: block; margin-top: 2px; font-size: 12px; opacity: .9; }
+#wrongPage .wn-s-who i { display: block; height: 5px; max-width: 220px; margin-top: 5px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden; }
+#wrongPage .wn-s-who em { display: block; height: 100%; background: #fecaca; border-radius: 3px; transition: width .3s; }
+#wrongPage .wn-s-tot { text-align: right; }
+#wrongPage .wn-s-tot b { display: block; font-size: 24px; color: #fecaca; line-height: 1.1; }
+#wrongPage .wn-s-tot small { font-size: 11px; opacity: .88; }
+/* 남은 오답 | 고친 문제 | 전체 → 밑줄 탭 */
+#wrongPage .wn-status.wn-tabs { display: flex; width: 100%; background: none; border-radius: 0; padding: 0; gap: 0; border-bottom: 2px solid #e5e7eb; margin: 10px 0 12px; }
+html body #wrongPage.panel .wn-tabs button { flex: 1; width: auto !important; height: auto !important; margin: 0 0 -2px !important; padding: 11px 0 !important; border: 0 !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important; background: none !important; color: #9ca3af !important; font-size: 15px !important; font-weight: 800; box-shadow: none !important; }
+html body #wrongPage.panel .wn-tabs button.on { color: #dc2626 !important; border-bottom-color: #dc2626 !important; background: none !important; box-shadow: none !important; }
+#wrongPage .wn-tabs b { font-size: 12px; margin-left: 2px; }
+#wrongPage .wn-top-t { font-size: 14px; color: #111827; margin-right: 2px; }
+#wrongPage .wn-summary-card, #wrongPage .wn-list-card { border-radius: 14px; }
+/* 아래에 떠 있는 선택·풀기 줄 */
+#wrongPage .wn-bar { position: sticky; bottom: 0; z-index: 20; margin: 0 -4px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid #e5e7eb; border-radius: 14px 14px 0 0; background: rgba(255,255,255,.96); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); box-shadow: 0 -6px 16px rgba(15,23,42,.06); }
+#wrongPage .wn-sel b { color: #dc2626; }
+html body #wrongPage.panel button.wn-play { background: #dc2626 !important; color: #fff !important; border: 0 !important; border-radius: 12px !important; box-shadow: 0 4px 12px rgba(220,38,38,.25) !important; }
+html body #wrongPage.panel button.wn-play:hover:not(:disabled) { background: #b91c1c !important; }
+#wrongPage .wn-table tr.wn-row.selected td { background: #fef2f2; }
+#wrongPage .wn-table tr.wn-row.selected td.c-chk { box-shadow: inset 3px 0 0 #dc2626; }
+#wrongPage .wn-table .c-chk input { accent-color: #dc2626; }
+#wrongPage .wn-foot-hint { padding: 8px 4px 0; font-size: 11.5px; color: #94a3b8; text-align: center; }
+@media screen and (max-width: 720px) {
+  #wrongPage .wn-table tr.wn-row.selected { background: #fef2f2; box-shadow: inset 3px 0 0 #dc2626; }
+  #wrongPage .wn-bar { gap: 8px; }
+  #wrongPage .wn-sel { flex: 1 1 auto; }
+  html body #wrongPage.panel button.wn-play { flex: 1 1 100%; padding: 12px !important; }
+}
+html body #wrongPage.panel button.wn-top-t { width: auto !important; height: auto !important; margin: 0 !important; padding: 4px 2px !important; border: 0 !important; background: none !important; color: #111827 !important; font-size: 14px !important; font-weight: 800; box-shadow: none !important; }
+#wrongPage .wn-caret { display: inline-block; font-size: 11px; color: #94a3b8; transition: transform .2s; }
+#wrongPage .wn-fold .wn-caret { transform: rotate(-90deg); }
+#wrongPage .wn-fold #wnChips, #wrongPage .wn-fold .wn-period { display: none !important; }
+#wrongPage .wn-fold .wn-top { margin-bottom: 0; }
+@media screen and (max-width: 720px) {
+  #wrongPage .wn-bar { display: flex; flex-wrap: wrap; align-items: center; }
+  #wrongPage .wn-bar .wn-sel { flex: 1 1 0; min-width: 0; margin: 0; white-space: nowrap; }
+  #wrongPage .wn-bar .wn-rand, html body #wrongPage.panel .wn-bar button#wnClear { flex: 0 0 auto !important; }
+  html body #wrongPage.panel .wn-bar button.wn-ghost { padding: 7px 10px !important; }
+  html body #wrongPage.panel .wn-rand input { width: 48px; height: 34px; }
+}
+/* 목록은 칸 안 스크롤 대신 페이지 전체로 내려 봄(아래 풀기 줄이 떠 있음) */
+#wrongPage .wn-list-card { overflow: visible; }
+#wrongPage .wn-table-wrap { max-height: none; min-height: 0; overflow: visible; }
+#wrongPage .wn-table thead th:first-child { border-top-left-radius: 0; }
