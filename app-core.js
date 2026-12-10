@@ -41,6 +41,8 @@ function showPanel(id){
   // 3. 선택된 패널만 보여줍니다.
   const p = document.getElementById(id);
   if(p) p.classList.add('active');
+  // 학생 첫 화면: 공부 4칸의 상태 글씨(남은 과제 수 등)를 저장된 최신 값으로 다시 맞춤
+  if (id === 'studentMainPage' && window.NP && NP.renderHome) { try { NP.renderHome(); } catch (e) {} }
   if (pageChanged) {
     window.scrollTo(0, 0);
     const header = document.getElementById('globalHeader');

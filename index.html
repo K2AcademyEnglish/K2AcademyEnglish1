@@ -17,7 +17,7 @@
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
   <link rel="stylesheet" href="style.css?v=20261210i">
   <link rel="stylesheet" href="print.css?v=20261115e">
-  <link rel="stylesheet" href="notice-points.css?v=20261203a">
+  <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
   <link rel="stylesheet" href="qbank.css?v=20261208a">
   <link rel="stylesheet" href="students.css?v=20261209a">
@@ -109,28 +109,21 @@
 </div>
 
   <div class="panel" id="studentMainPage" style="text-align: center;">
-    <!-- 내 포인트 · 최근 공지 (notice-points.js가 채웁니다) -->
+    <!-- 이름 · 내 포인트 · [포인트 쓰기] (notice-points.js가 채웁니다) -->
     <div id="npHomeCard" style="display:none;"></div>
     <div class="k2-install-bar" hidden>
       <span>📲 홈 화면에 앱으로 설치하면 <b>전체 화면</b>으로 더 편하게 쓸 수 있어요.</span>
       <button type="button" class="k2-install-btn">설치</button>
       <button type="button" class="k2-install-x" aria-label="7일 동안 숨기기">✕</button>
     </div>
-    <h2 style="color: #111827; margin-bottom: 24px;">어떤 학습을 시작하시겠습니까?</h2>
-    <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 16px;">
-      <button class="btn-primary" style="height: 120px; font-size: 18px; border-radius: 16px; background: #005c82; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" onclick="routeTo('assignment')">
-        <span style="font-size: 32px; line-height: 1;">📁</span><span style="font-weight: bold;">과제</span>
-      </button>
-      <button class="btn-primary" style="height: 120px; font-size: 18px; border-radius: 16px; background: #059669; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" onclick="routeTo('vocab')">
-        <span style="font-size: 32px; line-height: 1;">📖</span><span style="font-weight: bold;">단어장</span>
-      </button>
-      <button class="btn-primary" style="height: 120px; font-size: 18px; border-radius: 16px; background: #d97706; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" onclick="routeTo('quiz')">
-        <span style="font-size: 32px; line-height: 1;">📝</span><span style="font-weight: bold;">온라인 문제</span>
-      </button>
-      <button class="btn-primary" style="height: 120px; font-size: 18px; border-radius: 16px; background: #dc2626; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-shadow: 0 4px 6px rgba(0,0,0,0.1);" onclick="routeTo('wrong')">
-        <span style="font-size: 32px; line-height: 1;">📕</span><span style="font-weight: bold;">오답노트</span>
-      </button>
+    <!-- 공부 메뉴 4칸: 아래 작은 글씨는 notice-points.js가 지금 상태로 채웁니다 -->
+    <div class="hm-grid">
+      <button type="button" class="hm-tile" style="--hm:#005c82;" onclick="routeTo('assignment')"><span class="hm-ic">📁</span><span class="hm-nm">과제</span><span class="hm-st" id="hmAsgSub">내 과제 보기</span></button>
+      <button type="button" class="hm-tile" style="--hm:#059669;" onclick="routeTo('vocab')"><span class="hm-ic">📖</span><span class="hm-nm">단어장</span><span class="hm-st" id="hmVocSub">모은 단어 외우기</span></button>
+      <button type="button" class="hm-tile" style="--hm:#d97706;" onclick="routeTo('quiz')"><span class="hm-ic">📝</span><span class="hm-nm">온라인 문제</span><span class="hm-st">원하는 범위 골라 풀기</span></button>
+      <button type="button" class="hm-tile" style="--hm:#dc2626;" onclick="routeTo('wrong')"><span class="hm-ic">📕</span><span class="hm-nm">오답노트</span><span class="hm-st" id="hmWrongSub">틀린 문제 다시 풀기</span></button>
     </div>
+    <div id="npHomeNotice"></div>
   </div>
 
     <div id="selectWarning" style="display:none;color:#c53030;margin:8px 0 14px;font-size:14px;"></div>
@@ -757,13 +750,13 @@
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261207b"></script>
   <script src="pwa.js?v=20261210a"></script>
-  <script src="notice-points.js?v=20261210a"></script>
+  <script src="notice-points.js?v=20261210b"></script>
   <script src="tarot.js?v=20261126a"></script>
   <script src="vocab.js?v=20261209d"></script>
   <script src="student-quiz.js?v=20261210a"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="push.js?v=20261210h"></script>
   <script src="settings.js?v=20261210b"></script>
-  <script src="app-core.js?v=20261210e"></script>
+  <script src="app-core.js?v=20261210f"></script>
 </body>
 </html>

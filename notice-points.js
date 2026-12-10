@@ -183,33 +183,121 @@
     if (tabBadge) { tabBadge.textContent = String(n); tabBadge.style.display = (n > 0 && isManager()) ? 'inline-block' : 'none'; }
   }
 
+  /* 학생 첫 화면(시안 B): 위 이름·포인트 띠 + [⭐ 포인트 쓰기] / 공부 4칸의 작은 상태 글씨 / 아래 공지 한 줄 */
   function renderHomeCard() {
     const el = $('npHomeCard');
+    const nt = $('npHomeNotice');
     if (!el) return;
     const u = me();
-    if (!u || isManager()) { el.innerHTML = ''; el.style.display = 'none'; return; }
+    if (!u || isManager()) { el.innerHTML = ''; el.style.display = 'none'; if (nt) nt.innerHTML = ''; return; }
     el.style.display = 'block';
     const h = S.home;
-    if (!h) { el.innerHTML = `<div class="np-home-points"><span class="np-home-label">⭐ 내 포인트</span><span class="np-home-value">…</span></div>`; return; }
-    const p = h.points;
-    const latest = h.notices.find(n => !n.read) || h.notices[0];
+    const p = h && h.points;
+    const name = String(u.name || u.id || '').trim();
+    const w = h && h.week;
+    let week = '';
+    if (w && w.on) {
+      const cap = w.cap || 300, got = Math.min(cap, Math.max(0, w.earned || 0));
+      week = `<div class="hm-week" title="이번 주 온라인 학습으로 받은 포인트 (월요일 0시에 새로 시작)"><span>이번 주 온라인 학습 <b>${num(got)} / ${num(cap)}pt</b></span><i><em class="${got >= cap ? 'full' : ''}" style="width:${Math.round(got / cap * 100)}%"></em></i></div>`;
+    }
     el.innerHTML = `
-      <div class="np-home-points">
-        <div>
-          <span class="np-home-label">⭐ 내 포인트</span>
-          <span class="np-home-value">${num(p.balance)}<small>pt</small></span>
-          ${p.pending ? `<span class="np-home-pending">교환 신청 중 ${num(p.pending)}pt</span>` : ''}
-        </div>
-        <button type="button" class="np-btn np-btn-gold" data-np="open:points">교환권 신청 · 내역</button>
-      </div>
-      ${weekBarHTML(h.week)}
-      ${(h.tarot && h.tarot.on && window.K2Tarot) ? `<button type="button" class="np-tarot-btn" data-tarot-open>🔮 오늘의 타로 <small>${num(h.tarot.cost)}pt</small></button>` : ''}
-      ${latest ? `<button type="button" class="np-home-notice ${latest.read ? '' : 'unread'}" data-np="open:notices">
+      <div class="hm-prof">
+        <div class="hm-av" aria-hidden="true">${esc(name.charAt(0) || '🙂')}</div>
+        <div class="hm-who"><b>${esc(name)}</b>${week}</div>
+        <button type="button" class="hm-pt" data-np="open:points" title="포인트 내역 보기">
+          <b>${p ? num(p.balance) : '…'}</b><small>⭐ 포인트${p && p.pending ? ` · 신청 중 ${num(p.pending)}` : ''}</small>
+        </button>
+        <button type="button" class="hm-spend" data-hm-spend>⭐ 포인트 쓰기</button>
+      </div>`;
+    if (nt) {
+      const latest = h && (h.notices.find(n => !n.read) || h.notices[0]);
+      nt.innerHTML = latest ? `<button type="button" class="np-home-notice ${latest.read ? '' : 'unread'}" data-np="open:notices">
           <span>${latest.important ? '📌' : '📢'}</span>
           <span class="np-home-notice-title">${esc(latest.title)}</span>
           ${h.unread ? `<span class="np-new">새 알림 ${h.unread}</span>` : ''}
-        </button>` : ''}`;
+        </button>` : '';
+    }
+    renderHomeTiles();
   }
+
+  // 공부 4칸 아래 작은 글씨: 휴대폰에 저장해 둔 과제·단어장·오답노트로 바로 채웁니다(서버를 따로 부르지 않음).
+  function renderHomeTiles() {
+    const u = me();
+    if (!u || isManager()) return;
+    const set = (id, t) => { const e = $(id); if (e && e.textContent !== t) e.textContent = t; };
+    const read = k => (typeof swrRead === 'function' ? swrRead(k, u.id) : null);
+    // 과제
+    const a = read('myAssignments');
+    if (a && a.v) {
+      const act = Array.isArray(a.v.active) ? a.v.active : [];
+      const old = (typeof ASG_OLD_DAYS === 'number') ? ASG_OLD_DAYS : 8;
+      const late = typeof asgDaysAgo === 'function' ? act.filter(x => { const d = asgDaysAgo(x.date); return d != null && d >= old; }).length : 0;
+      set('hmAsgSub', act.length ? `${act.length}개 남음${late ? ` · 밀린 과제 ${late}` : ''}` : '남은 과제 없음 🎉');
+    } else set('hmAsgSub', '내 과제 보기');
+    // 단어장
+    let words = null;
+    try { words = (typeof VOCAB_CACHE !== 'undefined' && Array.isArray(VOCAB_CACHE)) ? VOCAB_CACHE : (typeof vocabReadLocal === 'function' ? vocabReadLocal(u) : null); } catch (e) {}
+    if (Array.isArray(words)) {
+      const ok = x => String(x.word || '').trim() && String(x.meaning || '').trim();
+      const learning = words.filter(x => ok(x) && !x.memorized).length;
+      let todo = null;
+      try { if (typeof _svTodo === 'function' && typeof VOCAB_CACHE !== 'undefined' && VOCAB_CACHE === words) todo = _svTodo(); } catch (e) {}
+      if (!words.length) set('hmVocSub', '단어를 모아 보세요');
+      else if (!learning) set('hmVocSub', '모두 외웠어요 🎉');
+      else if (todo && todo.fresh && todo.items.length) set('hmVocSub', `오늘 외울 단어 ${todo.items.length}개`);
+      else set('hmVocSub', `외우는 중 ${learning}개`);
+    } else {
+      set('hmVocSub', '모은 단어 외우기');
+      // 로그인 직후 단어장을 받는 중이면 끝난 뒤 다시 채웁니다.
+      try {
+        if (typeof VOCAB_PREFETCH !== 'undefined' && VOCAB_PREFETCH && !VOCAB_PREFETCH._hm) { VOCAB_PREFETCH._hm = true; VOCAB_PREFETCH.then(() => renderHomeTiles()); }
+      } catch (e) {}
+    }
+    // 오답노트
+    const wn = read('wrongNote');
+    const items = wn && wn.v && Array.isArray(wn.v.items) ? wn.v.items : null;
+    set('hmWrongSub', items ? (items.length ? `틀린 문제 ${items.length}개` : '틀린 문제 없음 👍') : '틀린 문제 다시 풀기');
+  }
+  // 과제·오답 목록이 새로 저장되거나 단어장이 바뀌면 첫 화면 글씨도 맞춥니다.
+  if (typeof window.swrWrite === 'function') {
+    const origWrite = window.swrWrite;
+    window.swrWrite = function (key) {
+      const r = origWrite.apply(this, arguments);
+      if (key === 'myAssignments' || key === 'wrongNote') setTimeout(renderHomeTiles, 0);
+      return r;
+    };
+  }
+  document.addEventListener('vocab:changed', () => setTimeout(renderHomeTiles, 0));
+
+  /* [⭐ 포인트 쓰기] 작은 창: 포인트 교환 · 오늘의 타로 */
+  function openSpend() {
+    const h = S.home, p = h && h.points;
+    let o = $('hmSpendOverlay');
+    if (!o) {
+      o = document.createElement('div');
+      o.id = 'hmSpendOverlay';
+      o.className = 'np-overlay hm-spend-overlay';
+      o.addEventListener('click', e => {
+        if (e.target === o || e.target.closest('[data-hm-close]')) { o.classList.remove('active'); return; }
+        const b = e.target.closest('[data-hm-go]');
+        if (!b) return;
+        o.classList.remove('active');
+        if (b.dataset.hmGo === 'points') openModal('points');
+        else if (b.dataset.hmGo === 'tarot' && window.K2Tarot) window.K2Tarot.open();
+      });
+      document.body.appendChild(o);
+    }
+    const tarotOn = !!(h && h.tarot && h.tarot.on && window.K2Tarot);
+    const unit = p && p.unit ? p.unit : 0;
+    o.innerHTML = `<div class="hm-spend-box" role="dialog" aria-label="포인트 쓰기">
+        <div class="hm-spend-head"><b>⭐ 포인트 쓰기</b><button type="button" class="hm-spend-x" data-hm-close aria-label="닫기">×</button></div>
+        <div class="hm-spend-bal">내 포인트 <b>${p ? num(p.balance) : '…'}</b>pt${p && p.pending ? ` <small>(교환 신청 중 ${num(p.pending)}pt)</small>` : ''}</div>
+        <button type="button" class="hm-spend-it" data-hm-go="points"><span class="i">🎁</span><span class="t"><b>포인트 교환</b><small>교환권 신청 · 포인트 내역${unit ? ` · ${num(unit)}pt = 1장` : ''}</small></span><span class="r">›</span></button>
+        ${tarotOn ? `<button type="button" class="hm-spend-it" data-hm-go="tarot"><span class="i">🔮</span><span class="t"><b>오늘의 타로</b><small>${num(h.tarot.cost)}pt로 카드 1장 뽑기</small></span><span class="r">›</span></button>` : ''}
+      </div>`;
+    o.classList.add('active');
+  }
+  document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-hm-spend]')) openSpend(); });
 
   /* ---------- 데이터 새로고침 ---------- */
   function refresh() {
@@ -1092,5 +1180,5 @@
   // 다른 탭에 있다가 돌아오면 새 알림 확인
   document.addEventListener('visibilitychange', () => { if (!document.hidden && me()) refresh().catch(() => {}); });
 
-  window.NP = { askPassword: askPassword, askPin: askPin, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime };
+  window.NP = { askPassword: askPassword, askPin: askPin, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime, renderHome: renderHomeCard };
 })();

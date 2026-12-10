@@ -185,3 +185,56 @@ textarea.np-input { resize: vertical; line-height: 1.5; }
 .np-diag-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 @media (max-width: 720px) { .np-diag-cols { grid-template-columns: 1fr; } }
 .np-btn.np-btn-sm { padding: 3px 10px; font-size: 12.5px; margin-left: 6px; min-height: 0; }
+
+/* ===================== 학생 첫 화면 (시안 B, 2026-12-10) ===================== */
+#npHomeCard { margin-bottom: 14px; }
+.hm-prof { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #005c82, #003755); color: #fff; text-align: left; }
+.hm-av { width: 46px; height: 46px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-weight: 800; font-size: 19px; }
+.hm-who { flex: 1; min-width: 0; }
+.hm-who > b { display: block; font-size: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-week { margin-top: 4px; font-size: 11.5px; color: #cfe3ee; }
+.hm-week b { color: #fff; }
+.hm-week i { display: block; height: 5px; margin-top: 4px; max-width: 220px; border-radius: 3px; background: rgba(255,255,255,.2); overflow: hidden; }
+.hm-week em { display: block; height: 100%; background: #fde68a; border-radius: 3px; }
+.hm-week em.full { background: #6ee7b7; }
+#studentMainPage#studentMainPage button.hm-pt { flex: none; width: auto !important; height: auto !important; min-height: 0; margin: 0 !important; padding: 2px 4px !important; border: 0 !important; background: transparent !important; color: #fff !important; text-align: right; cursor: pointer; box-shadow: none !important; line-height: 1.15; }
+.hm-pt b { display: block; font-size: 22px; font-weight: 800; color: #fde68a; }
+.hm-pt small { font-size: 11.5px; color: #cfe3ee; }
+#studentMainPage#studentMainPage button.hm-spend { flex: 1 1 100%; width: 100% !important; height: auto !important; min-height: 0; margin: 2px 0 0 !important; padding: 10px 0 !important; border: 0 !important; border-radius: 10px !important; background: rgba(255,255,255,.14) !important; color: #fff !important; font-size: 14.5px !important; font-weight: 800; cursor: pointer; box-shadow: none !important; }
+#studentMainPage#studentMainPage button.hm-spend:hover { background: rgba(255,255,255,.24) !important; }
+
+.hm-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 14px 0; }
+#studentMainPage#studentMainPage button.hm-tile { position: relative; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; gap: 0; width: 100% !important; height: 132px !important; min-height: 0; margin: 0 !important; padding: 16px !important; border: 0 !important; border-radius: 16px !important; background: var(--hm, #005c82) !important; color: #fff !important; text-align: left; cursor: pointer; box-shadow: 0 4px 10px rgba(15,23,42,.10) !important; transition: transform .12s, box-shadow .12s; }
+#studentMainPage#studentMainPage button.hm-tile:hover { transform: translateY(-2px); box-shadow: 0 8px 16px rgba(15,23,42,.16) !important; }
+.hm-tile .hm-ic { font-size: 30px; line-height: 1; }
+.hm-tile .hm-nm { margin-top: auto; font-size: 18px; font-weight: 800; }
+.hm-tile .hm-st { margin-top: 3px; font-size: 12.5px; font-weight: 500; opacity: .92; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+#npHomeNotice .np-home-notice { margin-top: 0; }
+@media (min-width: 900px) {
+  .hm-grid { grid-template-columns: repeat(4, 1fr); }
+  #studentMainPage#studentMainPage button.hm-tile { height: 150px !important; }
+  #studentMainPage#studentMainPage button.hm-spend { flex: none; width: auto !important; padding: 10px 18px !important; }
+}
+@media (max-width: 640px) {
+  #studentMainPage#studentMainPage button.hm-tile { height: 118px !important; padding: 14px !important; }
+  .hm-tile .hm-ic { font-size: 26px; }
+  .hm-tile .hm-nm { font-size: 16px; }
+  .hm-tile .hm-st { font-size: 12px; }
+}
+
+/* [⭐ 포인트 쓰기] 작은 창 */
+.hm-spend-overlay { z-index: 15500; }
+.hm-spend-box { width: 92%; max-width: 380px; background: #fff; border-radius: 16px; padding: 16px; box-shadow: 0 12px 30px rgba(0,0,0,.25); text-align: left; color: #1f2937; }
+.hm-spend-head { display: flex; align-items: center; justify-content: space-between; }
+.hm-spend-head b { font-size: 17px; }
+#hmSpendOverlay button.hm-spend-x { width: 32px !important; height: 32px !important; min-height: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; color: #6b7280 !important; font-size: 26px !important; line-height: 1; cursor: pointer; box-shadow: none !important; }
+.hm-spend-bal { margin: 4px 0 12px; font-size: 13.5px; color: #4b5563; }
+.hm-spend-bal b { font-size: 18px; color: #b45309; }
+.hm-spend-bal small { color: #92400e; }
+#hmSpendOverlay button.hm-spend-it { display: flex; align-items: center; gap: 12px; width: 100% !important; height: auto !important; min-height: 0; margin: 0 0 8px !important; padding: 12px 14px !important; border: 1px solid #e5e7eb !important; border-radius: 12px !important; background: #fff !important; color: #111827 !important; text-align: left; cursor: pointer; box-shadow: none !important; font-size: 15px !important; }
+#hmSpendOverlay button.hm-spend-it:hover { background: #f8fafc !important; border-color: #cbd5e1 !important; }
+.hm-spend-it .i { width: 40px; height: 40px; flex: none; border-radius: 11px; background: #fef3c7; display: flex; align-items: center; justify-content: center; font-size: 20px; }
+.hm-spend-it .t { flex: 1; min-width: 0; }
+.hm-spend-it .t b { display: block; font-size: 15px; }
+.hm-spend-it .t small { display: block; margin-top: 2px; font-size: 12px; color: #6b7280; }
+.hm-spend-it .r { color: #9ca3af; font-size: 18px; }
