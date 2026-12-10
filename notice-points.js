@@ -421,9 +421,11 @@
 
   /* ---------- 학생 화면 ---------- */
   function viewNotices() {
-    if (!S.home) return loadingHTML();
-    if (!S.home.notices.length) return `<div class="np-empty">아직 받은 알림이 없습니다.</div>`;
-    return `<div class="np-list">` + S.home.notices.map(n => `
+    // 맨 위: 휴대폰 알림 켜기/끄기 줄 (push.js)
+    const push = (window.K2Push && typeof K2Push.panelHTML === 'function') ? K2Push.panelHTML() : '';
+    if (!S.home) return push + loadingHTML();
+    if (!S.home.notices.length) return push + `<div class="np-empty">아직 받은 알림이 없습니다.</div>`;
+    return push + `<div class="np-list">` + S.home.notices.map(n => `
       <div class="np-item ${n.read ? '' : 'unread'} ${n.important ? 'important' : ''}">
         <div class="np-item-head">
           <span class="np-tag np-tag-${n.kind === '공지' ? 'notice' : (n.kind === '포인트' ? 'point' : 'personal')}">${esc(n.kind === '개인' ? '개인 알림' : n.kind)}</span>

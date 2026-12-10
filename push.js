@@ -9,6 +9,7 @@
 (function () {
   const FB_VER = '10.12.2';
   const CFG_KEY = 'k2_push_cfg', TOK_KEY = 'k2_push_tok', DISMISS_KEY = 'k2_push_dismiss';
+  const offKey = uid => 'k2_push_off_' + uid;   // 학생이 알림 창에서 '끄기'를 눌렀는지(이 기기)
   const ua = navigator.userAgent || '';
   const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
   const isStandalone = () =>
@@ -68,6 +69,7 @@
     if (!supported()) { S.err = '이 브라우저는 알림을 지원하지 않음'; return false; }
     if (Notification.permission !== 'granted') { S.err = '알림 허용 안 됨(' + Notification.permission + ')'; return false; }
     if (!kept(u)) { S.err = '로그인 유지가 꺼져 있음'; return false; }
+    if (!force && lsGet(offKey(u.id))) { S.err = '학생이 알림을 끔'; return false; }
     if (S.busy) { S.err = '처리 중'; return false; }
     S.busy = true;
     let step = '설정 받기';
@@ -115,7 +117,7 @@
     el.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('button');
       if (!b) return;
-      if (b.dataset.push === 'on') enable();
+      if (b.dataset.push === 'on') { const u = student(); if (u) lsSet(offKey(u.id), null); enable(); }
       else if (b.dataset.push === 'x') { lsSet(DISMISS_KEY, Date.now()); render(); }
     });
     home.parentNode.insertBefore(el, home.nextSibling);
@@ -127,7 +129,7 @@
     const u = student();
     const dismissed = Date.now() - Number(lsGet(DISMISS_KEY) || 0) < 14 * 864e5;
     let html = '';
-    if (u && kept(u) && S.cfg && !dismissed) {
+    if (u && kept(u) && S.cfg && !dismissed && !lsGet(offKey(u.id))) {
       if (supported() && Notification.permission === 'default') {
         html = '<span>🔔 새 과제·포인트 알림을 <b>휴대폰 알림</b>으로 받아 보세요.</span>' +
           '<button type="button" class="k2-push-on" data-push="on">알림 켜기</button>' +
@@ -148,7 +150,52 @@
     }
     el.innerHTML = html;
     el.hidden = !html;
+    updatePanel();
   }
+
+  /* ---------- 알림 창(종 아이콘) 맨 위의 '휴대폰 알림 받기' 줄 ----------
+   * 홈의 안내 줄을 ✕로 숨겨도 여기서 언제든 켜고 끌 수 있습니다. notice-points.js가 알림 탭을 그릴 때 넣습니다. */
+  function panelState() {
+    const u = student();
+    if (!u || S.cfg === null) return null;   // 서버에 설정이 없으면 줄 자체를 숨김
+    const tok = lsGet(TOK_KEY);
+    if (!supported()) return isIOS && !isStandalone()
+      ? { on: false, text: '아이폰은 <b>홈 화면에 추가</b>한 앱에서 받을 수 있어요.' }
+      : { on: false, text: '이 브라우저에서는 휴대폰 알림을 받을 수 없어요.' };
+    if (!kept(u)) return { on: false, text: '<b>로그인 유지</b>를 체크하고 로그인하면 받을 수 있어요.' };
+    if (S.busy) return { on: false, text: '등록 중…' };
+    if (Notification.permission === 'granted' && tok && tok.uid === u.id && !lsGet(offKey(u.id))) return { on: true, text: '새 과제·포인트·공지를 휴대폰 알림으로 받고 있어요.', btn: 'off', label: '끄기' };
+    if (Notification.permission === 'denied') return { on: false, text: '휴대폰 설정에서 알림이 꺼져 있어요.', btn: 'on', label: '켜는 방법' };
+    return { on: false, text: '새 과제·포인트·공지를 휴대폰 알림으로 받을 수 있어요.', btn: 'on', label: '켜기' };
+  }
+  function panelHTML() {
+    const st = panelState();
+    if (!st) return '';
+    return '<div id="k2PushPanel" class="k2-push-panel' + (st.on ? ' on' : '') + '">' +
+      '<div class="k2pp-text"><b>📱 휴대폰 알림 ' + (st.on ? '<span class="k2pp-on">켜짐</span>' : '<span class="k2pp-off">꺼짐</span>') + '</b><small>' + st.text + '</small></div>' +
+      (st.btn ? '<button type="button" class="k2pp-btn ' + st.btn + '" data-pushp="' + st.btn + '">' + st.label + '</button>' : '') + '</div>';
+  }
+  function updatePanel() {
+    const el = $('k2PushPanel');
+    if (!el) return;
+    const html = panelHTML();
+    if (!html) { el.remove(); return; }
+    el.outerHTML = html;
+  }
+  function turnOff() {
+    const u = student();
+    if (!u) return;
+    lsSet(offKey(u.id), 1);
+    unregister(S.auth);
+    render();
+    toast('휴대폰 알림을 껐어요. 앱 안의 알림(종 아이콘)은 그대로 볼 수 있어요.', 'info');
+  }
+  document.addEventListener('click', e => {
+    const b = e.target.closest && e.target.closest('[data-pushp]');
+    if (!b) return;
+    if (b.dataset.pushp === 'on') { const u = student(); if (u) lsSet(offKey(u.id), null); enable(); }
+    else if (b.dataset.pushp === 'off') turnOff();
+  });
 
   // 허락을 받은 뒤 이 기기를 등록하고 결과를 알려 줍니다.
   function registerNow() {
@@ -249,5 +296,5 @@
     });
   }
 
-  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync, lastError: () => S.err };
+  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync, lastError: () => S.err, panelHTML: panelHTML };
 })();

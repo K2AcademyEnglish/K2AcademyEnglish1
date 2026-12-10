@@ -3260,3 +3260,15 @@ html body #studentMainPage .k2-push-bar button.k2-push-x {
   flex: none; width: 28px !important; height: 28px !important; min-width: 0 !important; margin: 0 !important; padding: 0 !important;
   background: transparent !important; color: #92400e !important; border: 0 !important; font-size: 15px !important; box-shadow: none !important;
 }
+
+/* 알림 창 맨 위: 휴대폰 알림 켜기/끄기 (push.js) */
+.k2-push-panel { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border: 1px solid #e2e8f0; border-radius: 12px; background: #f8fafc; text-align: left; }
+.k2-push-panel.on { background: #f0fdf4; border-color: #bbf7d0; }
+.k2-push-panel .k2pp-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.k2-push-panel .k2pp-text b { font-size: 14px; color: #0f172a; }
+.k2-push-panel .k2pp-text small { font-size: 12.5px; color: #64748b; line-height: 1.4; }
+.k2-push-panel .k2pp-on { color: #059669; }
+.k2-push-panel .k2pp-off { color: #94a3b8; }
+html body #k2PushPanel button.k2pp-btn.k2pp-btn { flex: none; width: auto !important; height: auto !important; margin: 0 !important; padding: 7px 14px !important; border-radius: 8px !important; font-size: 13px !important; font-weight: 700 !important; box-shadow: none !important; cursor: pointer; }
+html body #k2PushPanel button.k2pp-btn.on { background: #0a7bb0 !important; color: #fff !important; border: 0 !important; }
+html body #k2PushPanel button.k2pp-btn.off { background: #fff !important; color: #475569 !important; border: 1px solid #cbd5e1 !important; }
