@@ -18,7 +18,7 @@
   const secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const supported = () => secure && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-  const S = { uid: '', auth: null, cfg: undefined, busy: false, err: '', wait: false };
+  const S = { uid: '', auth: null, cfg: undefined, busy: false, err: '', wait: false, pending: false };
   const $ = id => document.getElementById(id);
   const student = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.id && CURRENT_USER.role !== 'manager') ? CURRENT_USER : null;
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -117,6 +117,7 @@
     el.addEventListener('click', e => {
       const b = e.target.closest && e.target.closest('button');
       if (!b) return;
+      if (b.disabled || S.pending) return;
       if (b.dataset.push === 'on') { const u = student(); if (u) lsSet(offKey(u.id), null); enable(); }
       else if (b.dataset.push === 'x') { lsSet(DISMISS_KEY, Date.now()); render(); }
     });
@@ -130,7 +131,10 @@
     const dismissed = Date.now() - Number(lsGet(DISMISS_KEY) || 0) < 14 * 864e5;
     let html = '';
     if (u && kept(u) && S.cfg && !dismissed && !lsGet(offKey(u.id))) {
-      if (supported() && Notification.permission === 'default') {
+      if (S.pending || S.busy) {
+        html = '<span>🔔 알림을 켜는 중이에요. 잠시만 기다려 주세요.</span>' +
+          '<button type="button" class="k2-push-on" disabled>⏳ 켜는 중</button>';
+      } else if (supported() && Notification.permission === 'default') {
         html = '<span>🔔 새 과제·포인트 알림을 <b>휴대폰 알림</b>으로 받아 보세요.</span>' +
           '<button type="button" class="k2-push-on" data-push="on">알림 켜기</button>' +
           '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
@@ -163,17 +167,18 @@
       ? { on: false, text: '아이폰은 <b>홈 화면에 추가</b>한 앱에서 받을 수 있어요.' }
       : { on: false, text: '이 브라우저에서는 휴대폰 알림을 받을 수 없어요.' };
     if (!kept(u)) return { on: false, text: '<b>로그인 유지</b>를 체크하고 로그인하면 받을 수 있어요.' };
-    if (S.busy) return { on: false, text: '등록 중…' };
+    if (S.pending || S.busy) return { on: false, text: '알림을 켜는 중이에요. 잠시만 기다려 주세요.', btn: 'wait', label: '⏳ 켜는 중', disabled: true };
     if (Notification.permission === 'granted' && tok && tok.uid === u.id && !lsGet(offKey(u.id))) return { on: true, text: '새 과제·포인트·공지를 휴대폰 알림으로 받고 있어요.', btn: 'off', label: '끄기' };
-    if (Notification.permission === 'denied') return { on: false, text: '휴대폰 설정에서 알림이 꺼져 있어요.', btn: 'on', label: '켜는 방법' };
-    return { on: false, text: '새 과제·포인트·공지를 휴대폰 알림으로 받을 수 있어요.', btn: 'on', label: '켜기' };
+    if (Notification.permission === 'denied') return { on: false, text: '휴대폰 설정에서 알림이 막혀 있어요.', diag: true, btn: 'on', label: '켜는 방법' };
+    return { on: false, text: '새 과제·포인트·공지를 휴대폰 알림으로 받을 수 있어요.', diag: true, btn: 'on', label: '켜기' };
   }
   function panelHTML() {
     const st = panelState();
     if (!st) return '';
     return '<div id="k2PushPanel" class="k2-push-panel' + (st.on ? ' on' : '') + '">' +
-      '<div class="k2pp-text"><b>📱 휴대폰 알림 ' + (st.on ? '<span class="k2pp-on">켜짐</span>' : '<span class="k2pp-off">꺼짐</span>') + '</b><small>' + st.text + '</small></div>' +
-      (st.btn ? '<button type="button" class="k2pp-btn ' + st.btn + '" data-pushp="' + st.btn + '">' + st.label + '</button>' : '') + '</div>';
+      '<div class="k2pp-text"><b>📱 휴대폰 알림 ' + (st.on ? '<span class="k2pp-on">켜짐</span>' : '<span class="k2pp-off">꺼짐</span>') + '</b><small>' + st.text + '</small>' +
+      (st.diag ? '<small class="k2pp-diag">' + esc(diagText()) + '</small>' : '') + '</div>' +
+      (st.btn ? '<button type="button" class="k2pp-btn ' + st.btn + '" data-pushp="' + st.btn + '"' + (st.disabled ? ' disabled' : '') + '>' + st.label + '</button>' : '') + '</div>';
   }
   function updatePanel() {
     const el = $('k2PushPanel');
@@ -193,50 +198,66 @@
   document.addEventListener('click', e => {
     const b = e.target.closest && e.target.closest('[data-pushp]');
     if (!b) return;
+    if (b.disabled || S.pending) return;
     if (b.dataset.pushp === 'on') { const u = student(); if (u) lsSet(offKey(u.id), null); enable(); }
     else if (b.dataset.pushp === 'off') turnOff();
   });
 
+  // 지금 어떤 브라우저로 열었는지(안내 문구용)
+  const browserName = () => /SamsungBrowser/i.test(ua) ? '삼성 인터넷' : /EdgA|Edg\//.test(ua) ? '엣지'
+    : /CriOS|Chrome/i.test(ua) ? '크롬' : isIOS ? '사파리' : '브라우저';
+  const PERM_KO = { granted: '허용됨', denied: '차단됨', default: '아직 허용 안 함' };
+  const diagText = () => '알림 권한: ' + (PERM_KO[supported() ? Notification.permission : ''] || '지원 안 함') +
+    ' · ' + browserName() + (isStandalone() ? ' 앱' : ' 창');
+
+  // 처리 중에는 버튼을 '켜는 중'으로 바꾸고 다시 누르지 못하게 합니다.
+  function setPending(v) { S.pending = !!v; render(); }
+
   // 허락을 받은 뒤 이 기기를 등록하고 결과를 알려 줍니다.
   function registerNow() {
-    toast('알림 등록 중…', 'info');
+    setPending(true);
     return sync(true).then(ok => {
-      render();
+      setPending(false);
       if (ok) toast('알림을 켰어요! 새 과제가 나오면 알려 드릴게요.', 'success');
-      else box('알림 등록에 실패했어요.<br><small>' + esc(S.err) + '<br>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 160)) + '</small><br>이 화면을 선생님께 보여 주세요.');
+      else box('알림 등록에 실패했어요.<br><small>' + esc(S.err) + '<br>' + esc(diagText()) + ' · ' + esc(deviceName()) + '<br>' + esc(ua.slice(0, 160)) + '</small><br>이 화면을 선생님께 보여 주세요.');
       return ok;
     });
   }
-  const SETTINGS_HELP = '휴대폰 <b>설정 → 애플리케이션 → 케이투영어</b>(안 보이면 <b>Chrome</b> 또는 <b>삼성 인터넷</b>) → <b>알림</b>을 켜 주세요.' +
-    '<br>크롬이라면 크롬 <b>⋮ → 설정 → 사이트 설정 → 알림</b>에서 이 사이트를 <b>허용</b>해도 됩니다.' +
-    '<br><br>허용한 뒤 이 앱으로 돌아오면 <b>자동으로 등록</b>됩니다.';
+  const SETTINGS_HELP = () => '① 휴대폰 <b>설정 → 애플리케이션 → 케이투영어</b>(안 보이면 <b>' + browserName() + '</b>) → <b>알림</b>을 켜 주세요.' +
+    '<br>② ' + (browserName() === '삼성 인터넷'
+      ? '삼성 인터넷 <b>≡ → 설정 → 사이트 및 다운로드 → 알림</b>'
+      : '크롬 <b>⋮ → 설정 → 사이트 설정 → 알림</b>') + '에서 이 사이트를 <b>허용</b>해 주세요.' +
+    '<br>③ 그래도 안 되면 앱 말고 <b>' + browserName() + '</b>에서 <b>' + esc(location.origin + location.pathname) + '</b> 를 직접 열어 로그인 → 종 아이콘 → <b>[켜기]</b>를 눌러 주세요. 브라우저에서 한 번 허용하면 앱에도 적용됩니다.' +
+    '<br><br>허용한 뒤 이 앱으로 돌아오면 <b>자동으로 등록</b>됩니다.<br><small>' + esc(diagText()) + '</small>';
 
   function enable() {
-    if (!supported()) return;
+    if (!supported() || S.pending) return;   // 처리 중이면 무시(중복 누름 방지)
     // 이미 허락되어 있으면(휴대폰 설정에서 켠 경우 등) 바로 등록
     if (Notification.permission === 'granted') { registerNow(); return; }
-    if (Notification.permission === 'denied') { S.wait = true; box('🔕 이 앱의 알림이 꺼져 있어요.<br>' + SETTINGS_HELP); return; }
+    if (Notification.permission === 'denied') { S.wait = true; box('🔕 이 앱의 알림이 막혀 있어요.<br>' + SETTINGS_HELP()); return; }
     // 아이폰은 버튼을 누른 그 순간에 바로 물어봐야 하므로 다른 일보다 먼저 묻습니다.
     let p;
     try { p = Notification.requestPermission(); } catch (e) { p = null; }
-    toast('알림 허용 창을 여는 중…', 'info');
+    setPending(true);
     S.wait = true;   // 설정에서 켜고 돌아올 때 자동 등록
-    // 일부 휴대폰은 허용 창이 뜨지 않고 답도 오지 않습니다 → 8초 뒤 안내
+    // 일부 휴대폰은 허용 창이 뜨지 않고 답도 오지 않습니다 → 8초 뒤 안내(버튼도 다시 누를 수 있게)
     let answered = false;
     const timer = setTimeout(() => {
       if (answered) return;
-      if (Notification.permission === 'granted') { answered = true; registerNow(); return; }
-      box('알림 허용 창이 뜨지 않았어요.<br>' + SETTINGS_HELP + '<br><small>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 160)) + '</small>');
+      answered = true;
+      setPending(false);
+      if (Notification.permission === 'granted') { registerNow(); return; }
+      box('알림 허용 창이 뜨지 않았어요.<br>' + SETTINGS_HELP());
     }, 8000);
     Promise.resolve(p).then(perm => {
-      if (answered) return;
+      if (answered) { if ((perm || Notification.permission) === 'granted' && !lsGet(TOK_KEY)) registerNow(); return; }
       answered = true; clearTimeout(timer);
+      setPending(false);
       perm = perm || Notification.permission;
-      render();
       if (perm === 'granted') return registerNow();
-      if (perm === 'denied') box('🔕 알림을 허용하지 않았어요.<br>' + SETTINGS_HELP);
-      else box('알림 허용 창이 닫혔어요.<br>다시 <b>[알림 켜기]</b>를 누르고 <b>허용</b>을 눌러 주세요.<br><br>창이 안 뜨면 ' + SETTINGS_HELP);
-    }).catch(e => { answered = true; clearTimeout(timer); box('알림 허용 창을 열 수 없어요.<br><small>' + esc(String(e && e.message || e).slice(0, 120)) + '</small><br>' + SETTINGS_HELP); });
+      if (perm === 'denied') box('🔕 알림을 허용하지 않았어요.<br>' + SETTINGS_HELP());
+      else box('알림 허용 창이 닫혔어요.<br>다시 <b>[켜기]</b>를 누르고 <b>허용</b>을 눌러 주세요.<br><br>창이 안 뜨면:<br>' + SETTINGS_HELP());
+    }).catch(e => { answered = true; clearTimeout(timer); setPending(false); box('알림 허용 창을 열 수 없어요.<br><small>' + esc(String(e && e.message || e).slice(0, 120)) + '</small><br>' + SETTINGS_HELP()); });
   }
 
   // 설정에서 알림을 켜고 앱으로 돌아오면: 허락됐는지 다시 보고 자동 등록
