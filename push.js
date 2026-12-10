@@ -17,12 +17,15 @@
   const secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const supported = () => secure && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-  const S = { uid: '', auth: null, cfg: undefined, busy: false };
+  const S = { uid: '', auth: null, cfg: undefined, busy: false, err: '' };
   const $ = id => document.getElementById(id);
   const student = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.id && CURRENT_USER.role !== 'manager') ? CURRENT_USER : null;
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
   const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
   const toast = (m, t) => { if (typeof showToast === 'function') showToast(m, t || 'info'); };
+  const esc = v => String(v == null ? '' : v).replace(/[<>&"']/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;', "'": '&#39;' })[c]);
+  // 실패 안내는 읽을 수 있게 닫을 때까지 떠 있는 창으로
+  const box = m => { if (typeof showCustomAlert === 'function') showCustomAlert(m); else alert(m.replace(/<[^>]+>/g, ' ')); };
   // '로그인 유지'로 로그인했는지
   const kept = u => { const s = lsGet('k2_session'); return !!(s && s.keep && s.user && u && s.user.id === u.id); };
 
@@ -57,23 +60,33 @@
   }
 
   // 허락된 상태면 등록/확인. force=true면 날짜와 상관없이 다시 등록.
+  // 실패하면 S.err에 어느 단계에서 왜 실패했는지 남깁니다(화면 안내용).
   async function sync(force) {
     const u = student();
-    if (!u || !supported() || Notification.permission !== 'granted' || S.busy) return false;
-    if (!kept(u)) return false;
+    S.err = '';
+    if (!u) { S.err = '로그인 정보 없음'; return false; }
+    if (!supported()) { S.err = '이 브라우저는 알림을 지원하지 않음'; return false; }
+    if (Notification.permission !== 'granted') { S.err = '알림 허용 안 됨(' + Notification.permission + ')'; return false; }
+    if (!kept(u)) { S.err = '로그인 유지가 꺼져 있음'; return false; }
+    if (S.busy) { S.err = '처리 중'; return false; }
     S.busy = true;
+    let step = '설정 받기';
     try {
       const cfg = await getConfig();
-      if (!cfg) return false;
+      if (!cfg) { S.err = '서버에 알림 설정 없음'; return false; }
       const saved = lsGet(TOK_KEY);
       if (!force && saved && saved.uid === u.id && Date.now() - saved.t < 864e5) return true;
+      step = 'Firebase 등록';
       const token = await fbToken(cfg);
-      if (!token || student() !== u) return false;
+      if (!token) { S.err = 'Firebase가 기기 주소를 주지 않음'; return false; }
+      if (student() !== u) { S.err = '로그인이 바뀜'; return false; }
+      step = '서버 저장';
       await gsCall('pushRegister', [u.id, token, deviceName()]);
       lsSet(TOK_KEY, { tok: token, uid: u.id, t: Date.now() });
       return true;
     } catch (e) {
       console.warn('push sync', e);
+      S.err = step + ' 실패: ' + String((e && (e.code || e.message)) || e).replace(/^Error:\s*/, '').slice(0, 120);
       return false;
     } finally { S.busy = false; }
   }
@@ -119,6 +132,11 @@
         html = '<span>🔔 새 과제·포인트 알림을 <b>휴대폰 알림</b>으로 받아 보세요.</span>' +
           '<button type="button" class="k2-push-on" data-push="on">알림 켜기</button>' +
           '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
+      } else if (supported() && Notification.permission === 'granted' && S.err && !lsGet(TOK_KEY)) {
+        // 허락은 했는데 등록이 실패한 경우: 다시 시도할 수 있게
+        html = '<span>🔔 휴대폰 알림 등록이 아직 안 됐어요.</span>' +
+          '<button type="button" class="k2-push-on" data-push="on">다시 시도</button>' +
+          '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
       } else if (isIOS && !isStandalone()) {
         html = '<span>🔔 아이폰은 <b>홈 화면에 추가</b>한 앱에서 알림을 받을 수 있어요.</span>' +
           '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
@@ -133,15 +151,18 @@
     // 아이폰은 버튼을 누른 그 순간에 바로 물어봐야 하므로 다른 일보다 먼저 묻습니다.
     let p;
     try { p = Notification.requestPermission(); } catch (e) { p = null; }
+    toast('알림 허용 창을 여는 중…', 'info');
     Promise.resolve(p).then(perm => {
       perm = perm || Notification.permission;
       render();
-      if (perm !== 'granted') {
-        if (perm === 'denied') toast('알림이 차단되어 있어요. 휴대폰 설정 → 알림에서 케이투영어를 허용해 주세요.', 'info');
-        return;
-      }
-      return sync(true).then(ok => toast(ok ? '알림을 켰어요! 새 과제가 나오면 알려 드릴게요.' : '알림 등록에 실패했어요. 잠시 뒤 다시 시도해 주세요.', ok ? 'success' : 'error'));
-    });
+      if (perm === 'denied') { box('🔕 알림이 차단되어 있어요.<br>휴대폰 <b>설정 → 알림</b>(또는 브라우저의 사이트 설정)에서 케이투영어 알림을 <b>허용</b>으로 바꾼 뒤 다시 눌러 주세요.'); return; }
+      if (perm !== 'granted') { box('알림 허용 창이 닫혔어요.<br>다시 <b>[알림 켜기]</b>를 누르고 <b>허용</b>을 눌러 주세요.<br><small>(창이 안 뜨면 주소창 옆 🔔 아이콘을 눌러 보세요)</small>'); return; }
+      toast('알림 등록 중…', 'info');
+      return sync(true).then(ok => {
+        if (ok) toast('알림을 켰어요! 새 과제가 나오면 알려 드릴게요.', 'success');
+        else box('알림 등록에 실패했어요.<br><small>' + esc(S.err) + '<br>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 120)) + '</small><br>이 화면을 선생님께 보여 주세요.');
+      });
+    }).catch(e => box('알림 허용 창을 열 수 없어요.<br><small>' + esc(String(e && e.message || e).slice(0, 120)) + '</small>'));
   }
 
   /* ---------- 알림을 눌러 열린 경우: 해당 화면으로 ---------- */
@@ -188,5 +209,5 @@
     });
   }
 
-  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync };
+  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync, lastError: () => S.err };
 })();
