@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261210i">
+  <link rel="stylesheet" href="style.css?v=20261210k">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -248,6 +248,8 @@
       </aside>
       <div class="av-main">
       <section id="svHome" class="sv-home" style="display:none;"></section>
+      <!-- 학생: ⚡ 공부하기 탭 (vocab.js svRenderStudy) -->
+      <section id="svStudy" class="sv-study-pane" style="display:none;"></section>
       <section id="avHead" class="av-head" style="display:none;"></section>
       <!-- 검색 · 단어 추가 · 보기 설정 (관리자 모드에서 학생 미선택 시 숨김 제어에 id 사용) -->
       <div id="vocabAddWordSection" class="vp-controls" style="display:none;">
@@ -284,6 +286,11 @@
       <div id="wordList" class="vw-list" style="margin-top:12px;"></div>
       <div id="quiz" style="margin-top:12px;"></div>
       <div id="score" style="margin-top:10px; font-weight:700;"></div>
+      <!-- 학생: 아래에 떠 있는 검색 칸 (찾기 + 바로 추가). 검색 입력칸(#vocabSearchInput)을 vocab.js가 여기로 옮깁니다 -->
+      <div id="svDock" class="sv-dock" style="display:none;">
+        <div id="svNew"></div>
+        <div id="svDockInput" class="sv-dock-in"><button type="button" id="svDockClear" class="sv-dock-x" aria-label="검색 지우기" hidden>×</button></div>
+      </div>
       </div>
     </div>
   </div>
@@ -752,7 +759,7 @@
   <script src="pwa.js?v=20261210a"></script>
   <script src="notice-points.js?v=20261210b"></script>
   <script src="tarot.js?v=20261126a"></script>
-  <script src="vocab.js?v=20261209d"></script>
+  <script src="vocab.js?v=20261210b"></script>
   <script src="student-quiz.js?v=20261210a"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="push.js?v=20261210h"></script>

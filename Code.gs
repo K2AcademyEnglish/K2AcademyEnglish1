@@ -42,7 +42,7 @@ const PUBLIC_API_ = new Set([
   'ping',
   // 단어장
   'getVocabulary', 'addWordToFormAndSheet', 'editWord', 'deleteWord', 'setWordMemorized', 'setWordsMemorized',
-  'getTypoCorrections', 'getWordTranslation', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview', 'logVocabTest',
+  'getTypoCorrections', 'getWordTranslation', 'suggestEnglishWords', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview', 'logVocabTest',
   // 문제 풀이 / 오답 / 과제(학생)
   'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'logAttempt',
   'getWrongStats', 'getWrongNote', 'getAllMyAssignments', 'loadRetryData', 'getAssignmentResult',
@@ -110,7 +110,7 @@ const STUDENT_API_ = {
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
 const LOGIN_API_ = new Set([
   'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids',
-  'getTypoCorrections', 'getWordTranslation', 'getConfusingWordsFromSheet'
+  'getTypoCorrections', 'getWordTranslation', 'suggestEnglishWords', 'getConfusingWordsFromSheet'
 ]);
 
 // doPost(깃헙 화면)로 들어온 요청인지 표시. 관리자 기능은 이 길로만 열립니다.
@@ -595,6 +595,28 @@ function getTypoCorrections() {
     if (typo && correct) typoMap[typo] = correct;
   }
   return typoMap;
+}
+
+// 단어장 검색 칸에 한글 뜻을 쳤을 때: 그 뜻의 영어 단어 추천 (구글 번역, 6시간 보관)
+// 학원 사전(dict-ko.json)에서 찾은 단어는 화면에서 따로 붙이므로 여기서는 번역 결과만 돌려줍니다.
+function suggestEnglishWords(ko) {
+  const q = String(ko || '').trim().slice(0, 40);
+  if (!q || !/[ㄱ-ㅎ가-힣]/.test(q)) return [];
+  const cache = CacheService.getScriptCache();
+  const key = 'k2en:' + Utilities.base64EncodeWebSafe(Utilities.newBlob(q).getBytes()).slice(0, 200);
+  const hit = cache.get(key);
+  if (hit) { try { return JSON.parse(hit); } catch (e) {} }
+  const out = [];
+  const push = t => String(t || '').split(/[,;\/]|\bor\b/).forEach(x => {
+    const w = x.replace(/^\s*(to|a|an|the)\s+/i, '').replace(/[.!?"']/g, '').trim().toLowerCase();
+    if (w && /^[a-z][a-z' -]{0,40}$/.test(w) && w.split(' ').length <= 4 && out.indexOf(w) < 0) out.push(w);
+  });
+  try { push(LanguageApp.translate(q, 'ko', 'en')); } catch (e) {}
+  // '~하다'로 끝나지 않는 짧은 말은 동사 모양으로 한 번 더 번역해 후보를 늘립니다(포기 → 포기하다 → give up).
+  if (q.length <= 4 && !/다$/.test(q)) { try { push(LanguageApp.translate(q + '하다', 'ko', 'en')); } catch (e) {} }
+  const res = out.slice(0, 4);
+  try { cache.put(key, JSON.stringify(res), 21600); } catch (e) {}
+  return res;
 }
 
 function getWordTranslation(word) {

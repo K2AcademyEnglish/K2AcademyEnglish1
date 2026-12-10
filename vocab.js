@@ -395,66 +395,232 @@ function svStartDay(d) {
   _svStart(items, 'choice');
 }
 
+// 학생 단어장(시안 C): 위 초록 띠 + [📋 내 단어 | ⚡ 공부하기] 탭. 공부하기 칸은 #svStudy에 그립니다.
+SV.tab = 'words';
+function svSetTab(t) {
+  SV.tab = t === 'study' ? 'study' : 'words';
+  const page = document.getElementById('vocabPage');
+  if (page) page.classList.toggle('sv-study', SV.on && !AV.on && SV.tab === 'study');
+  document.querySelectorAll('#svHome [data-sv-tab]').forEach(b => b.classList.toggle('on', b.dataset.svTab === SV.tab));
+  if (SV.tab === 'study') svRenderStudy();
+}
+function svStartCards() {
+  const data = (Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : []).filter(x => !x.memorized && String(x.word || '').trim() && String(x.meaning || '').trim());
+  const num = x => Number(x.number) || 0;
+  _svStart(data.sort((a, b) => num(b) - num(a)).slice(0, 50), 'card');
+}
 function svRenderHome() {
   const box = document.getElementById('svHome');
   if (!box) return;
-  if (!SV.on || AV.on) { box.style.display = 'none'; return; }
+  svDockSetup();
+  if (!SV.on || AV.on) { box.style.display = 'none'; const st = document.getElementById('svStudy'); if (st) st.style.display = 'none'; const pg = document.getElementById('vocabPage'); if (pg) pg.classList.remove('sv-study'); return; }
   box.style.display = '';
+  const st = document.getElementById('svStudy'); if (st) st.style.display = '';
   const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : null;
-  if (!data) { box.innerHTML = ''; return; }
-  const lg = _avLog();
-  const memo = data.filter(x => x.memorized).length;
-  const pct = data.length ? Math.round(memo / data.length * 100) : 0;
-  const learning = data.length - memo;
-
-  // ① 오늘 외울 단어
-  const todo = _svTodo();
-  let todoHtml;
+  const total = data ? data.length : 0;
+  const memo = data ? data.filter(x => x.memorized).length : 0;
+  const pct = total ? Math.round(memo / total * 100) : 0;
+  box.innerHTML = `
+    <div class="sv-strip">
+      <div class="sv-ic" aria-hidden="true">📖</div>
+      <div class="sv-who"><b>내 단어장</b><small>${data ? `외운 비율 ${pct}% · 외움 ${memo}` : '단어장을 불러오는 중…'}</small><i><em style="width:${pct}%"></em></i></div>
+      <div class="sv-tot"><b>${data ? total : '…'}</b><small>모은 단어</small></div>
+    </div>
+    <div class="sv-tabs" role="tablist">
+      <button type="button" data-sv-tab="words" class="${SV.tab === 'words' ? 'on' : ''}">📋 내 단어 <span>${data ? total : ''}</span></button>
+      <button type="button" data-sv-tab="study" class="${SV.tab === 'study' ? 'on' : ''}">⚡ 공부하기</button>
+    </div>`;
+  const page = document.getElementById('vocabPage');
+  if (page) page.classList.toggle('sv-study', SV.tab === 'study');
+  if (SV.tab === 'study') svRenderStudy();
+}
+function svRenderStudy() {
+  const box = document.getElementById('svStudy');
+  if (!box) return;
+  const data = Array.isArray(VOCAB_CACHE) ? VOCAB_CACHE : null;
+  if (!data) { box.innerHTML = '<div class="sv-empty">단어장을 불러오는 중…</div>'; return; }
+  const learning = data.filter(x => !x.memorized && String(x.word || '').trim() && String(x.meaning || '').trim()).length;
+  const todo = _svTodo(), rv = _svReview(_avLog());
+  const card = (ic, bg, title, sub, btn, color, onclick, extra) => `
+    <div class="sv-sc">
+      <div class="sv-sc-h"><span class="sv-sc-ic" style="background:${bg}">${ic}</span><div class="sv-sc-t"><b>${title}</b><small>${sub}</small></div>
+      ${btn ? `<button type="button" class="sv-sc-go" style="background:${color}" onclick="${onclick}">${btn}</button>` : ''}</div>${extra || ''}
+    </div>`;
+  let html = '';
   if (!data.length) {
-    todoHtml = `<div class="sv-todo"><h4>단어장을 채워 볼까요?</h4><p>[+ 단어 추가]를 누르거나, 문제 풀 때 지문의 단어를 두 번 눌러 모아 보세요.</p></div>`;
-  } else if (!todo.items.length) {
-    todoHtml = `<div class="sv-todo done"><h4>외우는 중인 단어가 없어요 🎉</h4><p>모은 단어를 모두 외웠어요. 새 단어를 모아 보세요.</p></div>`;
+    html += `<div class="sv-empty"><b>단어장을 채워 볼까요?</b><br>[📋 내 단어] 탭 아래 검색 칸에 영어 단어나 뜻을 치면 바로 넣을 수 있어요.<br>문제 풀 때 지문의 단어를 두 번 눌러도 모입니다.</div>`;
   } else {
     const n = todo.items.length;
-    todoHtml = `<div class="sv-todo">
-      <h4>${todo.fresh ? '오늘 외울 단어' : '외우는 중인 단어'} ${n}개</h4>
-      <p>${todo.fresh ? '어제·오늘 모았는데 아직 못 외운 단어예요.' : '최근에 모은 단어 중 아직 못 외운 단어예요.'}</p>
-      <button type="button" class="sv-go" onclick="svStartToday('choice')">⚡ 바로 시험 (객관식 ${n}문제)</button>
-      <div class="sv-sub"><button type="button" onclick="svStartToday('card')">🃏 카드로 먼저 보기</button><button type="button" onclick="svStartToday('write')">✍️ 주관식으로</button></div>
-    </div>`;
+    html += n
+      ? card('⚡', '#dcfce7', `${todo.fresh ? '오늘 외울 단어' : '외우는 중인 단어'} ${n}개`, todo.fresh ? '어제·오늘 모았는데 아직 못 외운 단어' : '최근에 모은 단어 중 아직 못 외운 단어', '시험', '#059669', "svStartToday('choice')",
+        `<div class="sv-sc-sub"><button type="button" onclick="svStartToday('card')">🃏 카드로 먼저</button><button type="button" onclick="svStartToday('write')">✍️ 주관식으로</button></div>`)
+      : card('🎉', '#dcfce7', '외우는 중인 단어가 없어요', '모은 단어를 모두 외웠어요. 새 단어를 모아 보세요.', '', '', '');
+    if (rv.length) html += card('🔁', '#ffedd5', `다시 볼 단어 ${rv.length}개`, escapeHTML(rv.slice(0, 4).map(x => x.word).join(', ') + (rv.length > 4 ? '…' : '')) + ' · 최근 2주 시험에서 틀림', '시험', '#ea580c', 'svStartReview()');
+    if (learning) html += card('🃏', '#e0f2fe', '카드로 보기', `외우는 중 ${learning}개 넘기며 보기`, '보기', '#0a7bb0', 'svStartCards()');
+    html += card('📝', '#ede9fe', '직접 골라 시험', '범위 · 문제 수 · 객관식/주관식 정하기', '설정', '#7c3aed', 'vocabStudyOpenSetup()');
   }
-
-  // ② 연속 공부 · 이번 주 출석
-  const st = _svStreak(lg);
-  let streakHtml;
-  if (!st) {
-    streakHtml = `<div class="sv-streak"><span class="sv-fire">🔥</span><div><b class="sv-muted">…</b><div class="sv-muted">공부 기록을 불러오는 중</div></div>`;
-  } else {
-    const msg = st.today ? `오늘도 했어요! 내일 하면 ${st.n + 1}일` : st.n ? `오늘 하면 ${st.n + 1}일 연속!` : '오늘부터 다시 시작해 볼까요?';
-    streakHtml = `<div class="sv-streak"><span class="sv-fire${st.n ? '' : ' off'}">🔥</span><div><b>${st.n}일 연속</b> <span class="sv-muted">단어 공부</span><div class="sv-muted">${msg}</div></div>`;
-  }
-  streakHtml += `<span class="sv-memo"><b>${memo}</b><span>외운 단어</span></span></div>`;
-  if (lg && lg.byDay) {
-    streakHtml += '<div class="sv-week">' + [6, 5, 4, 3, 2, 1, 0].map(i => {
-      const d = _avDay(-i), on = lg.byDay.has(d);
-      const v = lg.byDay.get(d) || {};
-      const tip = on ? `추가 ${v.a || 0} · 외움 ${v.m || 0} · 시험 ${v.t || 0}` : '공부 기록 없음';
-      const wd = '일월화수목금토'[new Date(d + 'T00:00:00').getDay()];
-      return `<div title="${d.slice(5).replace('-', '/')} ${tip}"><i class="${on ? 'on' : ''}${i === 0 ? ' today' : ''}">${on ? '✓' : i === 0 ? '오늘' : '·'}</i>${wd}</div>`;
-    }).join('') + '</div>';
-  }
-
-  // ③ 다시 볼 단어
-  const rv = _svReview(lg);
-  const rvHtml = rv.length ? `<div class="sv-card sv-review">
-      <div class="sv-rh"><b>다시 볼 단어</b><span class="sv-muted">최근 2주 시험에서 틀린 단어</span></div>
-      <div class="sv-chips">${rv.map(x => `<span title="${_escAttr(x.meaning)}">${escapeHTML(x.word)}</span>`).join('')}</div>
-      <button type="button" class="sv-again" onclick="svStartReview()">이 ${rv.length}개만 다시 시험</button>
-    </div>` : '';
-
-  box.innerHTML = todoHtml + `<div class="sv-card">${streakHtml}</div>` + rvHtml +
-    `<div class="sv-listh"><b>내 단어 ${data.length}</b><span class="sv-muted">외우는 중 ${learning} · 외움 ${pct}%</span></div>`;
+  box.innerHTML = html;
 }
+document.addEventListener('click', e => {
+  const b = e.target.closest && e.target.closest('#svHome [data-sv-tab]');
+  if (b) svSetTab(b.dataset.svTab);
+});
+
+/* ---------- 아래 검색 칸: 찾기 + 바로 추가 (학생) ----------
+ * 영어: 내 단어장에 똑같은 단어가 없으면 새 단어 카드 → 학원 사전, 없으면 서버(네이버·구글)로 뜻 자동
+ * 한글: 내 단어장에서 뜻이 들어간 단어를 걸러 보여 주고, 위에 그 뜻의 영어 단어 추천(학원 사전 + 서버 번역) */
+const SVN = { seq: 0, card: null, timer: null };
+function svDockSetup() {
+  const dock = document.getElementById('svDock');
+  const input = document.getElementById('vocabSearchInput');
+  const bar = document.querySelector('#vocabAddWordSection .vp-toolbar');
+  if (!dock || !input || !bar) return;
+  const on = SV.on && !AV.on;
+  dock.style.display = on ? '' : 'none';
+  const slot = document.getElementById('svDockInput');
+  if (on && input.parentNode !== slot) { slot.insertBefore(input, slot.firstChild); input.placeholder = '🔍 찾거나, 새 단어를 쳐서 바로 추가'; input.setAttribute('enterkeyhint', 'done'); }
+  if (!on && input.parentNode !== bar) { bar.insertBefore(input, bar.firstChild); input.placeholder = '🔍 단어 또는 뜻 검색'; svNewClear(); }
+}
+function svNewClear() { SVN.seq++; SVN.card = null; const n = document.getElementById('svNew'); if (n) n.innerHTML = ''; }
+const _svIsKo = s => /[ㄱ-ㅎ가-힣]/.test(s);
+function _svHas(w) { return !!_vpFindItem(w); }
+function svLookup(raw) {
+  clearTimeout(SVN.timer);
+  const q = String(raw || '').trim();
+  const clr = document.getElementById('svDockClear'); if (clr) clr.hidden = !raw;
+  if (!SV.on || AV.on) return;
+  if (!q) { svNewClear(); return; }
+  SVN.timer = setTimeout(() => _svLookupRun(q), _svIsKo(q) ? 450 : 350);
+}
+async function _svLookupRun(q) {
+  const seq = ++SVN.seq;
+  const live = () => seq === SVN.seq;
+  if (_svIsKo(q)) {
+    SVN.card = { kind: 'ko', q, loading: true }; svNewRender();
+    const D = await vocabDictLoad();
+    const hits = [];
+    D.forEach((ms, w) => {
+      let best = 9;
+      (ms || []).forEach(m => { const t = String(m).replace(/\([^)]*\)|~|…/g, '').trim(); if (t === q) best = Math.min(best, 0); else if (t.startsWith(q)) best = Math.min(best, 1); else if (t.includes(q)) best = Math.min(best, 2); });
+      if (best < 9) hits.push([best, w]);
+    });
+    hits.sort((a, b) => a[0] - b[0] || a[1].length - b[1].length);
+    const fromDict = hits.slice(0, 4).map(h => h[1]);
+    let fromWeb = [];
+    try { fromWeb = await gsCall('suggestEnglishWords', [q]); } catch (e) { fromWeb = []; }
+    if (!live()) return;
+    const list = [...new Set(fromDict.concat(Array.isArray(fromWeb) ? fromWeb : []))].slice(0, 6);
+    SVN.card = { kind: 'ko', q, loading: false, list: list.map(w => ({ w, m: (D.get(w) || []).slice(0, 3).join(', ') })) };
+    svNewRender();
+    return;
+  }
+  if (!WORD_PICK_RE.test(q) || _svHas(q)) { svNewClear(); return; }
+  SVN.card = { kind: 'en', q, loading: true }; svNewRender();
+  const r = await vocabDictSuggest(q);
+  if (!live()) return;
+  if (r && r.meanings && r.meanings.length) {
+    if (_svHas(r.word)) { svNewClear(); return; }
+    SVN.card = { kind: 'en', q: r.word, from: r.from || '', loading: false, parts: r.meanings.slice(0, 6).map(t => ({ t, on: true })) };
+    svNewRender(); return;
+  }
+  // 학원 사전에 없음: 내 단어장에 걸리는 단어가 있으면 '찾는 중'으로 보고 카드는 띄우지 않음
+  const ql = q.toLowerCase();
+  if (Array.isArray(VOCAB_CACHE) && VOCAB_CACHE.some(x => String(x.word || '').toLowerCase().includes(ql))) { svNewClear(); return; }
+  const list = await fetchMeaningSuggestions(ql);
+  if (!live()) return;
+  SVN.card = list.length ? { kind: 'en', q: ql, loading: false, parts: list.slice(0, 6).map(t => ({ t, on: true })) } : { kind: 'en', q: ql, loading: false, miss: true, custom: '' };
+  svNewRender();
+}
+function _svCardMeaning() {
+  const c = SVN.card;
+  if (!c || c.kind !== 'en' || c.loading) return '';
+  if (c.miss || c.edit) return String(c.custom || '').trim();
+  return c.parts.filter(p => p.on).map(p => p.t).join(', ');
+}
+function svNewRender() {
+  const box = document.getElementById('svNew');
+  if (!box) return;
+  const c = SVN.card;
+  if (!c) { box.innerHTML = ''; return; }
+  if (c.kind === 'en') {
+    let body;
+    if (c.loading) body = '<div class="svn-ld"><span class="svn-spin"></span>사전에서 뜻 찾는 중…</div>';
+    else if (c.miss) body = `<div class="svn-ld">🤔 사전에서 찾지 못했어요. 철자를 확인하거나 뜻을 직접 적어 주세요.</div><input type="text" class="svn-mi" placeholder="뜻 직접 적기" value="${_escAttr(c.custom)}" autocomplete="off">`;
+    else if (c.edit) body = `<input type="text" class="svn-mi" value="${_escAttr(c.custom)}" autocomplete="off">`;
+    else body = `<div class="svn-chips">${c.parts.map((p, i) => `<button type="button" data-svn-chip="${i}" class="${p.on ? '' : 'off'}">${escapeHTML(p.t)}</button>`).join('')}</div>
+      <div class="svn-hint">필요 없는 뜻은 눌러서 빼세요 · <button type="button" class="svn-link" data-svn="edit">직접 고치기</button></div>`;
+    box.innerHTML = `<div class="svn-card">
+      <div class="svn-hd"><span class="svn-tag">새 단어</span>내 단어장에 없어요${c.from ? ` <small>(${escapeHTML(c.from)} → 원형)</small>` : ''}</div>
+      <div class="svn-wd">${escapeHTML(c.q)} ${ttsBtnHtml(c.q)}</div>${body}
+      <div class="svn-row"><button type="button" data-svn="close">닫기</button><button type="button" data-svn="dict">📘 사전</button><button type="button" class="svn-ok" data-svn="save"${_svCardMeaning() ? '' : ' disabled'}>＋ 단어장에 추가</button></div>
+    </div>`;
+    const mi = box.querySelector('.svn-mi');
+    if (mi) {
+      mi.addEventListener('input', () => { c.custom = mi.value; const ok = box.querySelector('.svn-ok'); if (ok) ok.disabled = !_svCardMeaning(); });
+      mi.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); svNewSave(); } });
+    }
+    return;
+  }
+  let body;
+  if (c.loading) body = `<div class="svn-ld"><span class="svn-spin"></span>"${escapeHTML(c.q)}" 뜻의 영어 단어 찾는 중…</div>`;
+  else if (!c.list.length) body = '<div class="svn-ld">추천할 영어 단어를 찾지 못했어요.</div>';
+  else body = `<div class="svn-sug">${c.list.map(x => { const h = _svHas(x.w); return `<div class="svn-it${h ? ' have' : ''}">${ttsBtnHtml(x.w)}<b>${escapeHTML(x.w)}</b><span>${escapeHTML(x.m)}</span><button type="button" data-svn-add="${_escAttr(x.w)}"${h ? ' disabled' : ''}>${h ? '있음' : '+ 넣기'}</button></div>`; }).join('')}</div>`;
+  box.innerHTML = `<div class="svn-card"><div class="svn-hd"><span class="svn-tag">사전 추천</span>"${escapeHTML(c.q)}" 뜻의 영어 단어</div>${body}</div>`;
+}
+function _svFlash(word) {
+  const row = document.querySelector(`#wordList .vw-row[data-word="${CSS.escape(word)}"]`);
+  if (!row) return;
+  row.classList.remove('sv-flash'); void row.offsetWidth; row.classList.add('sv-flash');
+  row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+function _svSaved(r) {
+  showToast(r.status === 'exists' ? `'${escapeHTML(r.word)}'은(는) 이미 있어요.` : r.status === 'merged' ? `'${escapeHTML(r.word)}'에 새 뜻을 더했어요.` : `'${escapeHTML(r.word)}' 추가했어요 · 외우는 중`, r.status === 'exists' ? 'info' : 'success');
+}
+function svNewSave() {
+  const c = SVN.card;
+  if (!c || c.kind !== 'en' || c.loading) return;
+  const m = _svCardMeaning();
+  if (!m) { showToast('뜻을 적어 주세요.', 'info'); return; }
+  const r = vocabQuickSave(c.q, m);
+  if (!r.ok) { showToast(r.msg, 'error'); return; }
+  _svSaved(r);
+  const input = document.getElementById('vocabSearchInput');
+  if (input) input.value = '';
+  VP.query = '';
+  if (VP.filter === 'done') VP.filter = 'all';
+  svLookup('');
+  renderVocabPage(false);
+  if (input) input.focus({ preventScroll: true });
+  setTimeout(() => _svFlash(r.word), 60);
+}
+async function svNewAddSuggested(btn) {
+  const w = btn.dataset.svnAdd;
+  btn.disabled = true; btn.textContent = '넣는 중…';
+  const r0 = await vocabSuggest(w);
+  const ms = (r0 && r0.meanings) || [];
+  if (!ms.length) { showToast(`'${escapeHTML(w)}' 뜻을 찾지 못했어요. 검색 칸에서 뜻을 직접 적어 넣어 주세요.`, 'info'); btn.disabled = false; btn.textContent = '+ 넣기'; return; }
+  const r = vocabQuickSave(w, ms.slice(0, 3).join(', '));
+  if (!r.ok) { showToast(r.msg, 'error'); btn.disabled = false; btn.textContent = '+ 넣기'; return; }
+  _svSaved(r);
+  svNewRender();
+  setTimeout(() => _svFlash(r.word), 60);
+}
+document.addEventListener('click', e => {
+  const box = e.target.closest && e.target.closest('#svNew');
+  if (!box) return;
+  const c = SVN.card; if (!c) return;
+  const chip = e.target.closest('[data-svn-chip]');
+  if (chip) { const p = c.parts[+chip.dataset.svnChip]; p.on = !p.on; if (!c.parts.some(x => x.on)) { p.on = true; showToast('뜻은 하나 이상 남겨 주세요.', 'info'); } svNewRender(); return; }
+  const add = e.target.closest('[data-svn-add]');
+  if (add && !add.disabled) { svNewAddSuggested(add); return; }
+  const b = e.target.closest('[data-svn]');
+  if (!b) return;
+  const act = b.dataset.svn;
+  if (act === 'close') svNewClear();
+  else if (act === 'dict') openDictionary(c.q);
+  else if (act === 'save') svNewSave();
+  else if (act === 'edit') { c.custom = _svCardMeaning(); c.edit = true; svNewRender(); const mi = box.querySelector('.svn-mi'); if (mi) mi.focus(); }
+});
 
 // 시험을 마치면 서버 기록 + 이 화면의 기록에도 바로 반영
 function svLogTest(solved) {
@@ -1806,14 +1972,16 @@ function _vpRowHtml(x) {
       <div class="vw-meaning">${escapeHTML(String(x.meaning || ''))}</div>
     </div>
     ${_vpMemoHtml(x)}
-    ${open ? _vpDetailHtml() : ''}
+    ${open ? _vpDetailHtml(x) : ''}
   </div>`;
 }
-function _vpDetailHtml() {
+function _vpDetailHtml(x) {
+  const d = x && (AV.on || SV.on) && avDatesReady() ? avDateOf(x) : '';
   return `
     <div class="vw-detail">
+      ${d ? `<div class="vw-saved">${d.slice(5).replace('-', '/')} 저장</div>` : ''}
       <div class="vw-actions">
-        <button type="button" class="vw-btn" data-act="dict">사전</button>
+        <button type="button" class="vw-btn vw-btn-dict" data-act="dict">📘 네이버 사전</button>
         <button type="button" class="vw-btn" data-act="syn">유의어</button>
         <button type="button" class="vw-btn" data-act="ant">반의어</button>
         <button type="button" class="vw-btn" data-act="der">파생어</button>
@@ -1850,8 +2018,8 @@ function renderVocabPage(keepShown) {
   const list = _vpFiltered(data);
   if (!list.length) {
     box.innerHTML = data.length === 0
-      ? '<div class="vw-empty">아직 저장한 단어가 없습니다.<br><span>[+ 단어 추가] 또는 문제 풀이 중 지문의 단어를 더블클릭해서 모아 보십시오.</span></div>'
-      : '<div class="vw-empty">조건에 맞는 단어가 없습니다.</div>';
+      ? (SV.on && !AV.on ? '<div class="vw-empty">아직 모은 단어가 없어요.<br><span>아래 검색 칸에 영어 단어나 뜻을 치면 바로 넣을 수 있어요. 문제 풀 때 지문의 단어를 두 번 눌러도 모입니다.</span></div>' : '<div class="vw-empty">아직 저장한 단어가 없습니다.<br><span>[+ 단어 추가] 또는 문제 풀이 중 지문의 단어를 더블클릭해서 모아 보십시오.</span></div>')
+      : (SV.on && !AV.on && VP.query ? `<div class="vw-empty">내 단어장에는 "${escapeHTML(VP.query)}"${/[ㄱ-ㅎ가-힣]/.test(VP.query) ? ' 뜻의 단어가' : '이(가)'} 없어요.<br><span>아래 초록 카드에서 바로 넣을 수 있어요.</span></div>` : '<div class="vw-empty">조건에 맞는 단어가 없습니다.</div>');
   } else {
     const rows = avRowsHtml(list, list.slice(0, VP.shown));
     const rest = list.length - VP.shown;
@@ -1890,6 +2058,7 @@ function vocabOnSearchInput(el) {
     VP.query = el.value.trim().toLowerCase();
     renderVocabPage(false);
   }, 200);
+  svLookup(el.value);
 }
 
 function _vpFindItem(word) {
@@ -1987,6 +2156,14 @@ function _vpBindOnce() {
   if (_vpBound) return;
   _vpBound = true;
   _vpLoadPrefs();
+  const sIn = document.getElementById('vocabSearchInput');
+  if (sIn) sIn.addEventListener('keydown', e => {
+    if (!SV.on || AV.on) return;
+    if (e.key === 'Enter') { e.preventDefault(); if (_svCardMeaning()) svNewSave(); }
+    else if (e.key === 'Escape') { sIn.value = ''; vocabOnSearchInput(sIn); }
+  });
+  const sClr = document.getElementById('svDockClear');
+  if (sClr) sClr.addEventListener('click', () => { if (sIn) { sIn.value = ''; vocabOnSearchInput(sIn); sIn.focus(); } });
   const box = document.getElementById('wordList');
   box.addEventListener('change', e => {
     if (e.target.classList.contains('vw-memo')) _vpSetMemorized(e.target.closest('.vw-row'), e.target.checked);
@@ -2026,7 +2203,7 @@ function _vpBindOnce() {
       r.classList.remove('open'); const d = r.querySelector('.vw-detail'); if (d) d.remove();
     });
     VP.open = wasOpen ? null : key;
-    if (!wasOpen) { row.classList.add('open'); row.insertAdjacentHTML('beforeend', _vpDetailHtml()); }
+    if (!wasOpen) { row.classList.add('open'); row.insertAdjacentHTML('beforeend', _vpDetailHtml(_vpFindItem(row.dataset.word))); }
   });
 
   document.querySelectorAll('#vpTabs .vp-tab').forEach(b => b.addEventListener('click', () => {
@@ -2082,7 +2259,7 @@ function _vtShowStudy(on) {
   if (box) box.style.display = on ? 'block' : 'none';
   if (controls) controls.classList.toggle('vt-hidden', on);
   if (list) list.classList.toggle('vt-hidden', on);
-  ['svHome', 'avHead', 'avSelBar'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('vt-hidden', on); });
+  ['svHome', 'svStudy', 'svDock', 'avHead', 'avSelBar'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('vt-hidden', on); });
   if (on) { window.scrollTo({ top: 0, behavior: 'smooth' }); const m = AV.on && document.querySelector('#vocabPage .av-main'); if (m) m.scrollTop = 0; }
 }
 function vocabStudyExit() {

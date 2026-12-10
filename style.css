@@ -3422,3 +3422,74 @@ body.omr-wide #omrDock .od-st { order: 10; flex-basis: 100%; }
 @media screen and (min-width: 721px) and (max-width: 1100px) {
   body.admin-create-mode #createFooter.maker-cart, body.admin-create-mode #createFooter.maker-cart.mc-wide { width: 280px; flex-basis: 280px; }
 }
+
+/* ===================== 학생 단어장 C안 (2026-12-10): 초록 띠 + [내 단어 | 공부하기] 탭 + 아래 검색 칸 ===================== */
+#vocabPage.sv-on .vp-title-row, #vocabPage.sv-on .vp-toolbar { display: none !important; }
+#vocabPage.sv-on .sv-home { gap: 0; margin-bottom: 0; }
+#vocabPage .sv-strip { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #059669, #065f46); color: #fff; text-align: left; }
+#vocabPage .sv-ic { width: 44px; height: 44px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+#vocabPage .sv-who { flex: 1; min-width: 0; }
+#vocabPage .sv-who > b { display: block; font-size: 16px; }
+#vocabPage .sv-who small { display: block; margin-top: 2px; font-size: 12px; opacity: .88; }
+#vocabPage .sv-who i { display: block; height: 5px; max-width: 200px; margin-top: 5px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden; }
+#vocabPage .sv-who em { display: block; height: 100%; background: #bbf7d0; border-radius: 3px; transition: width .3s; }
+#vocabPage .sv-tot { text-align: right; }
+#vocabPage .sv-tot b { display: block; font-size: 22px; color: #bbf7d0; line-height: 1.1; }
+#vocabPage .sv-tot small { font-size: 11px; opacity: .85; }
+#vocabPage .sv-tabs { display: flex; border-bottom: 2px solid #e5e7eb; margin: 10px 0 4px; }
+html body #vocabPage.panel .sv-tabs button { flex: 1; width: auto !important; height: auto !important; margin: 0 0 -2px !important; padding: 11px 0 !important; border: 0 !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important; background: none !important; color: #9ca3af !important; font-size: 15px !important; font-weight: 800; box-shadow: none !important; }
+html body #vocabPage.panel .sv-tabs button.on { color: #059669 !important; border-bottom-color: #059669 !important; }
+#vocabPage .sv-tabs button span { font-size: 12px; font-weight: 700; margin-left: 2px; }
+/* 탭 전환: 공부하기면 목록 쪽 숨김, 내 단어면 공부하기 칸 숨김 */
+#vocabPage.sv-on:not(.sv-study) #svStudy { display: none !important; }
+#vocabPage.sv-on.sv-study #vocabAddWordSection, #vocabPage.sv-on.sv-study #wordList, #vocabPage.sv-on.sv-study #svDock, #vocabPage.sv-on.sv-study #info { display: none !important; }
+/* 공부하기 카드 */
+#vocabPage .sv-study-pane { display: flex; flex-direction: column; gap: 10px; padding-top: 8px; text-align: left; }
+#vocabPage .sv-sc { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 12px; }
+#vocabPage .sv-sc-h { display: flex; align-items: center; gap: 10px; }
+#vocabPage .sv-sc-ic { width: 40px; height: 40px; flex: none; border-radius: 11px; display: flex; align-items: center; justify-content: center; font-size: 19px; }
+#vocabPage .sv-sc-t { flex: 1; min-width: 0; }
+#vocabPage .sv-sc-t b { display: block; font-size: 15px; color: #111827; }
+#vocabPage .sv-sc-t small { display: block; margin-top: 2px; font-size: 12px; color: #6b7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #vocabPage.panel button.sv-sc-go { flex: none; width: auto !important; height: auto !important; margin: 0 !important; padding: 9px 14px !important; border: 0 !important; border-radius: 10px !important; color: #fff !important; font-size: 13.5px !important; font-weight: 800; box-shadow: none !important; }
+#vocabPage .sv-sc-sub { display: flex; gap: 6px; margin-top: 10px; }
+html body #vocabPage.panel .sv-sc-sub button { flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 8px 0 !important; border: 1px solid #d1d5db !important; border-radius: 9px !important; background: #fff !important; color: #374151 !important; font-size: 13px !important; font-weight: 700; box-shadow: none !important; }
+#vocabPage .sv-empty { padding: 22px 14px; text-align: center; color: #4b5563; font-size: 14px; line-height: 1.7; background: #fff; border: 1px dashed #cbd5e1; border-radius: 14px; }
+/* 단어 줄: 펼치면 저장 날짜 */
+#vocabPage .vw-saved { font-size: 12px; color: #6b7280; margin-bottom: 6px; }
+html body #vocabPage.panel button.vw-btn-dict { color: #15803d !important; border-color: #86efac !important; font-weight: 700; }
+#vocabPage .vw-row.sv-flash { animation: svFlash 1.6s; }
+@keyframes svFlash { 0%, 40% { background: #bbf7d0; } 100% { background: inherit; } }
+/* 아래에 떠 있는 검색 칸 */
+#vocabPage .sv-dock { position: sticky; bottom: 0; z-index: 40; margin: 12px -4px 0; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-top: 1px solid #e5e7eb; box-shadow: 0 -6px 16px rgba(15,23,42,.06); }
+#vocabPage #svNew { max-height: 46vh; overflow-y: auto; }
+#vocabPage .sv-dock-in { position: relative; }
+html body #vocabPage.panel .sv-dock-in input#vocabSearchInput { width: 100% !important; margin: 0 !important; height: 46px !important; min-height: 46px; padding: 0 40px 0 14px !important; border: 2px solid #d1d5db !important; border-radius: 12px !important; font-size: 16px !important; background: #fff !important; box-sizing: border-box; }
+html body #vocabPage.panel .sv-dock-in input#vocabSearchInput:focus { border-color: #059669; outline: none; box-shadow: 0 0 0 3px #d1fae5; }
+html body #vocabPage.panel button.sv-dock-x { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); width: 26px !important; height: 26px !important; min-height: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: #e5e7eb !important; color: #4b5563 !important; font-size: 16px !important; line-height: 26px; box-shadow: none !important; }
+html body #vocabPage.panel button.sv-dock-x[hidden] { display: none !important; }
+/* 새 단어 카드 · 사전 추천 */
+#vocabPage .svn-card { background: #ecfdf5; border: 1.5px dashed #34d399; border-radius: 14px; padding: 12px; margin-bottom: 8px; text-align: left; }
+#vocabPage .svn-hd { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 700; color: #065f46; }
+#vocabPage .svn-hd small { font-weight: 500; color: #047857; }
+#vocabPage .svn-tag { background: #059669; color: #fff; border-radius: 6px; padding: 1px 7px; font-size: 11px; }
+#vocabPage .svn-wd { display: flex; align-items: center; gap: 6px; margin: 6px 0 2px; font-size: 20px; font-weight: 800; color: #064e3b; }
+#vocabPage .svn-ld { display: flex; align-items: center; gap: 6px; margin: 6px 0 8px; font-size: 13px; color: #047857; }
+#vocabPage .svn-spin { width: 14px; height: 14px; flex: none; border: 2px solid #a7f3d0; border-top-color: #059669; border-radius: 50%; animation: svSpin .7s linear infinite; }
+@keyframes svSpin { to { transform: rotate(360deg); } }
+#vocabPage .svn-chips { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 4px; }
+html body #vocabPage.panel .svn-chips button { width: auto !important; height: auto !important; margin: 0 !important; padding: 4px 11px !important; border: 1.5px solid #6ee7b7 !important; border-radius: 999px !important; background: #fff !important; color: #065f46 !important; font-size: 13.5px !important; font-weight: 700; box-shadow: none !important; }
+html body #vocabPage.panel .svn-chips button.off { border-color: #e5e7eb !important; color: #9ca3af !important; background: #f9fafb !important; text-decoration: line-through; }
+#vocabPage .svn-hint { margin: 4px 0 8px; font-size: 12px; color: #047857; }
+html body #vocabPage.panel button.svn-link { width: auto !important; height: auto !important; margin: 0 !important; padding: 0 !important; border: 0 !important; background: none !important; color: #047857 !important; font-size: 12px !important; text-decoration: underline; box-shadow: none !important; }
+html body #vocabPage.panel input.svn-mi { width: 100% !important; margin: 4px 0 8px !important; height: 40px; padding: 0 10px !important; border: 1px solid #a7f3d0; border-radius: 9px; font-size: 15px !important; background: #fff; box-sizing: border-box; }
+#vocabPage .svn-row { display: flex; gap: 6px; }
+html body #vocabPage.panel .svn-row button { flex: 0 0 auto; width: auto !important; height: auto !important; margin: 0 !important; padding: 10px 12px !important; border: 1px solid #a7f3d0 !important; border-radius: 10px !important; background: #fff !important; color: #065f46 !important; font-size: 14px !important; font-weight: 800; box-shadow: none !important; }
+html body #vocabPage.panel .svn-row button.svn-ok { flex: 1; background: #059669 !important; color: #fff !important; border: 0 !important; }
+html body #vocabPage.panel .svn-row button.svn-ok:disabled { opacity: .45; }
+#vocabPage .svn-sug { display: flex; flex-direction: column; gap: 6px; margin-top: 6px; }
+#vocabPage .svn-it { display: flex; align-items: center; gap: 8px; background: #fff; border: 1px solid #a7f3d0; border-radius: 10px; padding: 7px 10px; }
+#vocabPage .svn-it b { min-width: 80px; font-size: 15px; }
+#vocabPage .svn-it span { flex: 1; min-width: 0; font-size: 12.5px; color: #4b5563; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+html body #vocabPage.panel .svn-it button[data-svn-add] { flex: none; width: auto !important; height: auto !important; margin: 0 !important; padding: 6px 11px !important; border: 0 !important; border-radius: 8px !important; background: #059669 !important; color: #fff !important; font-size: 13px !important; font-weight: 800; box-shadow: none !important; }
+html body #vocabPage.panel .svn-it.have button[data-svn-add] { background: #e5e7eb !important; color: #6b7280 !important; }
