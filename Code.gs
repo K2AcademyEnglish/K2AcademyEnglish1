@@ -77,7 +77,9 @@ const PUBLIC_API_ = new Set([
   'pointsKick',
   // 학생 관리 (관리자: 비밀번호 인증 필요)
   'adminListStudents', 'adminAddStudents', 'adminUpdateStudent', 'adminUpdateStudents', 'adminStudentDataSummary', 'adminDeleteStudent',
-  'adminResetStudentPin', 'adminStudentDetail'
+  'adminResetStudentPin', 'adminStudentDetail',
+  // 등원 전 과제 알림: 출석부 시간표 저장·보기 (관리자)
+  'adminSaveAttendSchedule', 'adminGetAttendSchedule'
 ]);
 
 // 관리자만 쓸 수 있는 기존 기능: 요청에 담긴 관리자 인증(auth)을 확인한 뒤에만 실행합니다.
@@ -5952,6 +5954,9 @@ function _pushFromNoticeRows_(sh, rows) {
     rows.forEach(r => {
       const n = _noticeObj_(r);
       if (n.status === '삭제') return;
+      // 포인트 알림(적립·차감·정정·한도 등)은 휴대폰으로 보내지 않습니다(앱 안 종 아이콘에는 그대로 나옴).
+      // 교환권 승인·반려만 보냅니다.
+      if (n.kind === '포인트' && !/^교환/.test(n.title)) return;
       let ids;
       if (n.targetType === '지정') ids = n.targetIds.split(',');
       else {
@@ -6079,4 +6084,159 @@ function pushCheck() {
   const msg = out.join('\n');
   console.log(msg);
   return msg;
+}
+
+
+/* ===================== [등원 전 과제 알림] =====================
+ * 출석부(고등영어출석부)에서 내보낸 '출석부_데이터.json'의 학생별 요일·등원 시각을 '등원시간' 시트에 저장합니다.
+ * 15분마다(remindTick) 오늘 등원하는 학생 중, 등원 1시간 전이 된 학생에게
+ * 최근 30일 안에 배부한 안 한 과제(상태 '미완료', 주간평가 제외)가 있으면 휴대폰 알림을 한 번 보냅니다.
+ * 처음 한 번: 사이트 설정 창에서 시간표를 올리면 예약 실행이 자동으로 켜집니다.
+ *   (안 켜지면 Apps Script 편집기에서 remindSetup 실행)
+ */
+const REMIND_SHEET = '등원시간';
+const REMIND_HEADERS = ['학생ID', '이름', '시간표(JSON)', '갱신시각'];
+const REMIND_BEFORE_MIN = 60;    // 등원 몇 분 전에 보낼지
+const REMIND_WINDOW_MIN = 30;    // 이 시간 안에 한 번(15분마다 확인하므로 여유)
+const REMIND_RECENT_DAYS = 30;   // 최근 며칠 안에 배부한 과제만 셈(오래 밀린 과제는 알림에서 뺌)
+const REMIND_DOWS = ['월', '화', '수', '목', '금', '토', '일'];   // 출석부 요일 번호(0=월)
+
+function _remindSheet_() { return _npSheet_(REMIND_SHEET, REMIND_HEADERS); }
+function _remindMin_(hm) {
+  const m = /^(\d{1,2}):(\d{2})$/.exec(String(hm || '').trim());
+  return m ? Number(m[1]) * 60 + Number(m[2]) : null;
+}
+// 시간표 정리: {"0":{"in":"16:30","out":"18:30"}, ...} → 같은 모양, 잘못된 칸은 버림
+function _remindCleanSched_(sc) {
+  const out = {};
+  if (!sc || typeof sc !== 'object') return out;
+  Object.keys(sc).forEach(k => {
+    const d = Number(k), v = sc[k] || {};
+    if (!(d >= 0 && d <= 6) || _remindMin_(v.in) == null) return;
+    out[d] = { in: String(v.in).trim(), out: _remindMin_(v.out) != null ? String(v.out).trim() : '' };
+  });
+  return out;
+}
+
+// 출석부 학생 목록을 받아 이름으로 사이트 학생과 짝지어 저장합니다. list: [{name, sched}]
+function adminSaveAttendSchedule(auth, list) {
+  _requireManager_(auth);
+  if (!Array.isArray(list) || !list.length) throw new Error('출석부 학생 목록이 비어 있습니다.');
+  const members = _npMembers_().list.filter(m => m.role !== 'manager');
+  const byName = {};
+  members.forEach(m => { (byName[m.name] = byName[m.name] || []).push(m); });
+  const now = _nowIso();
+  const rows = [], unmatched = [], dup = [], noSched = [], seen = {};
+  list.forEach(x => {
+    const name = String((x && x.name) || '').trim();
+    if (!name || seen[name]) return;
+    seen[name] = 1;
+    const sched = _remindCleanSched_(x.sched);
+    if (!Object.keys(sched).length) { noSched.push(name); return; }
+    const hit = byName[name] || [];
+    if (!hit.length) { unmatched.push(name); return; }
+    if (hit.length > 1) { dup.push(name); return; }
+    rows.push([hit[0].id, name, JSON.stringify(sched), now]);
+  });
+  if (!rows.length) throw new Error('사이트 학생과 이름이 맞는 학생이 없습니다. 출석부와 사이트의 학생 이름을 확인해 주십시오.');
+  _withLock_(() => {
+    const sh = _remindSheet_();
+    if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, REMIND_HEADERS.length).clearContent();
+    sh.getRange(2, 1, rows.length, REMIND_HEADERS.length).setNumberFormat('@').setValues(rows);
+  });
+  let trigger = '';
+  try { _remindEnsureTrigger_(); trigger = 'ok'; }
+  catch (e) { trigger = '예약 실행을 켜지 못했습니다. Apps Script 편집기에서 remindSetup을 한 번 실행해 주십시오. (' + String(e && e.message || e).slice(0, 120) + ')'; }
+  return { saved: rows.length, unmatched: unmatched, dup: dup, noSched: noSched, trigger: trigger };
+}
+
+function adminGetAttendSchedule(auth) {
+  _requireManager_(auth);
+  const sh = _logSS().getSheetByName(REMIND_SHEET);
+  const rows = [];
+  let updated = '';
+  if (sh && sh.getLastRow() > 1) {
+    _npRows_(sh, REMIND_HEADERS.length).forEach(r => {
+      const id = _npStr_(r[0]);
+      if (!id) return;
+      let sched = {};
+      try { sched = JSON.parse(_npStr_(r[2]) || '{}'); } catch (e) {}
+      rows.push({ id: id, name: _npStr_(r[1]), sched: sched });
+      if (_npStr_(r[3]) > updated) updated = _npStr_(r[3]);
+    });
+  }
+  let on = false;
+  try { on = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'remindTick'); } catch (e) {}
+  const props = PropertiesService.getScriptProperties();
+  return { rows: rows, updated: updated, on: on, before: REMIND_BEFORE_MIN, last: props.getProperty('REMIND_LAST') || '' };
+}
+
+function _remindEnsureTrigger_() {
+  const has = ScriptApp.getProjectTriggers().some(t => t.getHandlerFunction() === 'remindTick');
+  if (!has) ScriptApp.newTrigger('remindTick').timeBased().everyMinutes(15).create();
+}
+// 편집기에서 한 번 실행해도 됩니다.
+function remindSetup() {
+  ScriptApp.getProjectTriggers().forEach(t => { if (t.getHandlerFunction() === 'remindTick') ScriptApp.deleteTrigger(t); });
+  ScriptApp.newTrigger('remindTick').timeBased().everyMinutes(15).create();
+  return '등원 전 과제 알림 예약 실행을 켰습니다(15분마다 확인).';
+}
+
+// 15분마다: 등원 1시간 전이 된 학생에게 안 한 과제 알림
+function remindTick() {
+  const sh = _logSS().getSheetByName(REMIND_SHEET);
+  if (!sh || sh.getLastRow() < 2) return;
+  const tz = Session.getScriptTimeZone();
+  const now = new Date();
+  const today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
+  const dow = Number(Utilities.formatDate(now, tz, 'u')) - 1;           // 0=월 … 6=일
+  const nowMin = Number(Utilities.formatDate(now, tz, 'H')) * 60 + Number(Utilities.formatDate(now, tz, 'm'));
+  const props = PropertiesService.getScriptProperties();
+  let sent = {};
+  try { sent = JSON.parse(props.getProperty('REMIND_SENT') || '{}'); } catch (e) {}
+  if (sent.d !== today) sent = { d: today, ids: [] };
+
+  // 지금 보낼 학생: 오늘 수업이 있고, (등원 - 60분) ≤ 지금 < (등원 - 60분 + 30분)
+  const active = {};
+  _npMembers_().list.forEach(m => { if (m.role === 'student') active[m.id] = m; });   // 휴원 제외
+  const due = {};
+  _npRows_(sh, REMIND_HEADERS.length).forEach(r => {
+    const id = _npStr_(r[0]);
+    if (!id || !active[id] || sent.ids.indexOf(id) >= 0) return;
+    let sc = {};
+    try { sc = JSON.parse(_npStr_(r[2]) || '{}'); } catch (e) { return; }
+    const t = sc[dow] && _remindMin_(sc[dow].in);
+    if (t == null) return;
+    const from = t - REMIND_BEFORE_MIN;
+    if (nowMin >= from && nowMin < from + REMIND_WINDOW_MIN) due[id] = sc[dow].in;
+  });
+  const ids = Object.keys(due);
+  if (!ids.length) return;
+
+  // 안 한 과제 모으기 (과제 시트: A ID, B 배부일, D 과제명, G 상태, H 학생ID, I 주간평가)
+  const asg = _logSS().getSheetByName('과제');
+  const todo = {};
+  const since = Utilities.formatDate(new Date(now.getTime() - REMIND_RECENT_DAYS * 86400000), tz, 'yyyy-MM-dd');
+  if (asg && asg.getLastRow() > 1) {
+    asg.getRange(2, 1, asg.getLastRow() - 1, 9).getValues().forEach(r => {
+      const sid = String(r[7] || '').trim();
+      if (!due[sid] || String(r[6] || '').trim() !== '미완료') return;
+      if (String(r[8] || '').trim().toUpperCase() === 'TRUE') return;   // 주간평가 제외
+      const given = r[1] instanceof Date ? Utilities.formatDate(r[1], tz, 'yyyy-MM-dd') : String(r[1] || '').trim().slice(0, 10);
+      if (!given || given < since) return;                              // 최근 30일 안에 배부한 과제만
+      (todo[sid] = todo[sid] || []).push(String(r[3] || '').trim() || '과제');
+    });
+  }
+  let count = 0;
+  ids.forEach(sid => {
+    sent.ids.push(sid);   // 과제가 없어도 오늘은 다시 확인하지 않음
+    const list = todo[sid];
+    if (!list || !list.length) return;
+    const names = list.slice(0, 2).join(', ') + (list.length > 2 ? ' 외 ' + (list.length - 2) + '개' : '');
+    _pushQueue_([sid], '📁 수업 전에 과제를 끝내 주세요', '아직 안 한 과제 ' + list.length + '개: ' + names + ' · 오늘 ' + due[sid] + ' 등원', 'assignment', false);
+    count++;
+  });
+  props.setProperty('REMIND_SENT', JSON.stringify(sent));
+  _pushFlush_();
+  if (count) props.setProperty('REMIND_LAST', _nowIso() + ' · ' + count + '명');
 }

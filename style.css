@@ -3296,3 +3296,11 @@ html body #studentMainPage .k2-push-bar button.k2-push-on:disabled { background:
 #k2SetOverlay #k2SetBody button.k2set-btn.primary { background: #005c82 !important; color: #fff !important; border: 0 !important; }
 #k2SetOverlay #k2SetBody .k2set-pin button.k2set-btn { display: block; width: 100% !important; margin-top: 4px !important; padding: 11px !important; }
 #k2SetOverlay #k2SetBody button.k2set-btn:disabled { background: #cbd5e1 !important; color: #475569 !important; cursor: wait; }
+/* 설정은 휴대폰에서는 왼쪽 메뉴(≡)에만 둡니다. PC에는 왼쪽 메뉴가 없어 머리줄 ⚙️ 버튼을 씁니다. */
+.drawer-item.drawer-item-set { margin-top: 8px; border-top: 1px solid #e5e7eb; padding-top: 16px; }
+@media (max-width: 720px) { #btnSettings#btnSettings { display: none !important; } }
+.k2set-warn { color: #b45309; }
+#k2SetOverlay #k2SetBody label.k2set-file { flex-shrink: 0; display: inline-block; padding: 8px 14px; font-size: 13.5px; font-weight: 700; border-radius: 8px; background: #005c82; color: #fff; cursor: pointer; white-space: nowrap; }
+.k2set-tbl { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
+.k2set-tbl td { padding: 6px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
+.k2set-tbl td:first-child { font-weight: 700; color: #0f172a; white-space: nowrap; width: 1%; padding-right: 12px; }

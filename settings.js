@@ -80,6 +80,9 @@
     }
     h += section('👤 내 정보', info);
 
+    // 2-1) 등원 전 과제 알림 (관리자)
+    if (!isStudent()) h += section('⏰ 등원 전 과제 알림', remindHTML());
+
     // 3) 로그인 유지
     const on = keepOn();
     h += section('🔑 로그인 유지',
@@ -105,6 +108,68 @@
     // 설치 창을 띄울 수 없는 브라우저(이미 설치됨 등)면 설치 줄 숨김
     body.querySelectorAll('.k2-install-btn').forEach(b => { if (b.hidden) b.closest('.k2set-row').hidden = true; });
   }
+
+  /* ---------- 등원 전 과제 알림 (관리자): 출석부 JSON 올리기 ---------- */
+  const DOWS = ['월', '화', '수', '목', '금', '토', '일'];
+  const R = { data: null, loading: false, err: '', open: false };
+  const auth = () => { const u = me(); return { id: u ? u.id : '', token: u ? (u.token || '') : '' }; };
+  function schedText(sc) {
+    return Object.keys(sc || {}).map(Number).sort((a, b) => a - b)
+      .map(d => DOWS[d] + ' ' + sc[d].in + (sc[d].out ? '~' + sc[d].out : '')).join(' · ');
+  }
+  function remindHTML() {
+    if (!R.data && !R.loading && !R.err) loadRemind();
+    let st;
+    if (R.err) st = '<span class="k2set-warn">' + esc(R.err) + '</span>';
+    else if (!R.data) st = '불러오는 중…';
+    else if (!R.data.rows.length) st = '아직 시간표가 없어요. 출석부에서 내보낸 <b>출석부_데이터.json</b>을 올려 주세요.';
+    else st = '학생 <b>' + R.data.rows.length + '명</b> 시간표 · ' + esc((R.data.updated || '').slice(0, 16)) + ' 올림<br>' +
+      (R.data.on ? '✅ 켜짐: 등원 <b>' + R.data.before + '분 전</b>에 안 한 과제가 있으면 알림' : '⚠️ 예약 실행이 꺼져 있어요. 시간표를 다시 올리거나 편집기에서 remindSetup을 실행해 주세요.') +
+      (R.data.last ? '<br><small>마지막으로 보낸 때: ' + esc(R.data.last) + '</small>' : '');
+    let h = '<div class="k2set-row"><span>' + st + '</span></div>' +
+      '<div class="k2set-row"><span class="k2set-hint" style="margin:0">시간표가 바뀌면 출석부에서 다시 내보내 올려 주세요.</span>' +
+      '<label class="k2set-btn primary k2set-file">📂 JSON 올리기<input type="file" accept=".json,application/json" id="k2SetAttFile" hidden></label></div>';
+    if (R.data && R.data.rows.length) {
+      h += '<details class="k2set-pin"' + (R.open ? ' open' : '') + ' id="k2SetAttList"><summary>📋 학생별 등원 시간 보기</summary><table class="k2set-tbl"><tbody>' +
+        R.data.rows.slice().sort((a, b) => a.name.localeCompare(b.name, 'ko')).map(r =>
+          '<tr><td>' + esc(r.name) + '</td><td>' + esc(schedText(r.sched)) + '</td></tr>').join('') + '</tbody></table></details>';
+    }
+    return h;
+  }
+  function loadRemind() {
+    R.loading = true;
+    gsCall('adminGetAttendSchedule', [auth()]).then(d => { R.data = d; R.err = ''; })
+      .catch(e => { R.err = String((e && e.message) || e).replace(/^Error:\s*/, ''); })
+      .then(() => { R.loading = false; render(); });
+  }
+  function uploadAttend(file) {
+    if (!file) return;
+    const rd = new FileReader();
+    rd.onload = () => {
+      let j;
+      try { j = JSON.parse(String(rd.result || '')); } catch (e) { return toast('JSON 파일을 읽지 못했어요.', 'error'); }
+      const st = j && j.students;
+      if (!st || typeof st !== 'object') return toast('출석부 데이터 파일이 아니에요(students가 없음).', 'error');
+      const list = Object.keys(st).map(k => st[k]).filter(s => s && s.active !== false && s.name)
+        .map(s => ({ name: String(s.name).trim(), sched: s.sched || {} }));
+      if (!list.length) return toast('활동 중인 학생이 없어요.', 'error');
+      toast('시간표를 올리는 중…', 'info');
+      gsCall('adminSaveAttendSchedule', [auth(), list]).then(res => {
+        const miss = (res.unmatched || []).concat((res.dup || []).map(n => n + '(이름 겹침)'));
+        let msg = '⏰ 등원 시간표를 저장했어요: <b>' + res.saved + '명</b>';
+        if (miss.length) msg += '<br><br>사이트 학생과 이름이 안 맞아 빠진 학생:<br><b>' + miss.map(esc).join(', ') + '</b><br><small>사이트(학생관리)와 출석부의 이름을 똑같이 맞춘 뒤 다시 올려 주세요.</small>';
+        if (res.noSched && res.noSched.length) msg += '<br><br>시간표가 비어 있는 학생: ' + res.noSched.map(esc).join(', ');
+        if (res.trigger && res.trigger !== 'ok') msg += '<br><br>⚠️ ' + esc(res.trigger);
+        if (typeof showCustomAlert === 'function') showCustomAlert(msg); else toast('시간표 ' + res.saved + '명 저장', 'success');
+        R.data = null; R.err = ''; render();
+      }).catch(e => toast(String((e && e.message) || e).replace(/^Error:\s*/, ''), 'error'));
+    };
+    rd.readAsText(file, 'utf-8');
+  }
+  document.addEventListener('change', e => {
+    if (e.target && e.target.id === 'k2SetAttFile') { uploadAttend(e.target.files && e.target.files[0]); e.target.value = ''; }
+  });
+  document.addEventListener('toggle', e => { if (e.target && e.target.id === 'k2SetAttList') R.open = e.target.open; }, true);
 
   /* ---------- PIN 바꾸기 ---------- */
   function changePin(btn) {
@@ -201,6 +266,7 @@
 
   // 로그인/로그아웃 때 (app-core.js refreshHeaderAuth가 부름)
   function onAuthChange() {
+    R.data = null; R.err = ''; R.loading = false;
     const btn = $('btnSettings');
     if (btn) btn.style.display = me() ? 'inline-flex' : 'none';
     if (!me()) close();
