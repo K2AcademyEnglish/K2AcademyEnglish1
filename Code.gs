@@ -5971,18 +5971,23 @@ function _pushFlush_() {
     });
     if (!reqs.length) return;
     const dead = {};
-    let lastErr = '';
+    let lastErr = '', okCount = 0;
     for (let i = 0; i < reqs.length; i += 100) {
       UrlFetchApp.fetchAll(reqs.slice(i, i + 100)).forEach((res, j) => {
         const code = res.getResponseCode();
-        if (code < 300) return;
+        if (code < 300) { okCount++; return; }
         const text = res.getContentText() || '';
         // 앱을 지웠거나 알림을 끈 기기: 목록에서 지움
         if (code === 404 || /UNREGISTERED|registration token/i.test(text)) dead[toks[i + j]] = 1;
         else lastErr = code + ' ' + text.slice(0, 200);
       });
     }
-    if (lastErr) { console.error('push send', lastErr); try { PropertiesService.getScriptProperties().setProperty('PUSH_LAST_ERROR', _nowIso() + ' ' + lastErr); } catch (e) {} }
+    try {
+      const props = PropertiesService.getScriptProperties();
+      // 성공하면 예전 오류는 지우고 마지막 성공 시각을 남깁니다(pushCheck에서 지금 상태를 정확히 보도록)
+      if (okCount) { props.setProperty('PUSH_LAST_OK', _nowIso() + ' · ' + okCount + '대'); if (!lastErr) props.deleteProperty('PUSH_LAST_ERROR'); }
+      if (lastErr) { console.error('push send', lastErr); props.setProperty('PUSH_LAST_ERROR', _nowIso() + ' ' + lastErr); }
+    } catch (e) {}
     if (Object.keys(dead).length) {
       _withLock_(() => {
         const rows = _npRows_(sh, 1);
@@ -6030,6 +6035,8 @@ function pushCheck() {
   }
   const sh = _logSS().getSheetByName(PUSH_SUB_SHEET);
   out.push('등록된 기기: ' + (sh ? Math.max(0, sh.getLastRow() - 1) : 0) + '대');
+  const okAt = _pushProp_('PUSH_LAST_OK');
+  out.push('마지막 보내기 성공: ' + (okAt || '아직 없음'));
   const err = _pushProp_('PUSH_LAST_ERROR');
   if (err) out.push('마지막 보내기 오류: ' + err);
   const msg = out.join('\n');

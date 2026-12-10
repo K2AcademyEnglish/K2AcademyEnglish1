@@ -291,6 +291,8 @@
   if ('serviceWorker' in navigator) {
     navigator.serviceWorker.addEventListener('message', e => {
       const d = e.data || {};
+      // sw.js가 알림을 누를 때 '설치된 앱 창인지' 묻습니다 → 앱 창을 크롬 탭보다 먼저 엽니다.
+      if (d.type === 'k2-ask-mode') { try { e.ports[0].postMessage({ standalone: isStandalone() }); } catch (err) {} return; }
       if (d.type === 'k2-push-open') go(d.go);
       // 앱을 보고 있을 때 알림이 오면 종 아이콘·포인트를 바로 새로 고침
       if ((d.type === 'k2-push' || d.type === 'k2-push-open') && window.NP && typeof NP.refresh === 'function') NP.refresh();

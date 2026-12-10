@@ -37,7 +37,7 @@ self.addEventListener('push', e => {
   const opts = {
     body: d.body || '',
     icon: 'icons/icon-192.png?v=2',
-    badge: 'icons/icon-192.png?v=2',
+    badge: 'icons/badge-k2.png?v=1',   // 상태바 작은 아이콘: 투명 바탕 K2 글자(안드로이드가 밝기에 맞춰 색을 칠함)
     tag: d.tag || undefined,
     renotify: !!d.tag,
     data: { go: d.go || '' }
@@ -49,16 +49,38 @@ self.addEventListener('push', e => {
   ]));
 });
 
+// 열린 창이 '설치된 앱' 창인지 물어봅니다(push.js가 답함). 답이 없으면 앱 창이 아닌 것으로 봅니다.
+function askIsApp(client) {
+  return new Promise(res => {
+    let done = false;
+    const finish = v => { if (!done) { done = true; res(v); } };
+    const t = setTimeout(() => finish(false), 500);
+    try {
+      const ch = new MessageChannel();
+      ch.port1.onmessage = ev => { clearTimeout(t); finish(!!(ev.data && ev.data.standalone)); };
+      client.postMessage({ type: 'k2-ask-mode' }, [ch.port2]);
+    } catch (err) { clearTimeout(t); finish(false); }
+  });
+}
+
 self.addEventListener('notificationclick', e => {
   e.notification.close();
   const go = (e.notification.data && e.notification.data.go) || '';
   const scope = self.registration.scope;
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
-    const win = list.find(c => c.url.indexOf(scope) === 0);
-    if (win) {
-      win.postMessage({ type: 'k2-push-open', go: go });
-      return win.focus();
+  const url = scope + (go ? '?k2go=' + encodeURIComponent(go) : '');
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(async list => {
+    const mine = list.filter(c => c.url.indexOf(scope) === 0);
+    // 설치된 앱 창이 열려 있으면 그 창으로(크롬 탭보다 먼저)
+    const flags = await Promise.all(mine.map(askIsApp));
+    const app = mine.find((c, i) => flags[i]);
+    if (app) {
+      app.postMessage({ type: 'k2-push-open', go: go });
+      return app.focus();
     }
-    return self.clients.openWindow(scope + (go ? '?k2go=' + encodeURIComponent(go) : ''));
+    // 앱 창이 없으면 새로 엽니다. 휴대폰에 앱이 설치되어 있으면 보통 앱으로 열립니다.
+    const win = await self.clients.openWindow(url);
+    if (win) return win;
+    // 새로 열 수 없을 때만 열려 있는 크롬 탭을 씁니다.
+    if (mine[0]) { mine[0].postMessage({ type: 'k2-push-open', go: go }); return mine[0].focus(); }
   }));
 });
