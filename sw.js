@@ -20,3 +20,42 @@ self.addEventListener('fetch', e => {
   if (req.mode !== 'navigate') return;          // 화면 이동만 다룸 (서버 요청·이미지 등은 손대지 않음)
   e.respondWith(fetch(req).catch(() => new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
 });
+
+/* ---------- 휴대폰 알림(푸시) ----------
+ * 서버(Code.gs _pushFlush_)가 Firebase로 { data: { title, body, go, tag } }를 보냅니다.
+ * 받으면 알림을 띄우고(아이폰은 매번 띄워야 알림 권한이 유지됨), 열려 있는 앱에는 '새로 고침' 신호를 보냅니다.
+ * 알림을 누르면: 앱이 열려 있으면 그 창을 앞으로 가져와 해당 화면으로, 없으면 새로 열면서 ?k2go= 로 전달합니다.
+ */
+self.addEventListener('push', e => {
+  let j = {};
+  try { j = e.data ? e.data.json() : {}; } catch (err) { j = {}; }
+  const d = j.data || (j.notification ? Object.assign({}, j.notification, j.data) : j) || {};
+  const title = d.title || '케이투학원 영어';
+  const opts = {
+    body: d.body || '',
+    icon: 'icons/icon-192.png?v=2',
+    badge: 'icons/icon-192.png?v=2',
+    tag: d.tag || undefined,
+    renotify: !!d.tag,
+    data: { go: d.go || '' }
+  };
+  e.waitUntil(Promise.all([
+    self.registration.showNotification(title, opts),
+    self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+      .then(list => list.forEach(c => c.postMessage({ type: 'k2-push', go: opts.data.go })))
+  ]));
+});
+
+self.addEventListener('notificationclick', e => {
+  e.notification.close();
+  const go = (e.notification.data && e.notification.data.go) || '';
+  const scope = self.registration.scope;
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(list => {
+    const win = list.find(c => c.url.indexOf(scope) === 0);
+    if (win) {
+      win.postMessage({ type: 'k2-push-open', go: go });
+      return win.focus();
+    }
+    return self.clients.openWindow(scope + (go ? '?k2go=' + encodeURIComponent(go) : ''));
+  }));
+});

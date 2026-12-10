@@ -1,0 +1,192 @@
+/* ===================== 휴대폰 알림(푸시) — Firebase =====================
+ * - 학생이 '로그인 유지'로 로그인했을 때만 학생 홈에 [🔔 알림 켜기] 줄을 보여 줍니다.
+ * - 켜면 이 기기를 서버 '푸시구독' 시트에 등록하고, 하루 한 번 '아직 쓰는 기기'라고 다시 알립니다.
+ * - 로그아웃하면 이 기기 등록을 지웁니다.
+ * - 알림을 누르면 앱이 열리고 과제 화면 / 알림 창 / 포인트 창으로 갑니다(sw.js가 ?k2go= 로 전달).
+ * - Firebase 프로그램은 알림을 켤 때·하루 한 번 확인할 때만 불러옵니다(첫 화면 속도에 영향 없음).
+ * - 서버에 Firebase 설정이 없으면(getPushConfig가 null) 아무것도 보이지 않습니다.
+ */
+(function () {
+  const FB_VER = '10.12.2';
+  const CFG_KEY = 'k2_push_cfg', TOK_KEY = 'k2_push_tok', DISMISS_KEY = 'k2_push_dismiss';
+  const ua = navigator.userAgent || '';
+  const isIOS = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  const isStandalone = () =>
+    (window.matchMedia && (matchMedia('(display-mode: standalone)').matches || matchMedia('(display-mode: fullscreen)').matches)) ||
+    window.navigator.standalone === true;
+  const secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+  const supported = () => secure && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
+
+  const S = { uid: '', auth: null, cfg: undefined, busy: false };
+  const $ = id => document.getElementById(id);
+  const student = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.id && CURRENT_USER.role !== 'manager') ? CURRENT_USER : null;
+  const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
+  const lsSet = (k, v) => { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+  const toast = (m, t) => { if (typeof showToast === 'function') showToast(m, t || 'info'); };
+  // '로그인 유지'로 로그인했는지
+  const kept = u => { const s = lsGet('k2_session'); return !!(s && s.keep && s.user && u && s.user.id === u.id); };
+
+  function deviceName() {
+    if (/iPhone/.test(ua)) return 'iPhone';
+    if (isIOS) return 'iPad';
+    if (/Android/i.test(ua)) return /Mobile/i.test(ua) ? 'Android 폰' : 'Android 태블릿';
+    if (/Windows/i.test(ua)) return 'Windows PC';
+    if (/Macintosh/i.test(ua)) return 'Mac';
+    return '기타';
+  }
+
+  /* ---------- 서버 설정 (하루 기억, 설정 없음은 10분만 기억) ---------- */
+  function getConfig() {
+    const c = lsGet(CFG_KEY);
+    if (c && Date.now() - c.t < (c.v ? 864e5 : 6e5)) return Promise.resolve(c.v);
+    if (typeof gsCall !== 'function') return Promise.resolve(null);
+    return gsCall('getPushConfig', []).then(v => { lsSet(CFG_KEY, { t: Date.now(), v: v || null }); return v || null; })
+      .catch(() => null);
+  }
+
+  /* ---------- Firebase로 이 기기의 알림 주소(토큰) 받기 ---------- */
+  async function fbToken(cfg) {
+    const base = 'https://www.gstatic.com/firebasejs/' + FB_VER + '/';
+    const [fa, fm] = await Promise.all([import(base + 'firebase-app.js'), import(base + 'firebase-messaging.js')]);
+    const app = fa.getApps().length ? fa.getApp() : fa.initializeApp({
+      apiKey: cfg.apiKey, authDomain: cfg.authDomain, projectId: cfg.projectId, messagingSenderId: cfg.messagingSenderId, appId: cfg.appId
+    });
+    const reg = await navigator.serviceWorker.register('sw.js');
+    if (!reg.active) await navigator.serviceWorker.ready;
+    return fm.getToken(fm.getMessaging(app), { vapidKey: cfg.vapidKey, serviceWorkerRegistration: reg });
+  }
+
+  // 허락된 상태면 등록/확인. force=true면 날짜와 상관없이 다시 등록.
+  async function sync(force) {
+    const u = student();
+    if (!u || !supported() || Notification.permission !== 'granted' || S.busy) return false;
+    if (!kept(u)) return false;
+    S.busy = true;
+    try {
+      const cfg = await getConfig();
+      if (!cfg) return false;
+      const saved = lsGet(TOK_KEY);
+      if (!force && saved && saved.uid === u.id && Date.now() - saved.t < 864e5) return true;
+      const token = await fbToken(cfg);
+      if (!token || student() !== u) return false;
+      await gsCall('pushRegister', [u.id, token, deviceName()]);
+      lsSet(TOK_KEY, { tok: token, uid: u.id, t: Date.now() });
+      return true;
+    } catch (e) {
+      console.warn('push sync', e);
+      return false;
+    } finally { S.busy = false; }
+  }
+
+  // 로그아웃 뒤에는 CURRENT_USER가 없으므로, 로그인 때 기억해 둔 인증으로 직접 보냅니다.
+  function unregister(auth) {
+    const saved = lsGet(TOK_KEY);
+    lsSet(TOK_KEY, null);
+    if (!saved || !auth || !auth.token || saved.uid !== auth.id || typeof GAS_WEB_APP_URL === 'undefined') return;
+    try {
+      fetch(GAS_WEB_APP_URL, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, keepalive: true,
+        body: JSON.stringify({ func: 'pushUnregister', args: [auth.id, saved.tok], auth: auth }) }).catch(() => {});
+    } catch (e) {}
+  }
+
+  /* ---------- 학생 홈의 [알림 켜기] 줄 ---------- */
+  function bar() {
+    let el = $('k2PushBar');
+    if (el) return el;
+    const home = $('npHomeCard');
+    if (!home || !home.parentNode) return null;
+    el = document.createElement('div');
+    el.id = 'k2PushBar';
+    el.className = 'k2-push-bar';
+    el.hidden = true;
+    el.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.push === 'on') enable();
+      else if (b.dataset.push === 'x') { lsSet(DISMISS_KEY, Date.now()); render(); }
+    });
+    home.parentNode.insertBefore(el, home.nextSibling);
+    return el;
+  }
+  function render() {
+    const el = bar();
+    if (!el) return;
+    const u = student();
+    const dismissed = Date.now() - Number(lsGet(DISMISS_KEY) || 0) < 14 * 864e5;
+    let html = '';
+    if (u && kept(u) && S.cfg && !dismissed) {
+      if (supported() && Notification.permission === 'default') {
+        html = '<span>🔔 새 과제·포인트 알림을 <b>휴대폰 알림</b>으로 받아 보세요.</span>' +
+          '<button type="button" class="k2-push-on" data-push="on">알림 켜기</button>' +
+          '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
+      } else if (isIOS && !isStandalone()) {
+        html = '<span>🔔 아이폰은 <b>홈 화면에 추가</b>한 앱에서 알림을 받을 수 있어요.</span>' +
+          '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
+      }
+    }
+    el.innerHTML = html;
+    el.hidden = !html;
+  }
+
+  function enable() {
+    if (!supported()) return;
+    // 아이폰은 버튼을 누른 그 순간에 바로 물어봐야 하므로 다른 일보다 먼저 묻습니다.
+    let p;
+    try { p = Notification.requestPermission(); } catch (e) { p = null; }
+    Promise.resolve(p).then(perm => {
+      perm = perm || Notification.permission;
+      render();
+      if (perm !== 'granted') {
+        if (perm === 'denied') toast('알림이 차단되어 있어요. 휴대폰 설정 → 알림에서 케이투영어를 허용해 주세요.', 'info');
+        return;
+      }
+      return sync(true).then(ok => toast(ok ? '알림을 켰어요! 새 과제가 나오면 알려 드릴게요.' : '알림 등록에 실패했어요. 잠시 뒤 다시 시도해 주세요.', ok ? 'success' : 'error'));
+    });
+  }
+
+  /* ---------- 알림을 눌러 열린 경우: 해당 화면으로 ---------- */
+  function go(where) {
+    if (!where || !student()) return false;
+    if (where === 'assignment' && typeof routeTo === 'function') routeTo('assignment');
+    else if ((where === 'notices' || where === 'points') && window.NP && typeof NP.open === 'function') NP.open(where);
+    else return false;
+    return true;
+  }
+  function takeUrlGo() {
+    const m = /[?&]k2go=([a-z]+)/.exec(location.search);
+    if (!m) return;
+    if (!student()) return;   // 로그인한 뒤 다시 시도
+    try { history.replaceState(history.state, '', location.pathname + location.hash); } catch (e) {}
+    setTimeout(() => go(m[1]), 300);
+  }
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.addEventListener('message', e => {
+      const d = e.data || {};
+      if (d.type === 'k2-push-open') go(d.go);
+      // 앱을 보고 있을 때 알림이 오면 종 아이콘·포인트를 바로 새로 고침
+      if ((d.type === 'k2-push' || d.type === 'k2-push-open') && window.NP && typeof NP.refresh === 'function') NP.refresh();
+    });
+  }
+
+  /* ---------- 로그인 상태가 바뀔 때 (app-core.js refreshHeaderAuth가 부름) ---------- */
+  function onAuthChange() {
+    const u = student();
+    const uid = u ? u.id : '';
+    if (uid !== S.uid) {
+      if (S.uid && S.auth) unregister(S.auth);   // 로그아웃·계정 전환
+      S.uid = uid;
+    }
+    S.auth = (u && u.token) ? { id: u.id, token: u.token } : null;
+    if (!u) { render(); return; }
+    if (!kept(u) && lsGet(TOK_KEY)) unregister(S.auth);   // 로그인 유지를 끈 경우 이 기기 등록 해제
+    takeUrlGo();
+    getConfig().then(cfg => {
+      S.cfg = cfg;
+      if (student() !== u) return;
+      render();
+      if (cfg) sync(false).then(render);
+    });
+  }
+
+  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync };
+})();

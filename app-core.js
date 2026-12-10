@@ -108,6 +108,8 @@ function refreshHeaderAuth(){
   }
   // 알림·포인트(notice-points.js)에 로그인 상태가 바뀌었음을 알림
   if (window.NP) NP.onAuthChange();
+  // 휴대폰 알림(push.js): 로그인·로그아웃에 맞춰 이 기기 등록/해제
+  if (window.K2Push) K2Push.onAuthChange();
 }
 
 function goStart(){

@@ -55,6 +55,8 @@ const PUBLIC_API_ = new Set([
   'getStudentHome', 'markNoticesRead', 'getMyPoints', 'requestPointExchange', 'cancelPointExchange',
   // 미니게임: 오늘의 타로 (학생)
   'getTarotStatus', 'drawTarot',
+  // 휴대폰 알림(푸시): 설정값(공개) · 이 기기 등록/해제 (학생)
+  'getPushConfig', 'pushRegister', 'pushUnregister',
   // 알림 · 포인트 · 교환권 (관리자: 비밀번호 인증 필요)
   'adminGetPoints', 'adminPointsBadge', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
@@ -97,7 +99,8 @@ const STUDENT_API_ = {
   getDailyLogs: _ARG0_, logVocabTest: _ARG0_,
   logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
-  getTarotStatus: _ARG0_, drawTarot: _ARG0_
+  getTarotStatus: _ARG0_, drawTarot: _ARG0_,
+  pushRegister: _ARG0_, pushUnregister: _ARG0_
 };
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
 const LOGIN_API_ = new Set([
@@ -453,6 +456,7 @@ function doPost(e) {
     _PERF_FUNC_ = funcName;
     const result = this[funcName].apply(this, args);
     _perfLog_(funcName, Date.now() - _PERF_T0_, true);
+    _pushFlush_();   // 이번 요청에서 생긴 알림(과제·공지·포인트)을 휴대폰으로 보냄
     return ContentService.createTextOutput(JSON.stringify({
       ok: true,
       data: result
@@ -460,6 +464,7 @@ function doPost(e) {
 
   } catch (err) {
     if (_PERF_FUNC_) _perfLog_(_PERF_FUNC_, Date.now() - _PERF_T0_, false);
+    _pushFlush_();
     return ContentService.createTextOutput(JSON.stringify({
       ok: false,
       error: String(err && err.message ? err.message : err)
@@ -2247,6 +2252,8 @@ function createAssignment(targetUserObj, filterSummary, qids, isWeekly) {
       ]);
     }, 30000);
 
+    // 주간평가는 수업 시간에 종이로 보므로 휴대폰 알림을 보내지 않습니다.
+    if (!isWeekly) _pushAssignment_([targetUserObj && targetUserObj.id], title, count);
     // 인쇄용 문항 본문은 잠금을 푼 뒤 읽어 함께 전달 (1-Trip 유지)
     const qs = getQuestionsByQids(qids);
     _qsTouch_();
@@ -2285,6 +2292,7 @@ function createBulkAssignments(userList, title, qids) {
         const sheet = _assignmentSheet_();
         sheet.getRange(sheet.getLastRow() + 1, 1, newRows.length, 11).setValues(newRows);
       }, 30000);
+      _pushAssignment_(userList.map(u => u && u.id), title, count);
     }
 
     const qs = getQuestionsByQids(qids);
@@ -3507,6 +3515,7 @@ function _npCell_(v) {
 function _npAppend_(sh, rows) {
   if (!rows.length) return;
   _npTouchFor_(sh);
+  _pushFromNoticeRows_(sh, rows);   // '알림' 시트에 적는 줄은 휴대폰 알림으로도 보냄(요청 끝에 한꺼번에)
   const start = sh.getLastRow() + 1;
   const need = start + rows.length - 1 - sh.getMaxRows();
   if (need > 0) sh.insertRowsAfter(sh.getMaxRows(), need);
@@ -5490,6 +5499,7 @@ function pointsProcessQueue() {
     if (cache.get('PTS_RUNNING') === token) cache.remove('PTS_RUNNING');
   }
   if (total) { try { PropertiesService.getScriptProperties().deleteProperty('PTS_LAST_ERROR'); } catch (e) {} }
+  _pushFlush_();   // 10분 예약 실행으로 돌 때(doPost 밖) 생긴 알림도 보냄
   return { ok: true, processed: total };
 }
 
@@ -5796,4 +5806,233 @@ function pointsSetup() {
   ScriptApp.newTrigger('pointsProcessQueue').timeBased().everyMinutes(10).create();
   ScriptApp.newTrigger('pointsDaily').timeBased().atHour(0).nearMinute(5).everyDays(1).inTimezone(_ptsTz_()).create();
   return '예약 실행을 켰습니다: 10분마다 포인트 처리, 매일 0시대 지연 차감·주간 요약';
+}
+
+/* ===================== [휴대폰 알림(푸시)] Firebase(FCM)로 보내기 =====================
+ * 처음 한 번 설정: Apps Script 편집기 → ⚙️ 프로젝트 설정 → 스크립트 속성에 세 가지를 넣습니다.
+ *   FCM_WEB_CONFIG      : Firebase 웹 앱 설정(firebaseConfig = { ... } 의 중괄호 부분을 그대로 붙여 넣기). 공개되어도 되는 값.
+ *   FCM_VAPID_KEY       : Firebase → 클라우드 메시징 → 웹 푸시 인증서의 '키 쌍' 값. 공개되어도 되는 값.
+ *   FCM_SERVICE_ACCOUNT : 서비스 계정 비공개 키 JSON 파일 내용 전체. ⚠️ 비밀! 저장소·채팅에 올리지 마세요.
+ * 셋 중 하나라도 없으면 푸시는 꺼진 상태로 동작합니다(학생 화면에 '알림 켜기'도 안 보임).
+ * 설정 뒤 편집기에서 pushCheck 를 한 번 실행하면 설정이 맞는지 알려 줍니다.
+ *
+ * 보내는 것: ① 과제 배부(주간평가 제외) ② '알림' 시트에 새로 적히는 모든 줄(공지·개인 메시지·포인트 적립/차감/취소·
+ *            교환권 승인/반려·주간 한도 달성 등). 요청이 끝날 때 한꺼번에 보내므로 거의 바로 도착합니다.
+ * 조용한 시간: 밤 11시 ~ 아침 7시에는 자동 알림(과제·포인트)을 휴대폰으로 보내지 않습니다(앱 안 종 아이콘에는 그대로 보임).
+ *            선생님이 직접 보낸 공지·개인 메시지는 시간과 관계없이 보냅니다.
+ * 기기 목록: '푸시구독' 시트(기록부). 학생이 로그인 유지 상태로 앱을 쓰면 하루 한 번 '마지막확인'이 갱신되고,
+ *            8일 넘게 확인이 없는 기기(로그인 만료)에는 보내지 않습니다. 없어진 기기는 보낼 때 자동으로 지웁니다.
+ */
+const PUSH_SUB_SHEET = '푸시구독';
+const PUSH_SUB_HEADERS = ['토큰', '학생ID', '기기', '등록시각', '마지막확인'];
+const PUSH_QUIET_FROM = 23, PUSH_QUIET_TO = 7;   // 이 시간대(시)에는 자동 알림을 보내지 않음
+const PUSH_ALIVE_DAYS = 8;                         // 이 기간 동안 확인이 없는 기기는 보내지 않음
+const PUSH_MAX_DEVICES = 5;                        // 학생 한 명당 기기 수
+let _PUSH_Q_ = [];   // 이번 요청에서 보낼 알림 { ids:[학생ID], title, body, go, force }
+
+function _pushProp_(key) { try { return String(PropertiesService.getScriptProperties().getProperty(key) || '').trim(); } catch (e) { return ''; } }
+// 웹 설정은 JSON이 아니어도(콘솔에서 복사한 { apiKey: "..." } 모양) 읽습니다.
+function _pushWebConfig_() {
+  const raw = _pushProp_('FCM_WEB_CONFIG'), vapid = _pushProp_('FCM_VAPID_KEY');
+  if (!raw || !vapid) return null;
+  const c = {};
+  try { Object.assign(c, JSON.parse(raw)); } catch (e) {
+    const re = /["']?(\w+)["']?\s*:\s*["']([^"']*)["']/g; let m;
+    while ((m = re.exec(raw))) c[m[1]] = m[2];
+  }
+  if (!c.apiKey || !c.projectId || !c.messagingSenderId || !c.appId) return null;
+  return { apiKey: c.apiKey, authDomain: c.authDomain || '', projectId: c.projectId, messagingSenderId: c.messagingSenderId, appId: c.appId, vapidKey: vapid };
+}
+function _pushSA_() {
+  try {
+    const s = JSON.parse(_pushProp_('FCM_SERVICE_ACCOUNT') || 'null');
+    if (!s || !s.client_email || !s.private_key || !s.project_id) return null;
+    s.private_key = String(s.private_key).replace(/\\n/g, '\n');
+    return s;
+  } catch (e) { return null; }
+}
+
+// [화면] 푸시 설정값(공개값만). 설정 전이면 null → 화면은 '알림 켜기'를 숨깁니다.
+function getPushConfig() {
+  const c = _pushWebConfig_();
+  return (c && _pushSA_()) ? c : null;
+}
+
+// [학생] 이 기기를 알림 받을 기기로 등록(이미 있으면 '마지막확인'만 갱신). 같은 기기를 다른 학생이 쓰면 그 학생으로 바뀝니다.
+function pushRegister(user, token, device) {
+  const sid = _npUserId_(user), tok = String(token || '').trim();
+  if (!sid || !tok || tok.length > 1000 || /\s/.test(tok)) throw new Error('알림 등록 정보가 올바르지 않습니다.');
+  const dev = String(device || '').trim().slice(0, 40);
+  return _withLock_(() => {
+    const sh = _npSheet_(PUSH_SUB_SHEET, PUSH_SUB_HEADERS);
+    const rows = _npRows_(sh, PUSH_SUB_HEADERS.length), now = _nowIso();
+    const i = rows.findIndex(r => _npStr_(r[0]) === tok);
+    if (i >= 0) {
+      sh.getRange(i + 2, 2, 1, 4).setNumberFormat('@').setValues([[sid, _npCell_(dev), _npStr_(rows[i][1]) === sid ? _npStr_(rows[i][3]) : now, now]]);
+    } else {
+      _npAppend_(sh, [[tok, sid, dev, now, now]]);
+      rows.push([tok, sid, dev, now, now]);
+    }
+    // 한 학생의 기기가 너무 많으면 오래 확인 안 된 것부터 지웁니다.
+    const mine = rows.map((r, k) => ({ k: k, t: _npStr_(r[4]) })).filter(x => _npStr_(rows[x.k][1]) === sid && _npStr_(rows[x.k][0]) !== tok);
+    if (mine.length >= PUSH_MAX_DEVICES) {
+      mine.sort((a, b) => a.t < b.t ? -1 : 1).slice(0, mine.length - PUSH_MAX_DEVICES + 1)
+        .map(x => x.k).sort((a, b) => b - a).forEach(k => sh.deleteRow(k + 2));
+    }
+    return { ok: true };
+  }, 10000);
+}
+
+// [학생] 로그아웃할 때 이 기기 등록을 지웁니다.
+function pushUnregister(user, token) {
+  const sid = _npUserId_(user), tok = String(token || '').trim();
+  if (!sid || !tok) return { ok: true };
+  return _withLock_(() => {
+    const sh = _logSS().getSheetByName(PUSH_SUB_SHEET);
+    if (!sh) return { ok: true };
+    const rows = _npRows_(sh, 2);
+    for (let k = rows.length - 1; k >= 0; k--) {
+      if (_npStr_(rows[k][0]) === tok && _npStr_(rows[k][1]) === sid) sh.deleteRow(k + 2);
+    }
+    return { ok: true };
+  }, 10000);
+}
+
+/* ---------- 보낼 알림 모으기 ---------- */
+function _pushQueue_(ids, title, body, go, force) {
+  ids = (ids || []).map(x => String(x || '').trim()).filter(Boolean);
+  if (!ids.length || !title) return;
+  _PUSH_Q_.push({ ids: ids, title: String(title).slice(0, 80), body: String(body || '').slice(0, 180), go: go || '', force: !!force });
+}
+function _pushAssignment_(ids, title, count) {
+  try { _pushQueue_(ids, '📁 새 과제가 나왔어요', String(title || '과제') + (count ? ' · ' + count + '문항' : ''), 'assignment', false); } catch (e) {}
+}
+// '알림' 시트에 적는 줄 → 받을 학생을 찾아 대기열에 넣습니다.
+function _pushFromNoticeRows_(sh, rows) {
+  try {
+    if (sh.getName() !== NP_NOTICE_SHEET) return;
+    let members = null;
+    rows.forEach(r => {
+      const n = _noticeObj_(r);
+      if (n.status === '삭제') return;
+      let ids;
+      if (n.targetType === '지정') ids = n.targetIds.split(',');
+      else {
+        members = members || _npMembers_().list;
+        ids = _noticeTargets_(n, members).map(s => s.id);
+      }
+      const teacher = n.kind === '공지' || n.kind === '개인';
+      const icon = n.kind === '포인트' ? '⭐ ' : n.kind === '개인' ? '✉️ ' : n.important ? '📌 ' : '📢 ';
+      _pushQueue_(ids, icon + n.title, n.body.replace(/\s*\n\s*/g, ' · '), n.kind === '포인트' ? 'points' : 'notices', teacher);
+    });
+  } catch (e) { console.error('push queue', e); }
+}
+
+/* ---------- 보내기 ---------- */
+function _pushFlush_() {
+  const q = _PUSH_Q_;
+  _PUSH_Q_ = [];
+  if (!q.length) return;
+  try {
+    const sa = _pushSA_();
+    if (!sa) return;
+    const tz = Session.getScriptTimeZone();
+    const hour = Number(Utilities.formatDate(new Date(), tz, 'H'));
+    const quiet = hour >= PUSH_QUIET_FROM || hour < PUSH_QUIET_TO;
+    const list = q.filter(m => m.force || !quiet);
+    if (!list.length) return;
+    const sh = _logSS().getSheetByName(PUSH_SUB_SHEET);
+    if (!sh) return;
+    const alive = Utilities.formatDate(new Date(Date.now() - PUSH_ALIVE_DAYS * 86400000), tz, 'yyyy-MM-dd HH:mm:ss');
+    const subs = {};
+    _npRows_(sh, PUSH_SUB_HEADERS.length).forEach(r => {
+      const t = _npStr_(r[0]), s = _npStr_(r[1]);
+      if (t && s && _npStr_(r[4]) >= alive) (subs[s] = subs[s] || []).push(t);
+    });
+    const url = 'https://fcm.googleapis.com/v1/projects/' + encodeURIComponent(sa.project_id) + '/messages:send';
+    const reqs = [], toks = [];
+    let access = null;
+    list.forEach(m => {
+      const seen = {};
+      m.ids.forEach(sid => (subs[sid] || []).forEach(t => {
+        if (seen[t]) return;
+        seen[t] = 1;
+        access = access || _pushAccessToken_(sa);
+        reqs.push({
+          url: url, method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+          headers: { Authorization: 'Bearer ' + access },
+          // 화면 쪽 sw.js가 data를 읽어 알림을 띄웁니다(제목·내용·누르면 열 화면)
+          payload: JSON.stringify({ message: { token: t,
+            data: { title: m.title, body: m.body, go: m.go, tag: 'k2-' + (m.go || 'n') },
+            webpush: { headers: { Urgency: 'high', TTL: '86400' } } } })
+        });
+        toks.push(t);
+      }));
+    });
+    if (!reqs.length) return;
+    const dead = {};
+    let lastErr = '';
+    for (let i = 0; i < reqs.length; i += 100) {
+      UrlFetchApp.fetchAll(reqs.slice(i, i + 100)).forEach((res, j) => {
+        const code = res.getResponseCode();
+        if (code < 300) return;
+        const text = res.getContentText() || '';
+        // 앱을 지웠거나 알림을 끈 기기: 목록에서 지움
+        if (code === 404 || /UNREGISTERED|registration token/i.test(text)) dead[toks[i + j]] = 1;
+        else lastErr = code + ' ' + text.slice(0, 200);
+      });
+    }
+    if (lastErr) { console.error('push send', lastErr); try { PropertiesService.getScriptProperties().setProperty('PUSH_LAST_ERROR', _nowIso() + ' ' + lastErr); } catch (e) {} }
+    if (Object.keys(dead).length) {
+      _withLock_(() => {
+        const rows = _npRows_(sh, 1);
+        for (let k = rows.length - 1; k >= 0; k--) if (dead[_npStr_(rows[k][0])]) sh.deleteRow(k + 2);
+      }, 10000);
+    }
+  } catch (e) {
+    console.error('push', e);
+    try { PropertiesService.getScriptProperties().setProperty('PUSH_LAST_ERROR', _nowIso() + ' ' + String(e && e.message || e).slice(0, 300)); } catch (e2) {}
+  }
+}
+
+// 서비스 계정으로 FCM 보내기 권한(1시간짜리)을 받습니다. 50분 동안 기억합니다.
+function _pushAccessToken_(sa) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('PUSH_AT');
+  if (hit) return hit;
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = v => Utilities.base64EncodeWebSafe(v).replace(/=+$/, '');
+  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/firebase.messaging',
+    aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }
+  });
+  let j = {};
+  try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  if (!j.access_token) throw new Error('푸시 인증 실패(서비스 계정 키 확인): ' + String(res.getContentText() || '').slice(0, 200));
+  cache.put('PUSH_AT', j.access_token, 3000);
+  return j.access_token;
+}
+
+// [편집기에서 실행] 푸시 설정 점검. 결과를 실행 로그에 보여 줍니다.
+function pushCheck() {
+  const out = [];
+  const web = _pushWebConfig_(), sa = _pushSA_();
+  out.push('FCM_WEB_CONFIG + FCM_VAPID_KEY: ' + (web ? '✅ (' + web.projectId + ')' : '❌ 없음 또는 형식 오류'));
+  out.push('FCM_SERVICE_ACCOUNT: ' + (sa ? '✅ (' + sa.client_email + ')' : '❌ 없음 또는 형식 오류'));
+  if (web && sa && web.projectId !== sa.project_id) out.push('⚠️ 두 설정의 프로젝트가 다릅니다: ' + web.projectId + ' / ' + sa.project_id);
+  if (sa) {
+    try { CacheService.getScriptCache().remove('PUSH_AT'); _pushAccessToken_(sa); out.push('구글 인증: ✅'); }
+    catch (e) { out.push('구글 인증: ❌ ' + e.message); }
+  }
+  const sh = _logSS().getSheetByName(PUSH_SUB_SHEET);
+  out.push('등록된 기기: ' + (sh ? Math.max(0, sh.getLastRow() - 1) : 0) + '대');
+  const err = _pushProp_('PUSH_LAST_ERROR');
+  if (err) out.push('마지막 보내기 오류: ' + err);
+  const msg = out.join('\n');
+  console.log(msg);
+  return msg;
 }
