@@ -351,15 +351,17 @@ function touchSession() {
 // 한글 입력 중에는 Enter가 '글자 조합 끝내기'로 먼저 쓰여 keydown이 무시되거나 두 번 오는 경우가 있어,
 // 조합 중이 아닌 keydown 또는 keyup 중 먼저 오는 쪽으로 한 번만 처리합니다.
 // altId: nextId 칸이 숨어 있을 때 대신 갈 칸(휴대폰 머리줄은 PIN 칸이 숨어 있어 첫 화면 PIN 칸으로 감)
+// 로그인 칸들이 함께 쓰는 'Enter 처리 시각'. ID 칸의 Enter(keydown)로 PIN 칸에 커서를 옮기면,
+// 같은 키를 뗄 때(keyup) 신호가 PIN 칸에서 다시 와 바로 로그인돼 버리므로 잠깐 동안은 한 번만 처리합니다.
+let _k2EnterAt = 0;
 function bindEnterLogin(id, nextId, altId) {
   const el = document.getElementById(id);
   if (!el) return;
   el.setAttribute('enterkeyhint', nextId ? 'next' : 'go');   // 휴대폰 키보드의 Enter 키를 '다음' / '이동'으로 표시
   el.setAttribute('autocomplete', 'off');
-  let firedAt = 0;
   const fire = () => {
-    if (Date.now() - firedAt < 600) return;
-    firedAt = Date.now();
+    if (Date.now() - _k2EnterAt < 600) return;
+    _k2EnterAt = Date.now();
     const shown = x => { const n = x && document.getElementById(x); return (n && n.offsetParent !== null) ? n : null; };
     const next = shown(nextId) || shown(altId);
     if (next) {
