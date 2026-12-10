@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261210o">
+  <link rel="stylesheet" href="style.css?v=20261210r">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -128,61 +128,53 @@
 
     <div id="selectWarning" style="display:none;color:#c53030;margin:8px 0 14px;font-size:14px;"></div>
   <div class="panel" id="selectPage">
-    <h2>🎯 문제 범위 선택</h2>
-    
-    <div class="sf-block">
-      <div class="sf-label">학년 <span class="sf-sub" id="sfGradeCount">선택 안 함</span><span class="sf-hint">여러 개 고를 수 있습니다</span></div>
-      <div class="sf-grades" id="sfGrades"></div>
-    </div>
-
-    <div class="sf-row">
-      <div class="sf-block sf-diff-block">
-        <div class="sf-label">난이도 <span class="sf-sub" id="sfDiffCount">전체</span>
-          <button type="button" class="sf-link" data-sf="clear:diff">선택 해제</button></div>
-        <div class="sf-diffs" id="sfDiffs"></div>
-        <div class="sf-hint">고르지 않으면 모든 난이도에서 나옵니다.</div>
-      </div>
-      <div class="sf-block sf-type-block">
-        <div class="sf-label">유형 <span class="sf-sub" id="sfTypeCount">전체</span>
-          <button type="button" class="sf-link" data-sf="all:type">모두 체크</button>
-          <button type="button" class="sf-link" data-sf="clear:type">해제</button></div>
-        <div class="sf-types" id="sfTypes"></div>
-        <div class="sf-hint">체크하지 않으면 모든 유형에서 나옵니다.</div>
-      </div>
-    </div>
+    <!-- 위 주황 띠 (student-quiz.js oqRenderStrip) -->
+    <div class="oq-strip" id="oqStrip"><div class="oq-s-ic" aria-hidden="true">📝</div><div class="oq-s-who"><b>온라인 문제</b><small>범위를 고르고 문제를 풀어요</small></div><div class="oq-s-tot"><b id="oqNew">—</b><small>안 푼 문제</small></div></div>
 
     <!-- 푸는 방식: 랜덤 / 골라서 -->
-    <div class="sp-mode-tabs" id="spModeTabs">
-      <button type="button" data-mode="random" class="on">🎲 랜덤으로 풀기</button>
-      <button type="button" data-mode="pick">✅ 골라서 풀기</button>
+    <div class="sp-mode-tabs oq-tabs" id="spModeTabs" role="tablist">
+      <button type="button" data-mode="random" class="on" role="tab">🎲 랜덤으로</button>
+      <button type="button" data-mode="pick" role="tab">✅ 골라서</button>
+    </div>
+
+    <!-- 범위 (두 탭 공통) -->
+    <div class="oq-card" id="oqRange">
+      <button type="button" class="oq-rh" id="oqRangeHead" aria-label="범위 펼치기/접기"><b>📚 범위</b><span class="oq-sub" id="oqRangeSum">학년을 골라 주세요</span><span class="oq-caret" id="oqCaret">▾</span></button>
+      <div class="oq-rb">
+        <div class="oq-lb"><b>학년</b><span class="oq-hint">여러 개 고를 수 있어요</span><span id="sfGradeCount" hidden></span></div>
+        <div class="sf-grades" id="sfGrades"></div>
+        <div class="oq-lb"><b>난이도</b><span class="oq-sub" id="sfDiffCount">전체</span><button type="button" class="oq-link" data-sf="clear:diff">해제</button></div>
+        <div class="oq-dq" id="oqDiffQuick">
+          <button type="button" data-r="1-5">기본<small>1~5</small></button>
+          <button type="button" data-r="6-10">중급<small>6~10</small></button>
+          <button type="button" data-r="11-15">심화<small>11~15</small></button>
+        </div>
+        <div class="oq-diffs" id="sfDiffs"></div>
+        <div class="oq-lb"><b>유형</b><span class="oq-sub" id="sfTypeCount">전체</span><button type="button" class="oq-link" data-sf="clear:type">해제</button></div>
+        <div class="oq-types" id="sfTypes"></div>
+        <div class="oq-hint oq-hint-b">난이도·유형을 안 고르면 전부에서 나옵니다.</div>
+      </div>
     </div>
 
     <div id="spRandomBox">
-    <div class="form-group" style="margin: 20px 0 10px;">
-      <label style="display:flex; align-items:center; cursor:pointer;">
-        <input type="checkbox" id="excludeSolved" style="width:auto; margin:0 8px 0 0; transform: scale(1.2);">
-        <span style="font-size:15px; color:#374151; font-weight:bold;">안 푼 문제만 보기 (정답 맞춘 문제 제외)</span>
-      </label>
-    </div>
-
-    <div class="form-group">
-      <label for="countInput">랜덤 문제 개수</label>
-      <input id="countInput" type="number" inputmode="numeric" min="1" step="1" placeholder="예: 10 (비워 두면 5)">
-    </div>
-
-    <div class="stack-gap">
-      <button id="btnStartWithOptions" type="button">문제 시작</button>
-    </div>
+      <div class="oq-card">
+        <div class="oq-lb"><b>🎲 문제 수</b></div>
+        <div class="oq-cnt" id="oqCnt">
+          <button type="button" data-n="5">5</button><button type="button" data-n="10" class="on">10</button><button type="button" data-n="15">15</button><button type="button" data-n="20">20</button>
+          <input id="countInput" type="number" inputmode="numeric" min="1" max="100" step="1" value="10" aria-label="문제 수 직접 입력">
+        </div>
+        <label class="oq-tg" for="excludeSolved"><input type="checkbox" id="excludeSolved"><span class="oq-sw"></span><span>안 푼 문제만<small>맞힌 문제는 빼고 냅니다</small></span></label>
+        <div class="oq-mix" id="oqMix"></div>
       </div>
+      <div class="oq-dock">
+        <div class="oq-info" id="oqRandInfo"></div>
+        <button id="btnStartWithOptions" type="button" class="oq-go">▶ 10문제 시작</button>
+      </div>
+    </div>
 
     <div id="spPickBox" class="sp-pick" style="display:none;">
-      <div class="sp-tools">
-        <div class="sp-status" id="spStatus">
-          <button type="button" data-s="all" class="on">전체</button>
-          <button type="button" data-s="new">안 푼 문제</button>
-          <button type="button" data-s="wrong">틀린 문제</button>
-          <button type="button" data-s="done">맞힌 문제</button>
-        </div>
+      <div class="oq-st" id="spStatus"></div>
+      <div class="oq-tools">
         <input type="search" id="spSearch" placeholder="🔍 번호·연도·유형 검색" autocomplete="off">
         <select id="spSort" aria-label="정렬">
           <option value="source">출처 순</option>
@@ -191,21 +183,15 @@
           <option value="type">유형 순</option>
         </select>
       </div>
-      <div class="sp-summary" id="spSummary"></div>
-      <div class="sp-table-wrap">
-        <table class="sp-table">
-          <thead><tr>
-            <th class="c-chk"><input type="checkbox" id="spCheckAll" title="보이는 문항 모두 선택"></th>
-            <th class="c-src">출처</th><th class="c-num">번호</th><th class="c-type">유형</th><th class="c-diff">난이도</th><th class="c-stat">상태</th>
-          </tr></thead>
-          <tbody id="spList"></tbody>
-        </table>
-      </div>
-      <div class="sp-bar">
-        <span class="sp-sel">선택 <b id="spSelCount">0</b>개</span>
-        <span class="sp-rand"><input type="number" id="spRandN" min="1" max="100" value="10"><button type="button" class="sp-ghost" id="spRandom">개 랜덤 고르기</button></span>
-        <button type="button" class="sp-ghost" id="spClear">선택 해제</button>
-        <button type="button" class="sp-play" id="spPlay" disabled>선택한 문제 풀기</button>
+      <div class="oq-list" id="spList"></div>
+      <div class="oq-dock">
+        <div class="oq-row">
+          <span class="oq-sel" id="oqSelShow">선택 <b id="spSelCount">0</b>개 <u id="oqSelU" hidden>보기</u></span>
+          <input type="number" id="spRandN" min="1" max="100" value="10" aria-label="랜덤으로 고를 문항 수"><button type="button" class="oq-ghost" id="spRandom">개 랜덤</button>
+          <button type="button" class="oq-ghost" id="spClear">해제</button>
+        </div>
+        <label class="oq-tg oq-tg-s" for="spPri"><input type="checkbox" id="spPri" checked><span class="oq-sw"></span><span>랜덤은 안 푼·틀린 문제 먼저</span></label>
+        <button type="button" class="oq-go" id="spPlay" disabled>▶ 선택한 문제 풀기</button>
       </div>
     </div>
   </div>
@@ -758,10 +744,10 @@
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261207b"></script>
   <script src="pwa.js?v=20261210a"></script>
-  <script src="notice-points.js?v=20261210b"></script>
+  <script src="notice-points.js?v=20261210d"></script>
   <script src="tarot.js?v=20261126a"></script>
-  <script src="vocab.js?v=20261210b"></script>
-  <script src="student-quiz.js?v=20261210d"></script>
+  <script src="vocab.js?v=20261210c"></script>
+  <script src="student-quiz.js?v=20261210g"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="push.js?v=20261210h"></script>
   <script src="settings.js?v=20261210b"></script>

@@ -185,6 +185,7 @@
 
   /* 학생 첫 화면(시안 B): 위 이름·포인트 띠 + [⭐ 포인트 쓰기] / 공부 4칸의 작은 상태 글씨 / 아래 공지 한 줄 */
   function renderHomeCard() {
+    if (typeof window.oqRenderStrip === 'function') { try { window.oqRenderStrip(); } catch (e) {} }   // 온라인 문제 띠의 이번 주 포인트
     const el = $('npHomeCard');
     const nt = $('npHomeNotice');
     if (!el) return;
@@ -256,7 +257,9 @@
     // 오답노트
     const wn = read('wrongNote');
     const items = wn && wn.v && Array.isArray(wn.v.items) ? wn.v.items : null;
-    set('hmWrongSub', items ? (items.length ? `틀린 문제 ${items.length}개` : '틀린 문제 없음 👍') : '틀린 문제 다시 풀기');
+    // getWrongNote는 푼 문항을 모두 돌려주므로, 마지막에 틀린 것(남은 오답)만 셉니다.
+    const open = items ? items.filter(it => it && !it.lastCorrect).length : 0;
+    set('hmWrongSub', items ? (open ? `남은 오답 ${open}개` : '남은 오답 없음 👍') : '틀린 문제 다시 풀기');
   }
   // 과제·오답 목록이 새로 저장되거나 단어장이 바뀌면 첫 화면 글씨도 맞춥니다.
   if (typeof window.swrWrite === 'function') {
@@ -1180,5 +1183,5 @@
   // 다른 탭에 있다가 돌아오면 새 알림 확인
   document.addEventListener('visibilitychange', () => { if (!document.hidden && me()) refresh().catch(() => {}); });
 
-  window.NP = { askPassword: askPassword, askPin: askPin, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime, renderHome: renderHomeCard };
+  window.NP = { askPassword: askPassword, askPin: askPin, onAuthChange: onAuthChange, open: openModal, close: closeModal, refresh: refresh, prime: prime, renderHome: renderHomeCard, week: function () { return S.home && S.home.week || null; } };
 })();

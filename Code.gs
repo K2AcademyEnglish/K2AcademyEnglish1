@@ -611,11 +611,13 @@ function suggestEnglishWords(ko) {
     const w = x.replace(/^\s*(to|a|an|the)\s+/i, '').replace(/[.!?"']/g, '').trim().toLowerCase();
     if (w && /^[a-z][a-z' -]{0,40}$/.test(w) && w.split(' ').length <= 4 && out.indexOf(w) < 0) out.push(w);
   });
-  try { push(LanguageApp.translate(q, 'ko', 'en')); } catch (e) {}
-  // '~하다'로 끝나지 않는 짧은 말은 동사 모양으로 한 번 더 번역해 후보를 늘립니다(포기 → 포기하다 → give up).
-  if (q.length <= 4 && !/다$/.test(q)) { try { push(LanguageApp.translate(q + '하다', 'ko', 'en')); } catch (e) {} }
+  let failed = false;
+  try { push(LanguageApp.translate(q, 'ko', 'en')); } catch (e) { failed = true; }
+  // 번역이 비었을 때만, '~하다'를 붙여 동사 모양으로 한 번 더 시도합니다(명사에 엉뚱한 동사가 섞이지 않게).
+  if (!out.length && q.length <= 4 && !/다$/.test(q)) { try { push(LanguageApp.translate(q + '하다', 'ko', 'en')); } catch (e) { failed = true; } }
   const res = out.slice(0, 4);
-  try { cache.put(key, JSON.stringify(res), 21600); } catch (e) {}
+  // 번역이 실패(한도 초과 등)해서 빈 결과면 저장하지 않습니다. 저장하면 6시간 동안 추천이 안 나옵니다.
+  if (res.length || !failed) { try { cache.put(key, JSON.stringify(res), 21600); } catch (e) {} }
   return res;
 }
 

@@ -1243,19 +1243,30 @@ let MY_ASSIGNMENTS_CACHE = []; // 내 과제 데이터를 임시 저장할 배�
 const ASG_OLD_DAYS = 8;        // 이 날 수 이상 지난 미완료 과제는 '밀린 과제'
 const ASG_DONE_PAGE = 15;      // 끝낸 과제는 처음에 이만큼만 보여 주고 [더 보기]
 let ASG_TAB = 'todo';
-const ASG_CNT = { todo: null, late: 0, done: null, doneMonth: 0 };
+const ASG_CNT = { user: '', todo: null, late: 0, todoMonth: 0, done: null, doneMonth: 0 };
 // 위 파란 띠: 남은 과제(크게) · 밀린 과제 · 이번 달 끝낸 과제 · 이번 달 끝낸 비율 막대
+function _asgCntFor() {
+  const who = CURRENT_USER ? String(CURRENT_USER.id || '') : '';
+  if (ASG_CNT.user !== who) Object.assign(ASG_CNT, { user: who, todo: null, late: 0, todoMonth: 0, done: null, doneMonth: 0 });
+  return ASG_CNT;
+}
+function _asgThisMonth(a) {
+  const m = String(a.date || '').match(/(\d{4})-(\d{1,2})/);
+  const d = new Date();
+  return !!m && Number(m[1]) === d.getFullYear() && Number(m[2]) === d.getMonth() + 1;
+}
 function asgRenderStrip() {
   const el = document.getElementById('asgStrip');
   if (!el) return;
-  const t = ASG_CNT.todo, dm = ASG_CNT.doneMonth;
+  const C = _asgCntFor();
+  const t = C.todo, dm = C.doneMonth, all = C.todoMonth + C.doneMonth;
   const subs = [];
-  if (t != null && ASG_CNT.late) subs.push(`<span class="asg-s-late">⚠️ 밀린 과제 ${ASG_CNT.late}</span>`);
-  if (ASG_CNT.done != null) subs.push(`이번 달 끝낸 과제 ${dm}`);
-  const pct = t != null && ASG_CNT.done != null && (t + dm) ? Math.round(dm / (t + dm) * 100) : 0;
+  if (t != null && C.late) subs.push(`<span class="asg-s-late">⚠️ 밀린 과제 ${C.late}</span>`);
+  if (t != null && C.done != null && all) subs.push(`이번 달 받은 과제 ${dm}/${all} 끝냄`);
+  const pct = t != null && C.done != null && all ? Math.round(dm / all * 100) : 0;
   el.innerHTML = `
     <div class="asg-s-ic" aria-hidden="true">📁</div>
-    <div class="asg-s-who"><b>나의 과제</b><small>${subs.join(' · ') || (t == null ? '과제를 불러오는 중…' : '')}</small><i title="이번 달 과제 중 끝낸 비율"><em style="width:${pct}%"></em></i></div>
+    <div class="asg-s-who"><b>나의 과제</b><small>${subs.join(' · ') || (t == null ? '과제를 불러오는 중…' : '')}</small><i title="이번 달에 받은 과제 중 끝낸 비율"><em style="width:${pct}%"></em></i></div>
     <div class="asg-s-tot"><b>${t == null ? '…' : t}</b><small>남은 과제</small></div>`;
 }
 
@@ -1297,13 +1308,14 @@ function renderAssignmentList(container, data, isCompleted) {
   data = data || [];
   const n = document.getElementById(isCompleted ? 'asgDoneN' : 'asgTodoN');
   if (n) n.textContent = data.length ? String(data.length) : '';
+  const C = _asgCntFor();
   if (isCompleted) {
-    const ym = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
-    ASG_CNT.done = data.length;
-    ASG_CNT.doneMonth = data.filter(a => { const m = String(a.date || '').match(/(\d{4})-(\d{1,2})/); return m && `${m[1]}-${m[2].padStart(2, '0')}` === ym; }).length;
+    C.done = data.length;
+    C.doneMonth = data.filter(_asgThisMonth).length;
   } else {
-    ASG_CNT.todo = data.length;
-    ASG_CNT.late = data.filter(a => { const d = asgDaysAgo(a.date); return d != null && d >= ASG_OLD_DAYS; }).length;
+    C.todo = data.length;
+    C.todoMonth = data.filter(_asgThisMonth).length;
+    C.late = data.filter(a => { const d = asgDaysAgo(a.date); return d != null && d >= ASG_OLD_DAYS; }).length;
   }
   asgRenderStrip();
   asgSetTab(ASG_TAB);
@@ -2473,37 +2485,58 @@ function renderStudentFilterChips(res) {
   if (dBox) {
     const have = new Set((res.difficulties || []).map(String));
     let html = '';
-    [[1, 5, '기본'], [6, 10, '중급'], [11, 15, '심화']].forEach(([a, b, name]) => {
-      html += `<div class="sf-diff-col"><div class="sf-diff-head">${name} <span>${a}~${b}</span></div>`;
-      for (let d = a; d <= b; d++) {
-        const v = String(d);
-        html += `<button type="button" class="sf-diff${SF.diffs.has(v) ? ' on' : ''}${have.size && !have.has(v) ? ' empty' : ''}" data-d="${v}">${d}단계</button>`;
-      }
-      html += '</div>';
-    });
+    for (let d = 1; d <= 15; d++) {
+      const v = String(d);
+      html += `<button type="button" class="oq-d${d > 10 ? ' g3' : d > 5 ? ' g2' : ''}${SF.diffs.has(v) ? ' on' : ''}${have.size && !have.has(v) ? ' empty' : ''}" data-d="${v}" title="${d}단계">${d}</button>`;
+    }
     dBox.innerHTML = html;
   }
   const tBox = document.getElementById('sfTypes');
   if (tBox) {
     const types = res.types || [];
-    tBox.innerHTML = types.length ? types.map(t => `<label class="sf-type"><input type="checkbox" value="${escapeHTML(t)}"${SF.types.has(t) ? ' checked' : ''}><span>${escapeHTML(t)}</span></label>`).join('')
-      : '<div class="sf-empty">유형 정보가 없습니다.</div>';
+    tBox.innerHTML = types.length ? types.map(t => `<button type="button" class="oq-t${SF.types.has(t) ? ' on' : ''}" data-t="${escapeAttr(t)}">${escapeHTML(t)}</button>`).join('')
+      : '<div class="oq-hint">유형 정보가 없습니다.</div>';
   }
   _sfUpdateLabels();
 }
 
+function _sfDiffText() {
+  const ds = Array.from(SF.diffs).map(Number).sort((a, b) => a - b);
+  if (!ds.length) return '';
+  return (ds.length > 1 && ds[ds.length - 1] - ds[0] === ds.length - 1) ? `${ds[0]}~${ds[ds.length - 1]}단계` : ds.join(', ') + '단계';
+}
+function _sfTypeText() {
+  const ts = Array.from(SF.types);
+  if (!ts.length) return '';
+  return ts.length > 2 ? `${ts[0]} 외 ${ts.length - 1}` : ts.join(', ');
+}
+function _sfRangeText() {
+  if (!SF.grades.size) return '';
+  const gs = SF_GRADES.filter(g => SF.grades.has(g));
+  return [gs.join(', '), _sfDiffText(), _sfTypeText()].filter(Boolean).join(' · ');
+}
+
 function _sfUpdateLabels() {
   const tc = document.getElementById('sfTypeCount');
-  if (tc) tc.textContent = SF.types.size ? `${SF.types.size}개 선택` : '전체';
+  if (tc) tc.textContent = _sfTypeText() || '전체';
   const dc = document.getElementById('sfDiffCount');
-  if (dc) dc.textContent = SF.diffs.size ? `${SF.diffs.size}개 선택` : '전체';
+  if (dc) dc.textContent = _sfDiffText() || '전체';
   const gc = document.getElementById('sfGradeCount');
   if (gc) gc.textContent = SF.grades.size ? Array.from(SF.grades).join(', ') : '선택 안 함';
+  // 난이도 [기본·중급·심화]: 다 골랐으면 on, 일부면 part
+  document.querySelectorAll('#oqDiffQuick button[data-r]').forEach(b => {
+    const [a, z] = b.dataset.r.split('-').map(Number);
+    let k = 0; for (let d = a; d <= z; d++) if (SF.diffs.has(String(d))) k++;
+    b.classList.toggle('on', k === z - a + 1);
+    b.classList.toggle('part', k > 0 && k < z - a + 1);
+  });
+  const sum = document.getElementById('oqRangeSum');
+  if (sum) sum.textContent = _sfRangeText() || '학년을 골라 주세요';
 }
 
 function _sfChanged() {
   _sfUpdateLabels();
-  if (typeof SP !== 'undefined' && SP.mode === 'pick') spRenderPick();
+  oqRefresh();
 }
 
 (function bindStudentFilters() {
@@ -2523,21 +2556,49 @@ function _sfChanged() {
     b.classList.toggle('on', SF.diffs.has(v));
     _sfChanged();
   });
+  const q = document.getElementById('oqDiffQuick');
+  if (q) q.addEventListener('click', e => {
+    const b = e.target.closest('button[data-r]'); if (!b) return;
+    const [a, z] = b.dataset.r.split('-').map(Number);
+    let all = true; for (let x = a; x <= z; x++) if (!SF.diffs.has(String(x))) all = false;
+    for (let x = a; x <= z; x++) { if (all) SF.diffs.delete(String(x)); else SF.diffs.add(String(x)); }
+    document.querySelectorAll('#sfDiffs button[data-d]').forEach(x => x.classList.toggle('on', SF.diffs.has(x.dataset.d)));
+    _sfChanged();
+  });
   const t = document.getElementById('sfTypes');
-  if (t) t.addEventListener('change', e => {
-    const c = e.target; if (!c || c.type !== 'checkbox') return;
-    if (c.checked) SF.types.add(c.value); else SF.types.delete(c.value);
+  if (t) t.addEventListener('click', e => {
+    const b = e.target.closest('button[data-t]'); if (!b) return;
+    const v = b.dataset.t;
+    if (SF.types.has(v)) SF.types.delete(v); else SF.types.add(v);
+    b.classList.toggle('on', SF.types.has(v));
     _sfChanged();
   });
   document.querySelectorAll('#selectPage [data-sf]').forEach(btn => btn.addEventListener('click', () => {
-    const [what, kind] = btn.dataset.sf.split(':');
-    if (kind === 'diff') { SF.diffs.clear(); document.querySelectorAll('#sfDiffs .sf-diff').forEach(x => x.classList.remove('on')); }
-    if (kind === 'type') {
-      SF.types.clear();
-      document.querySelectorAll('#sfTypes input').forEach(x => { x.checked = what === 'all'; if (x.checked) SF.types.add(x.value); });
-    }
+    const kind = btn.dataset.sf.split(':')[1];
+    if (kind === 'diff') { SF.diffs.clear(); document.querySelectorAll('#sfDiffs button').forEach(x => x.classList.remove('on')); }
+    if (kind === 'type') { SF.types.clear(); document.querySelectorAll('#sfTypes button').forEach(x => x.classList.remove('on')); }
     _sfChanged();
   }));
+  const head = document.getElementById('oqRangeHead');
+  if (head) head.addEventListener('click', () => {
+    const card = document.getElementById('oqRange');
+    card.classList.toggle('oq-fold');
+    const c = document.getElementById('oqCaret');
+    if (c) c.textContent = card.classList.contains('oq-fold') ? '▸ 펼치기' : '▾';
+  });
+  // 랜덤: 문제 수 버튼 ↔ 직접 입력칸
+  const cnt = document.getElementById('oqCnt');
+  const inp = document.getElementById('countInput');
+  if (cnt && inp) {
+    cnt.addEventListener('click', e => {
+      const b = e.target.closest('button[data-n]'); if (!b) return;
+      inp.value = b.dataset.n;
+      oqRenderRandom();
+    });
+    inp.addEventListener('input', oqRenderRandom);
+  }
+  const ex = document.getElementById('excludeSolved');
+  if (ex) ex.addEventListener('change', oqRenderRandom);
 })();
 
 function loadStudentFilters() {
@@ -2549,23 +2610,26 @@ function loadStudentFilters() {
       if (!info.hadCache) showSelectWarning('문제 범위 목록을 불러오지 못했습니다: ' + err);
     }
   });
-  // '골라서 풀기' 화면이면 방금 푼 결과가 반영되도록 상태를 다시 받습니다.
-  if (typeof SP !== 'undefined' && SP.mode === 'pick') spLoadPickData(true);
+  // 띠의 '안 푼 문제'·범위 안 문항 수를 위해 내 풀이 상태를 받습니다.
+  // 문제를 풀면 저장본(wrongNote)이 지워지므로, 저장본이 없거나 10분이 지났을 때만 서버에 새로 묻습니다.
+  const note = CURRENT_USER ? swrRead('wrongNote', CURRENT_USER.id) : null;
+  spLoadPickData(!note || !note.t || Date.now() - note.t > 10 * 60 * 1000);
+  oqRefresh();
   if (!shown) {
     const box = document.getElementById('sfTypes');
-    if (box) box.innerHTML = '<span style="font-size:13px; color:#6b7280;">⏳ 범위 목록을 불러오는 중...</span>';
+    if (box) box.innerHTML = '<span class="oq-hint">⏳ 범위 목록을 불러오는 중...</span>';
   }
 }
 
-/* ===================== 온라인 문제: 골라서 풀기 =====================
- * 위의 범위(학년·연도·월)·난이도·유형 칩으로 걸러진 문항을 목록으로 보여 주고,
- * 학생이 원하는 문항만 골라 풉니다. 문항 목록은 브라우저에 저장된 문항 색인(loadQuestionMeta)을,
- * 풀이 상태는 오답노트와 같은 기록(getWrongNote)을 씁니다.
+/* ===================== 온라인 문제: 위 띠 · 랜덤 · 골라서 =====================
+ * 범위(학년·난이도·유형)는 두 탭이 같이 씁니다.
+ * - 골라서: 문항 색인(loadQuestionMeta) + 내 풀이 기록(getWrongNote)으로 목록을 만들고, 고른 QID로 풀이를 엽니다.
+ * - 같은 지문 세트(연결 문항)는 함께 고르고 함께 풉니다.
  */
 const SP = {
   mode: 'random',             // random | pick
   rows: [],                   // 전체 문항 (색인 + 내 풀이 상태)
-  status: 'all',              // all | new | wrong | done
+  status: 'all',              // all | new | wrong | done | sel
   q: '',
   sort: 'source',
   sel: new Set(),
@@ -2573,10 +2637,6 @@ const SP = {
   loading: false
 };
 const SP_MAX_ROWS = 300;      // 한 번에 그리는 최대 줄 수 (랜덤 고르기는 걸러진 전체에서)
-const SP_GRADES = [
-  { id: 'm1', name: '중1' }, { id: 'm2', name: '중2' }, { id: 'm3', name: '중3' },
-  { id: 'h1', name: '고1' }, { id: 'h2', name: '고2' }, { id: 'h3', name: '고3' }
-];
 
 function _spNum(extId, qid) {
   const m = String(extId || '').match(/(\d+)\s*$/);
@@ -2592,28 +2652,33 @@ function _spStatusOf(item) {
 
 function spSetMode(mode) {
   SP.mode = mode;
-  document.querySelectorAll('#spModeTabs button').forEach(b => b.classList.toggle('on', b.dataset.mode === mode));
+  document.querySelectorAll('#spModeTabs button').forEach(b => {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle('on', on);
+    b.setAttribute('aria-selected', on ? 'true' : 'false');
+  });
   const r = document.getElementById('spRandomBox'), p = document.getElementById('spPickBox');
   if (r) r.style.display = mode === 'random' ? '' : 'none';
   if (p) p.style.display = mode === 'pick' ? '' : 'none';
   if (mode === 'pick') spLoadPickData();
+  oqRefresh();
 }
 
 function spLoadPickData(force) {
   if (!CURRENT_USER) return;
   if (SP.user !== CURRENT_USER.id) { SP.user = CURRENT_USER.id; SP.loaded = false; SP.rows = []; SP.sel.clear(); }
   if (SP.loading) return;
-  if (SP.loaded && !force) { spRenderPick(); return; }
+  if (SP.loaded && !force) { oqRefresh(); return; }
   const user = CURRENT_USER;
   const list = document.getElementById('spList');
-  if (list && !SP.loaded) list.innerHTML = `<tr class="sp-msg"><td colspan="6">⏳ 문항 목록을 불러오는 중...</td></tr>`;
+  if (list && !SP.loaded) list.innerHTML = `<div class="oq-empty">⏳ 문항 목록을 불러오는 중...</div>`;
   SP.loading = true;
   const cachedNote = swrRead('wrongNote', user.id);
-  const notePromise = swrFetch('wrongNote', user.id, 'getWrongNote', [user])
-    .catch(() => (cachedNote ? cachedNote.v : null));
+  const notePromise = (!force && cachedNote) ? Promise.resolve(cachedNote.v)
+    : swrFetch('wrongNote', user.id, 'getWrongNote', [user]).catch(() => (cachedNote ? cachedNote.v : null));
   Promise.all([loadQuestionMeta(), notePromise]).then(([meta, note]) => {
     SP.loading = false;
-    if (CURRENT_USER !== user) return;
+    if (CURRENT_USER !== user) { if (CURRENT_USER) spLoadPickData(true); return; }
     const byQid = new Map(((note && note.items) || []).map(it => [String(it.qid), it]));
     SP.rows = (meta || []).map(m => {
       const qid = String(m[0]), extId = m[7] || '', linked = m[8] || '';
@@ -2625,12 +2690,21 @@ function spLoadPickData(force) {
       };
     });
     SP.groupSize = new Map();
-    SP.rows.forEach(r => SP.groupSize.set(r.group, (SP.groupSize.get(r.group) || 0) + 1));
+    SP.byQid = new Map();
+    SP.byGroup = new Map();
+    SP.rows.forEach(r => {
+      SP.groupSize.set(r.group, (SP.groupSize.get(r.group) || 0) + 1);
+      SP.byQid.set(r.qid, r);
+      if (!SP.byGroup.has(r.group)) SP.byGroup.set(r.group, []);
+      SP.byGroup.get(r.group).push(r);
+    });
+    const have = new Set(SP.rows.map(r => r.qid));
+    SP.sel.forEach(q => { if (!have.has(q)) SP.sel.delete(q); });
     SP.loaded = true;
-    spRenderPick();
+    oqRefresh();
   }).catch(err => {
     SP.loading = false;
-    if (list) list.innerHTML = `<tr class="sp-msg"><td colspan="6" style="color:#dc2626;">문항 목록을 불러오지 못했습니다: ${escapeHTML(String(err && err.message || err))}</td></tr>`;
+    if (list) list.innerHTML = `<div class="oq-empty oq-err">문항 목록을 불러오지 못했습니다: ${escapeHTML(String(err && err.message || err))}</div>`;
   });
 }
 
@@ -2642,11 +2716,17 @@ function _spInScope(r) {
   return true;
 }
 function _spHasScope() { return SF.grades.size > 0; }
+function _spScopeRows() { return SP.rows.filter(_spInScope); }
+function _spCount(rows) {
+  const c = { all: rows.length, new: 0, wrong: 0, done: 0 };
+  rows.forEach(r => { if (r.status === 'new') c.new++; else if (r.status === 'wrong') c.wrong++; else c.done++; });
+  return c;
+}
 
 function _spFiltered() {
   const words = SP.q.toLowerCase().split(/\s+/).filter(Boolean);
-  return SP.rows.filter(r => {
-    if (!_spInScope(r)) return false;
+  const base = SP.status === 'sel' ? SP.rows.filter(r => SP.sel.has(r.qid)) : _spScopeRows();
+  return base.filter(r => {
     if (SP.status === 'new' && r.status !== 'new') return false;
     if (SP.status === 'wrong' && r.status !== 'wrong') return false;
     if (SP.status === 'done' && !(r.status === 'done' || r.status === 'fixed')) return false;
@@ -2666,73 +2746,117 @@ function _spSrcCmp(a, b) {
   for (let i = 0; i < ka.length; i++) { if (ka[i] < kb[i]) return -1; if (ka[i] > kb[i]) return 1; }
   return 0;
 }
-
-function spRenderPick() {
-  const list = document.getElementById('spList');
-  if (!list || !SP.loaded) return;
-  document.querySelectorAll('#spStatus button').forEach(b => b.classList.toggle('on', b.dataset.s === SP.status));
-
-  if (!_spHasScope()) {
-    list.innerHTML = `<tr class="sp-msg"><td colspan="6">위에서 <b>학년</b>을 먼저 골라 주십시오.<br><span>난이도·유형도 고르면 함께 걸러집니다.</span></td></tr>`;
-    _spRenderSummary([]);
-    return;
-  }
+function _spSrcKey(r) { return [r.grade, r.year, r.month, r.detail].filter(Boolean).join(' '); }
+function _spSorted() {
   const rows = _spFiltered();
   if (SP.sort === 'source') rows.sort(_spSrcCmp);
   else if (SP.sort === 'diffAsc') rows.sort((a, b) => (_spN(a.difficulty) - _spN(b.difficulty)) || _spSrcCmp(a, b));
   else if (SP.sort === 'diffDesc') rows.sort((a, b) => (_spN(b.difficulty) - _spN(a.difficulty)) || _spSrcCmp(a, b));
   else if (SP.sort === 'type') rows.sort((a, b) => String(a.type).localeCompare(String(b.type)) || _spSrcCmp(a, b));
+  return rows;
+}
 
-  _spRenderSummary(rows);
-  if (!rows.length) {
-    list.innerHTML = `<tr class="sp-msg"><td colspan="6">조건에 맞는 문항이 없습니다.</td></tr>`;
+/* 위 주황 띠: 이번 주 온라인 학습 포인트 막대(첫 화면과 같은 값) · 범위 안 안 푼 문제 수 */
+function oqRenderStrip() {
+  const el = document.getElementById('oqStrip');
+  if (!el) return;
+  const w = window.NP && typeof NP.week === 'function' ? NP.week() : null;
+  let sub = '범위를 고르고 문제를 풀어요', bar = '';
+  if (w && w.on) {
+    const cap = w.cap || 300, got = Math.min(cap, Math.max(0, w.earned || 0));
+    sub = `이번 주 온라인 학습 <b>${got} / ${cap}pt</b>${got >= cap ? ' 🎉' : ''}`;
+    bar = `<i title="이번 주 온라인 학습으로 받은 포인트 (월요일 0시에 새로 시작)"><em style="width:${Math.round(got / cap * 100)}%"></em></i>`;
+  }
+  const n = _spHasScope() && SP.loaded ? _spCount(_spScopeRows()).new : null;
+  el.innerHTML = `<div class="oq-s-ic" aria-hidden="true">📝</div>
+    <div class="oq-s-who"><b>온라인 문제</b><small>${sub}</small>${bar}</div>
+    <div class="oq-s-tot"><b>${n == null ? '—' : n}</b><small>${_spHasScope() ? '안 푼 문제' : '학년을 골라 주세요'}</small></div>`;
+}
+window.oqRenderStrip = oqRenderStrip;
+
+function oqRenderRandom() {
+  const inp = document.getElementById('countInput');
+  const raw = inp ? parseInt(inp.value, 10) : NaN;
+  const n = Number.isFinite(raw) && raw > 0 ? Math.min(100, raw) : 5;
+  document.querySelectorAll('#oqCnt button[data-n]').forEach(b => b.classList.toggle('on', Number(b.dataset.n) === raw));
+  const only = !!(document.getElementById('excludeSolved') || {}).checked;
+  const mix = document.getElementById('oqMix');
+  const c = SP.loaded && _spHasScope() ? _spCount(_spScopeRows()) : null;
+  if (mix) mix.innerHTML = c ? `<div><b>${c.all}</b>범위 안</div><div><b>${c.new}</b>안 푼</div><div class="w"><b>${c.wrong}</b>틀린</div><div class="d"><b>${c.done}</b>맞힌</div>` : '';
+  const info = document.getElementById('oqRandInfo');
+  if (info) info.innerHTML = _spHasScope()
+    ? `📚 <b>${escapeHTML(_sfRangeText())}</b>${c ? ` · ${only ? `안 푼 ${c.new + c.wrong}` : `범위 안 ${c.all}`}문항에서` : ''}`
+    : '위 <b>범위</b>에서 학년을 먼저 골라 주세요';
+  const go = document.getElementById('btnStartWithOptions');
+  if (go) { go.textContent = `▶ ${n}문제 시작`; go.disabled = !_spHasScope(); }
+}
+
+function spRenderPick() {
+  const list = document.getElementById('spList');
+  const stBox = document.getElementById('spStatus');
+  const c = SP.loaded && _spHasScope() ? _spCount(_spScopeRows()) : { all: 0, new: 0, wrong: 0, done: 0 };
+  if (stBox) stBox.innerHTML = [['all', '전체'], ['new', '안 푼'], ['wrong', '틀린'], ['done', '맞힌'], ['sel', '✓ 고른 것']]
+    .map(([k, l]) => `<button type="button" data-s="${k}" class="${SP.status === k ? 'on' : ''}${k === 'sel' ? ' selc' : ''}">${l}<b>${k === 'sel' ? SP.sel.size : c[k]}</b></button>`).join('');
+  if (!list || !SP.loaded) { _spUpdateSel(); return; }
+
+  if (!_spHasScope() && SP.status !== 'sel') {
+    list.innerHTML = `<div class="oq-empty">위 <b>범위</b>에서 학년을 먼저 골라 주십시오.<br><span>난이도·유형도 고르면 함께 걸러집니다.</span></div>`;
     _spUpdateSel();
     return;
   }
-  const label = { new: ['미풀이', 'new'], wrong: ['틀림', 'wrong'], fixed: ['고침', 'fixed'], done: ['맞힘', 'done'] };
+  const rows = _spSorted();
+  if (!rows.length) {
+    list.innerHTML = `<div class="oq-empty">${SP.status === 'sel' ? '아직 고른 문항이 없어요.' : '조건에 맞는 문항이 없습니다.'}</div>`;
+    _spUpdateSel();
+    return;
+  }
+  const label = { new: ['안 푼', 'new'], wrong: ['틀림', 'wrong'], fixed: ['고침', 'fixed'], done: ['맞힘', 'done'] };
+  const grouped = SP.sort === 'source';
   const shown = rows.slice(0, SP_MAX_ROWS);
-  list.innerHTML = shown.map(r => {
+  // 묶음(시험)별 문항 수는 걸러진 전체 기준
+  const groupCount = new Map();
+  if (grouped) rows.forEach(r => { const k = _spSrcKey(r); groupCount.set(k, (groupCount.get(k) || 0) + 1); });
+  const groupAllOn = new Map();
+  if (grouped) rows.forEach(r => { const k = _spSrcKey(r); groupAllOn.set(k, (groupAllOn.get(k) !== false) && SP.sel.has(r.qid)); });
+  let html = '', last = null;
+  shown.forEach(r => {
+    const key = _spSrcKey(r);
+    if (grouped && key !== last) {
+      last = key;
+      html += `<div class="oq-grp"><span>${escapeHTML(key)} · ${groupCount.get(key)}문항</span><button type="button" data-gsel="${escapeAttr(key)}">${groupAllOn.get(key) ? '선택 해제' : '모두 선택'}</button></div>`;
+    }
     const on = SP.sel.has(r.qid);
     const st = label[r.status] || label.new;
     const isSet = (SP.groupSize.get(r.group) || 0) > 1;
-    const src = [r.grade, r.year, r.month, r.detail].filter(Boolean).join(' ');
-    return `<tr class="sp-row${on ? ' selected' : ''}" data-qid="${escapeHTML(r.qid)}">
-      <td class="c-chk"><input type="checkbox" class="sp-check"${on ? ' checked' : ''}></td>
-      <td class="c-src">${escapeHTML(src)}${isSet ? ' <span class="sp-set" title="같은 지문 문항은 함께 선택됩니다">세트</span>' : ''}</td>
-      <td class="c-num">${escapeHTML(String(r.number))}</td>
-      <td class="c-type">${escapeHTML(r.type || '-')}</td>
-      <td class="c-diff"><span class="sp-diff">${escapeHTML(String(r.difficulty || '-'))}</span></td>
-      <td class="c-stat"><span class="sp-st ${st[1]}">${st[0]}</span></td>
-    </tr>`;
-  }).join('') + (rows.length > SP_MAX_ROWS
-    ? `<tr class="sp-msg sp-more"><td colspan="6">${rows.length}문항 중 ${SP_MAX_ROWS}개만 보여 줍니다. 범위를 좁히거나 검색해 주십시오. (랜덤 고르기는 전체에서 고릅니다)</td></tr>` : '');
+    html += `<div class="oq-q${on ? ' on' : ''}" data-qid="${escapeAttr(r.qid)}" role="checkbox" aria-checked="${on}">
+      <span class="oq-ck">${on ? '✓' : ''}</span><span class="oq-n">${escapeHTML(String(r.number))}</span>
+      <span class="oq-mt">${grouped ? '' : `<b>${escapeHTML(key)}</b> · `}${escapeHTML(r.type || '-')}${isSet ? '<span class="oq-set" title="같은 지문 문항은 함께 선택됩니다">세트</span>' : ''}</span>
+      <span class="oq-df" title="난이도">${escapeHTML(String(r.difficulty || '-'))}</span><span class="oq-stt ${st[1]}">${st[0]}</span></div>`;
+  });
+  if (rows.length > SP_MAX_ROWS) html += `<div class="oq-more">${rows.length}문항 중 ${SP_MAX_ROWS}개만 보여 줍니다. 범위를 좁히거나 검색해 주십시오. (랜덤 고르기는 전체에서 고릅니다)</div>`;
+  list.innerHTML = html;
   _spUpdateSel();
 }
 
-function _spRenderSummary(rows) {
-  const box = document.getElementById('spSummary');
-  if (!box) return;
-  if (!rows.length) { box.innerHTML = ''; return; }
-  const c = { new: 0, wrong: 0, done: 0 };
-  rows.forEach(r => { if (r.status === 'new') c.new++; else if (r.status === 'wrong') c.wrong++; else c.done++; });
-  box.innerHTML = `범위 안 <b>${rows.length}</b>문항 · 미풀이 <b>${c.new}</b> · 틀림 <b class="sp-red">${c.wrong}</b> · 맞힘/고침 <b class="sp-green">${c.done}</b>`;
+function oqRefresh() {
+  oqRenderStrip();
+  oqRenderRandom();
+  if (SP.mode === 'pick') spRenderPick();
 }
 
 function _spToggle(qid, on) {
-  const row = SP.rows.find(r => r.qid === qid);
-  const g = row ? row.group : qid;
-  SP.rows.forEach(r => { if (r.group === g || r.qid === qid) { if (on) SP.sel.add(r.qid); else SP.sel.delete(r.qid); } });
+  const row = SP.byQid ? SP.byQid.get(qid) : null;
+  const members = row && SP.byGroup ? (SP.byGroup.get(row.group) || [row]) : [{ qid }];
+  members.forEach(r => { if (on) SP.sel.add(r.qid); else SP.sel.delete(r.qid); });
 }
 
 function _spUpdateSel() {
   const n = SP.sel.size;
   const c = document.getElementById('spSelCount'); if (c) c.textContent = n;
-  const play = document.getElementById('spPlay'); if (play) play.disabled = n === 0;
-  const all = document.getElementById('spCheckAll');
-  if (all) {
-    const vis = Array.from(document.querySelectorAll('#spList tr.sp-row'));
-    all.checked = vis.length > 0 && vis.every(tr => SP.sel.has(tr.dataset.qid));
-  }
+  const u = document.getElementById('oqSelU'); if (u) u.hidden = !n;
+  const play = document.getElementById('spPlay');
+  if (play) { play.disabled = n === 0; play.textContent = n ? `▶ 선택한 ${n}문제 풀기` : '▶ 선택한 문제 풀기'; }
+  const selChip = document.querySelector('#spStatus button[data-s="sel"] b'); if (selChip) selChip.textContent = n;
 }
 
 function spPlaySelected() {
@@ -2754,6 +2878,7 @@ function spPlaySelected() {
         }
         if (!qs || !qs.length) { showCustomAlert('선택한 문항을 불러오지 못했습니다.'); return; }
         SP.sel.clear();
+        if (SP.status === 'sel') SP.status = 'all';
         renderQuestions(qs);
       })
       .withFailureHandler(err => {
@@ -2764,6 +2889,24 @@ function spPlaySelected() {
   };
   if (picked.length > 40) showCustomConfirm(`${picked.length}문항을 한 번에 풉니다. 계속하시겠습니까?`, go);
   else go();
+}
+
+// 지금 보이는 문항에서 n개: 세트는 쪼개지 않고, (켜 두면) 안 푼·틀린 문제가 든 세트를 먼저
+function spPickRandom() {
+  const n = Math.max(1, Math.min(100, parseInt((document.getElementById('spRandN') || {}).value, 10) || 10));
+  const rows = SP.loaded ? _spFiltered() : [];
+  if (!rows.length) { showToast('지금 보이는 문항이 없습니다.', 'error'); return; }
+  const pri = !!(document.getElementById('spPri') || {}).checked;
+  const groups = new Map();
+  rows.forEach(r => { if (!groups.has(r.group)) groups.set(r.group, (SP.byGroup && SP.byGroup.get(r.group)) || [r]); });
+  const keys = Array.from(groups.keys()).map(k => ({
+    k, w: (pri && groups.get(k).some(r => r.status === 'new' || r.status === 'wrong') ? 0 : 1) + Math.random()
+  })).sort((a, b) => a.w - b.w).map(x => x.k);
+  SP.sel.clear();
+  let total = 0, sets = 0;
+  keys.forEach(k => { const g = groups.get(k); if (total + g.length <= n) { g.forEach(r => SP.sel.add(r.qid)); total += g.length; if (g.length > 1) sets++; } });
+  spRenderPick();
+  showToast(total ? `${total}문항을 골랐습니다${sets ? ` (세트 ${sets}개 포함)` : ''}` : `세트가 커서 ${n}문항 안에 넣지 못했습니다.`);
 }
 
 (function bindStudentPick() {
@@ -2785,44 +2928,45 @@ function spPlaySelected() {
   if (sort) sort.addEventListener('change', () => { SP.sort = sort.value; spRenderPick(); });
   const list = document.getElementById('spList');
   if (list) list.addEventListener('click', e => {
-    const tr = e.target.closest('tr.sp-row'); if (!tr) return;
-    const qid = tr.dataset.qid;
-    const on = e.target.classList.contains('sp-check') ? e.target.checked : !SP.sel.has(qid);
+    const gb = e.target.closest('button[data-gsel]');
+    if (gb) {
+      const key = gb.dataset.gsel;
+      const rows = _spFiltered().filter(r => _spSrcKey(r) === key);   // 한 번만 걸러서
+      const allOn = rows.length && rows.every(r => SP.sel.has(r.qid));
+      rows.forEach(r => _spToggle(r.qid, !allOn));
+      spRenderPick();
+      return;
+    }
+    const row = e.target.closest('.oq-q'); if (!row) return;
+    const qid = row.dataset.qid;
+    const on = !SP.sel.has(qid);
     _spToggle(qid, on);
-    list.querySelectorAll('tr.sp-row').forEach(r => {
+    if (on && (SP.groupSize.get((SP.byQid.get(qid) || {}).group) || 0) > 1) showToast('같은 지문 세트 문항을 함께 골랐습니다.');
+    if (SP.status === 'sel') { spRenderPick(); return; }
+    list.querySelectorAll('.oq-q').forEach(r => {
       const s = SP.sel.has(r.dataset.qid);
-      r.classList.toggle('selected', s);
-      const cb = r.querySelector('.sp-check'); if (cb) cb.checked = s;
+      r.classList.toggle('on', s);
+      r.setAttribute('aria-checked', s);
+      const ck = r.querySelector('.oq-ck'); if (ck) ck.textContent = s ? '✓' : '';
     });
+    const allOn = new Map();
+    _spFiltered().forEach(r => { const k = _spSrcKey(r); allOn.set(k, allOn.get(k) !== false && SP.sel.has(r.qid)); });
+    list.querySelectorAll('button[data-gsel]').forEach(b => { b.textContent = allOn.get(b.dataset.gsel) ? '선택 해제' : '모두 선택'; });
     _spUpdateSel();
   });
-  const all = document.getElementById('spCheckAll');
-  if (all) all.addEventListener('change', () => {
-    document.querySelectorAll('#spList tr.sp-row').forEach(tr => _spToggle(tr.dataset.qid, all.checked));
-    spRenderPick();
+  const show = document.getElementById('oqSelShow');
+  if (show) show.addEventListener('click', () => {
+    if (!SP.sel.size) return;
+    SP.status = 'sel'; spRenderPick();
+    const st = document.getElementById('spStatus'); if (st) st.scrollIntoView({ block: 'start', behavior: 'smooth' });
   });
   const clear = document.getElementById('spClear');
   if (clear) clear.addEventListener('click', () => { SP.sel.clear(); spRenderPick(); });
   const rand = document.getElementById('spRandom');
-  if (rand) rand.addEventListener('click', () => {
-    const n = Math.max(1, Math.min(100, parseInt(document.getElementById('spRandN').value, 10) || 10));
-    const rows = _spFiltered();
-    if (!rows.length) { showToast('지금 범위에 문항이 없습니다.', 'error'); return; }
-    // 지문 세트 단위로 섞어서 n문항을 넘지 않게
-    const groups = new Map();
-    rows.forEach(r => { if (!groups.has(r.group)) groups.set(r.group, []); groups.get(r.group).push(r); });
-    const keys = Array.from(groups.keys());
-    for (let i = keys.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [keys[i], keys[j]] = [keys[j], keys[i]]; }
-    SP.sel.clear();
-    let total = 0;
-    keys.forEach(k => { const g = groups.get(k); if (total + g.length <= n) { g.forEach(r => SP.sel.add(r.qid)); total += g.length; } });
-    spRenderPick();
-    showToast(`${total}문항을 골랐습니다.`);
-  });
+  if (rand) rand.addEventListener('click', spPickRandom);
   const play = document.getElementById('spPlay');
   if (play) play.addEventListener('click', spPlaySelected);
 })();
-
 
 /* ===================== OMR 번호 리스트 + 하단 답안 패널 =====================
  * 문항마다 큰 카드 대신 한 줄(번호 · 유형 · 고른 답)로 보여 주고, 번호를 누르면

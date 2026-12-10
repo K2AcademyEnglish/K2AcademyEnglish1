@@ -3563,3 +3563,135 @@ html body #wrongPage.panel button.wn-top-t { width: auto !important; height: aut
 #assignmentPage .asg-tabs button.asg-tab.on { color: #005c82 !important; border-bottom-color: #005c82 !important; background: none !important; box-shadow: none !important; }
 #assignmentPage .asg-n:not(:empty), #assignmentPage .asg-n.done:not(:empty) { min-width: 0; padding: 0; margin-left: 3px; border-radius: 0; background: none; color: inherit; font-size: 12px; font-weight: 700; }
 #assignmentPage .asg-list { border-radius: 14px; }
+
+/* ===================== 온라인 문제: 첫 화면·단어장·오답노트·나의 과제와 같은 모양 (2026-12-10) ===================== */
+#selectPage .oq-strip { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #d97706, #9a3412); color: #fff; text-align: left; }
+#selectPage .oq-s-ic { width: 44px; height: 44px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+#selectPage .oq-s-who { flex: 1; min-width: 0; }
+#selectPage .oq-s-who > b { display: block; font-size: 16px; }
+#selectPage .oq-s-who small { display: block; margin-top: 2px; font-size: 12px; opacity: .92; }
+#selectPage .oq-s-who i { display: block; height: 5px; max-width: 220px; margin-top: 5px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden; }
+#selectPage .oq-s-who em { display: block; height: 100%; background: #fde68a; border-radius: 3px; transition: width .3s; }
+#selectPage .oq-s-tot { text-align: right; flex: none; }
+#selectPage .oq-s-tot b { display: block; font-size: 24px; color: #fde68a; line-height: 1.1; }
+#selectPage .oq-s-tot small { font-size: 11px; opacity: .88; }
+/* 탭 */
+#selectPage .sp-mode-tabs.oq-tabs { display: flex; gap: 0; background: none; padding: 0; border-radius: 0; margin: 10px 0 12px; border-bottom: 2px solid #e5e7eb; }
+html body #selectPage.panel .sp-mode-tabs.oq-tabs button { flex: 1; width: auto !important; height: auto !important; margin: 0 0 -2px !important; padding: 11px 0 !important; border: 0 !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important; background: none !important; color: #9ca3af !important; font-size: 15px !important; font-weight: 800; box-shadow: none !important; }
+html body #selectPage.panel .sp-mode-tabs.oq-tabs button.on { color: #d97706 !important; border-bottom-color: #d97706 !important; }
+/* 카드 */
+#selectPage .oq-card { background: #fff; border: 1px solid #e5e7eb; border-radius: 14px; padding: 12px; margin-bottom: 10px; text-align: left; }
+html body #selectPage.panel button.oq-rh { display: flex; align-items: center; gap: 8px; width: 100% !important; height: auto !important; margin: 0 !important; padding: 2px 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: #111827 !important; font-size: 14px !important; text-align: left; }
+#selectPage .oq-rh b { flex: none; }
+#selectPage .oq-rh .oq-sub { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#selectPage .oq-caret { margin-left: auto; flex: none; font-size: 11.5px; color: #9ca3af; font-weight: 700; }
+#selectPage .oq-fold .oq-rb { display: none; }
+#selectPage .oq-lb { display: flex; align-items: center; gap: 6px; margin: 12px 0 7px; font-size: 13px; }
+#selectPage .oq-card > .oq-lb:first-child { margin-top: 0; }
+#selectPage .oq-lb b { color: #111827; }
+#selectPage .oq-sub { font-size: 12px; font-weight: 700; color: #d97706; }
+#selectPage .oq-hint { font-size: 11.5px; color: #9ca3af; font-weight: 500; }
+#selectPage .oq-hint-b { margin-top: 8px; }
+html body #selectPage.panel button.oq-link { width: auto !important; height: auto !important; margin: 0 0 0 auto !important; padding: 2px 4px !important; border: 0 !important; background: none !important; box-shadow: none !important; color: #6b7280 !important; font-size: 12px !important; font-weight: 700; }
+/* 학년 */
+#selectPage .sf-grades { gap: 5px; }
+html body #selectPage.panel button.sf-grade { border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; background: #fff !important; color: #374151 !important; font-size: 14px !important; font-weight: 800; padding: 9px 0 !important; box-shadow: none !important; }
+html body #selectPage.panel button.sf-grade.on { background: #d97706 !important; border-color: #d97706 !important; color: #fff !important; }
+/* 난이도 */
+#selectPage .oq-dq { display: flex; gap: 5px; margin-bottom: 6px; }
+html body #selectPage.panel .oq-dq button { flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 7px 0 !important; border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; background: #fff !important; color: #374151 !important; font-size: 13px !important; font-weight: 800; box-shadow: none !important; line-height: 1.25; }
+#selectPage .oq-dq button small { display: block; font-size: 10.5px; font-weight: 600; color: #9ca3af; }
+html body #selectPage.panel .oq-dq button.on { border-color: #d97706 !important; background: #fff7ed !important; color: #9a3412 !important; }
+html body #selectPage.panel .oq-dq button.part { border-color: #fdba74 !important; background: #fffbeb !important; }
+#selectPage .oq-diffs { display: grid; grid-template-columns: repeat(15, minmax(0, 1fr)); gap: 3px; }
+html body #selectPage.panel .oq-diffs button.oq-d { width: auto !important; height: auto !important; min-width: 0; margin: 0 !important; padding: 5px 0 !important; border: 1px solid #e5e7eb !important; border-radius: 6px !important; background: #fff !important; color: #4b5563 !important; font-size: 11.5px !important; font-weight: 700; box-shadow: none !important; }
+html body #selectPage.panel .oq-diffs button.oq-d.g2 { border-color: #fde68a !important; }
+html body #selectPage.panel .oq-diffs button.oq-d.g3 { border-color: #fdba74 !important; }
+html body #selectPage.panel .oq-diffs button.oq-d.empty { opacity: .4; }
+html body #selectPage.panel .oq-diffs button.oq-d.on { background: #d97706 !important; border-color: #d97706 !important; color: #fff !important; opacity: 1; }
+/* 유형 칩 */
+#selectPage .oq-types { display: flex; flex-wrap: wrap; gap: 5px; }
+html body #selectPage.panel .oq-types button.oq-t { width: auto !important; height: auto !important; margin: 0 !important; padding: 5px 11px !important; border: 1.5px solid #e5e7eb !important; border-radius: 999px !important; background: #fff !important; color: #374151 !important; font-size: 13px !important; font-weight: 700; box-shadow: none !important; }
+html body #selectPage.panel .oq-types button.oq-t.on { background: #fff7ed !important; border-color: #d97706 !important; color: #9a3412 !important; }
+/* 랜덤: 문제 수 · 스위치 · 범위 안 숫자 */
+#selectPage .oq-cnt { display: flex; gap: 5px; align-items: center; }
+html body #selectPage.panel .oq-cnt button { flex: 1; width: auto !important; height: auto !important; margin: 0 !important; padding: 9px 0 !important; border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; background: #fff !important; color: #374151 !important; font-size: 14px !important; font-weight: 800; box-shadow: none !important; }
+html body #selectPage.panel .oq-cnt button.on { background: #d97706 !important; border-color: #d97706 !important; color: #fff !important; }
+html body #selectPage.panel .oq-cnt #countInput { flex: 0 0 64px; width: 64px !important; height: 40px !important; margin: 0 !important; padding: 0 4px !important; border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; text-align: center; font-size: 15px !important; }
+#selectPage .oq-tg { display: flex; align-items: center; gap: 10px; margin: 12px 0 0; font-size: 14px; font-weight: 700; color: #374151; cursor: pointer; }
+#selectPage .oq-tg input { position: absolute; opacity: 0; width: 1px !important; height: 1px !important; margin: 0 !important; pointer-events: none; }
+#selectPage .oq-sw { width: 42px; height: 24px; border-radius: 12px; background: #d1d5db; position: relative; flex: none; transition: background .2s; }
+#selectPage .oq-sw::after { content: ''; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; transition: left .2s; box-shadow: 0 1px 2px rgba(0,0,0,.2); }
+#selectPage .oq-tg input:checked + .oq-sw { background: #d97706; }
+#selectPage .oq-tg input:checked + .oq-sw::after { left: 21px; }
+#selectPage .oq-tg input:focus-visible + .oq-sw { outline: 2px solid #fdba74; outline-offset: 2px; }
+#selectPage .oq-tg small { display: block; font-size: 11.5px; color: #9ca3af; font-weight: 500; }
+#selectPage .oq-mix { display: flex; gap: 6px; margin-top: 10px; }
+#selectPage .oq-mix:empty { display: none; }
+#selectPage .oq-mix div { flex: 1; text-align: center; border-radius: 10px; padding: 7px 0; font-size: 11.5px; color: #6b7280; background: #f8fafc; }
+#selectPage .oq-mix div b { display: block; font-size: 16px; color: #111827; }
+#selectPage .oq-mix .w b { color: #dc2626; }
+#selectPage .oq-mix .d b { color: #059669; }
+/* 아래에 떠 있는 시작·선택 줄 */
+#selectPage .oq-dock { position: sticky; bottom: 0; z-index: 20; margin: 10px -4px 0; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.97); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-top: 1px solid #e5e7eb; border-radius: 14px 14px 0 0; box-shadow: 0 -6px 16px rgba(15,23,42,.06); text-align: left; }
+#selectPage .oq-info { font-size: 12.5px; color: #6b7280; margin-bottom: 7px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#selectPage .oq-info b { color: #111827; }
+html body #selectPage.panel button.oq-go { display: block; width: 100% !important; height: auto !important; margin: 0 !important; padding: 13px 0 !important; border: 0 !important; border-radius: 12px !important; background: #d97706 !important; color: #fff !important; font-size: 15.5px !important; font-weight: 800; box-shadow: 0 4px 12px rgba(217,119,6,.3) !important; }
+html body #selectPage.panel button.oq-go:hover:not(:disabled) { background: #b45309 !important; }
+html body #selectPage.panel button.oq-go:disabled { opacity: .45; box-shadow: none !important; cursor: default; }
+#selectPage .oq-row { display: flex; gap: 6px; align-items: center; margin-bottom: 7px; }
+#selectPage .oq-sel { flex: 1; min-width: 0; font-size: 13.5px; color: #374151; cursor: pointer; white-space: nowrap; }
+#selectPage .oq-sel b { color: #d97706; font-size: 16px; }
+#selectPage .oq-sel u { font-size: 12px; color: #d97706; font-weight: 700; }
+html body #selectPage.panel .oq-row #spRandN { flex: 0 0 48px; width: 48px !important; height: 34px !important; margin: 0 !important; padding: 0 4px !important; border: 1px solid #d1d5db !important; border-radius: 8px !important; text-align: center; font-size: 14px !important; }
+html body #selectPage.panel button.oq-ghost { flex: none; width: auto !important; height: 34px !important; margin: 0 !important; padding: 0 10px !important; border: 1px solid #d1d5db !important; border-radius: 8px !important; background: #fff !important; color: #374151 !important; font-size: 12.5px !important; font-weight: 700; box-shadow: none !important; }
+#selectPage .oq-tg-s { margin: 0 0 8px; font-size: 12.5px; color: #4b5563; }
+#selectPage .oq-tg-s .oq-sw { width: 34px; height: 20px; }
+#selectPage .oq-tg-s .oq-sw::after { width: 14px; height: 14px; }
+#selectPage .oq-tg-s input:checked + .oq-sw::after { left: 17px; }
+/* 골라서: 상태 칩 · 검색 · 목록 */
+#selectPage .sp-pick { border: 0; border-radius: 0; overflow: visible; background: none; }
+#selectPage .oq-st { display: flex; gap: 5px; margin-bottom: 8px; overflow-x: auto; scrollbar-width: none; }
+html body #selectPage.panel .oq-st button { flex: none; width: auto !important; height: auto !important; margin: 0 !important; padding: 6px 11px !important; border: 1.5px solid #e5e7eb !important; border-radius: 999px !important; background: #fff !important; color: #4b5563 !important; font-size: 12.5px !important; font-weight: 700; box-shadow: none !important; }
+#selectPage .oq-st button b { font-size: 11.5px; margin-left: 3px; color: #9ca3af; }
+html body #selectPage.panel .oq-st button.on { background: #1f2937 !important; border-color: #1f2937 !important; color: #fff !important; }
+#selectPage .oq-st button.on b { color: #fde68a; }
+html body #selectPage.panel .oq-st button.selc { border-color: #fdba74 !important; color: #9a3412 !important; }
+html body #selectPage.panel .oq-st button.selc.on { background: #d97706 !important; border-color: #d97706 !important; color: #fff !important; }
+#selectPage .oq-st button.selc.on b { color: #fff; }
+#selectPage .oq-tools { display: flex; gap: 6px; margin-bottom: 8px; }
+html body #selectPage.panel .oq-tools #spSearch { flex: 1; min-width: 0; width: auto !important; height: 40px !important; margin: 0 !important; padding: 0 10px !important; border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; font-size: 15px !important; }
+html body #selectPage.panel .oq-tools #spSort { flex: none; width: auto !important; height: 40px !important; margin: 0 !important; padding: 0 6px !important; border: 1.5px solid #e5e7eb !important; border-radius: 10px !important; font-size: 13px !important; background: #fff; }
+#selectPage .oq-list { background: #fff; border: 1px solid #e5e7eb; border-radius: 12px; overflow: hidden; text-align: left; }
+#selectPage .oq-grp { display: flex; justify-content: space-between; align-items: center; padding: 6px 12px; background: #f8fafc; border-top: 1px solid #f1f5f9; font-size: 11.5px; font-weight: 800; color: #6b7280; }
+#selectPage .oq-grp:first-child { border-top: none; }
+html body #selectPage.panel .oq-grp button { width: auto !important; height: auto !important; margin: 0 !important; padding: 2px 0 !important; border: 0 !important; background: none !important; box-shadow: none !important; color: #d97706 !important; font-size: 11.5px !important; font-weight: 800; }
+#selectPage .oq-q { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-top: 1px solid #f1f5f9; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#selectPage .oq-q:hover { background: #fffbf5; }
+#selectPage .oq-q.on { background: #fff7ed; }
+#selectPage .oq-ck { width: 22px; height: 22px; flex: none; border-radius: 7px; border: 2px solid #d1d5db; display: flex; align-items: center; justify-content: center; font-size: 13px; color: #fff; font-weight: 900; }
+#selectPage .oq-q.on .oq-ck { background: #d97706; border-color: #d97706; }
+#selectPage .oq-n { min-width: 34px; font-weight: 800; font-size: 15px; color: #111827; }
+#selectPage .oq-mt { flex: 1; min-width: 0; font-size: 12.5px; color: #6b7280; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#selectPage .oq-mt b { color: #374151; font-weight: 700; }
+#selectPage .oq-set { font-size: 10.5px; font-weight: 800; color: #7c3aed; background: #ede9fe; border-radius: 5px; padding: 1px 5px; margin-left: 4px; }
+#selectPage .oq-df { flex: none; font-size: 11px; font-weight: 800; border-radius: 6px; padding: 2px 6px; background: #fef3c7; color: #92400e; }
+#selectPage .oq-stt { flex: none; font-size: 11px; font-weight: 800; border-radius: 7px; padding: 3px 7px; }
+#selectPage .oq-stt.new { background: #f1f5f9; color: #64748b; }
+#selectPage .oq-stt.wrong { background: #fee2e2; color: #b91c1c; }
+#selectPage .oq-stt.done { background: #dcfce7; color: #15803d; }
+#selectPage .oq-stt.fixed { background: #e0f2fe; color: #0369a1; }
+#selectPage .oq-empty { padding: 30px 12px; text-align: center; color: #6b7280; font-size: 14px; line-height: 1.7; }
+#selectPage .oq-empty span { font-size: 12px; color: #9ca3af; }
+#selectPage .oq-err { color: #dc2626; }
+#selectPage .oq-more { padding: 10px 12px; text-align: center; font-size: 12px; color: #92400e; background: #fffbeb; }
+@media screen and (max-width: 720px) {
+  #selectPage .oq-diffs { grid-template-columns: repeat(8, minmax(0, 1fr)); }
+  html body #selectPage.panel .oq-diffs button.oq-d { padding: 7px 0 !important; font-size: 12.5px !important; }
+}
+html body #selectPage.panel .sf-grades { display: grid !important; grid-template-columns: repeat(6, minmax(0, 1fr)) !important; gap: 5px !important; }
+html body #selectPage.panel button.sf-grade { min-width: 0; }
+@media screen and (max-width: 720px) {
+  html body #selectPage.panel .oq-st button { flex: 1 1 auto; padding: 6px 7px !important; font-size: 12px !important; }
+  #selectPage .oq-st button b { margin-left: 2px; }
+}

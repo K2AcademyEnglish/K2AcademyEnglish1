@@ -469,7 +469,7 @@ document.addEventListener('click', e => {
 /* ---------- 아래 검색 칸: 찾기 + 바로 추가 (학생) ----------
  * 영어: 내 단어장에 똑같은 단어가 없으면 새 단어 카드 → 학원 사전, 없으면 서버(네이버·구글)로 뜻 자동
  * 한글: 내 단어장에서 뜻이 들어간 단어를 걸러 보여 주고, 위에 그 뜻의 영어 단어 추천(학원 사전 + 서버 번역) */
-const SVN = { seq: 0, card: null, timer: null };
+const SVN = { seq: 0, card: null, timer: null, src: '' };   // src: 지금 카드를 만든 검색어
 function svDockSetup() {
   const dock = document.getElementById('svDock');
   const input = document.getElementById('vocabSearchInput');
@@ -481,7 +481,7 @@ function svDockSetup() {
   if (on && input.parentNode !== slot) { slot.insertBefore(input, slot.firstChild); input.placeholder = '🔍 찾거나, 새 단어를 쳐서 바로 추가'; input.setAttribute('enterkeyhint', 'done'); }
   if (!on && input.parentNode !== bar) { bar.insertBefore(input, bar.firstChild); input.placeholder = '🔍 단어 또는 뜻 검색'; svNewClear(); }
 }
-function svNewClear() { SVN.seq++; SVN.card = null; const n = document.getElementById('svNew'); if (n) n.innerHTML = ''; }
+function svNewClear() { SVN.seq++; SVN.card = null; SVN.src = ''; const n = document.getElementById('svNew'); if (n) n.innerHTML = ''; }
 const _svIsKo = s => /[ㄱ-ㅎ가-힣]/.test(s);
 function _svHas(w) { return !!_vpFindItem(w); }
 function svLookup(raw) {
@@ -490,10 +490,12 @@ function svLookup(raw) {
   const clr = document.getElementById('svDockClear'); if (clr) clr.hidden = !raw;
   if (!SV.on || AV.on) return;
   if (!q) { svNewClear(); return; }
+  if (q !== SVN.src) SVN.seq++;   // 늦게 도착하는 예전 검색 결과는 버림
   SVN.timer = setTimeout(() => _svLookupRun(q), _svIsKo(q) ? 450 : 350);
 }
 async function _svLookupRun(q) {
   const seq = ++SVN.seq;
+  SVN.src = q;
   const live = () => seq === SVN.seq;
   if (_svIsKo(q)) {
     SVN.card = { kind: 'ko', q, loading: true }; svNewRender();
@@ -579,6 +581,10 @@ function _svSaved(r) {
 function svNewSave() {
   const c = SVN.card;
   if (!c || c.kind !== 'en' || c.loading) return;
+  // 카드가 나온 뒤 검색 칸 글자를 바꿨으면(찾기 대기 중) 예전 단어를 저장하지 않고 바로 다시 찾음
+  const inp = document.getElementById('vocabSearchInput');
+  const cur = inp ? String(inp.value || '').trim() : SVN.src;
+  if (cur && cur !== SVN.src) { clearTimeout(SVN.timer); _svLookupRun(cur); return; }
   const m = _svCardMeaning();
   if (!m) { showToast('뜻을 적어 주세요.', 'info'); return; }
   const r = vocabQuickSave(c.q, m);
@@ -599,7 +605,7 @@ async function svNewAddSuggested(btn) {
   const r0 = await vocabSuggest(w);
   const ms = (r0 && r0.meanings) || [];
   if (!ms.length) { showToast(`'${escapeHTML(w)}' 뜻을 찾지 못했어요. 검색 칸에서 뜻을 직접 적어 넣어 주세요.`, 'info'); btn.disabled = false; btn.textContent = '+ 넣기'; return; }
-  const r = vocabQuickSave(w, ms.slice(0, 3).join(', '));
+  const r = vocabQuickSave((r0 && r0.word) || w, ms.slice(0, 3).join(', '));
   if (!r.ok) { showToast(r.msg, 'error'); btn.disabled = false; btn.textContent = '+ 넣기'; return; }
   _svSaved(r);
   svNewRender();
@@ -659,6 +665,15 @@ function initAdminVocabMode() {
   
   SV.on = !!(CURRENT_USER && CURRENT_USER.role !== 'manager');
   avSetMode(!!(CURRENT_USER && CURRENT_USER.role === 'manager'));
+  const who = CURRENT_USER ? CURRENT_USER.id : '';
+  if (SV.user !== who) {
+    SV.user = who;
+    clearTimeout(SVN.timer); svNewClear(); SV.tab = 'words';
+    const si = document.getElementById('vocabSearchInput'); if (si) si.value = '';
+    const clr = document.getElementById('svDockClear'); if (clr) clr.hidden = true;
+    if (typeof VP !== 'undefined') VP.query = '';
+  }
+  svDockSetup();
   if (CURRENT_USER && CURRENT_USER.role === 'manager') {
     if (bar) bar.style.display = 'none';   // 학생 고르기는 왼쪽 목록에서 (드롭다운은 상태 보관용으로만 둡니다)
     // 관리자도 단어를 직접 추가/수정할 수 있도록 단어 추가 섹션 노출
