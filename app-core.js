@@ -350,7 +350,8 @@ function touchSession() {
 // Enter 키: ID 칸(nextId 있음)에서는 PIN 칸으로 넘어가고, PIN 칸에서는 로그인합니다.
 // 한글 입력 중에는 Enter가 '글자 조합 끝내기'로 먼저 쓰여 keydown이 무시되거나 두 번 오는 경우가 있어,
 // 조합 중이 아닌 keydown 또는 keyup 중 먼저 오는 쪽으로 한 번만 처리합니다.
-function bindEnterLogin(id, nextId) {
+// altId: nextId 칸이 숨어 있을 때 대신 갈 칸(휴대폰 머리줄은 PIN 칸이 숨어 있어 첫 화면 PIN 칸으로 감)
+function bindEnterLogin(id, nextId, altId) {
   const el = document.getElementById(id);
   if (!el) return;
   el.setAttribute('enterkeyhint', nextId ? 'next' : 'go');   // 휴대폰 키보드의 Enter 키를 '다음' / '이동'으로 표시
@@ -359,8 +360,18 @@ function bindEnterLogin(id, nextId) {
   const fire = () => {
     if (Date.now() - firedAt < 600) return;
     firedAt = Date.now();
-    const next = nextId && document.getElementById(nextId);
-    if (next && next.offsetParent !== null) { next.focus(); return; }   // PIN 칸이 보이면 그리로 이동
+    const shown = x => { const n = x && document.getElementById(x); return (n && n.offsetParent !== null) ? n : null; };
+    const next = shown(nextId) || shown(altId);
+    if (next) {
+      // 머리줄 ID → 첫 화면 PIN 칸으로 갈 때는 ID도 첫 화면 칸으로 옮겨, 로그인할 때 같은 쪽 값을 쓰게 합니다.
+      if (next.id === 'userPinInput' && id === 'headerUsername') {
+        const main = document.getElementById('userIdInput');
+        if (main) main.value = el.value;
+        el.value = '';
+      }
+      next.focus();
+      return;
+    }
     startQuizEntry();
   };
   el.addEventListener('keydown', e => {
@@ -385,7 +396,9 @@ function startQuizEntry(){
   if(!inputId){ showCustomAlert('ID를 입력하십시오.'); return; }
   // ID를 적은 쪽(머리줄 / 첫 화면)의 PIN 칸. 비어 있으면 서버가 PIN(관리자는 비밀번호) 창을 띄우게 합니다.
   const pinEl = document.getElementById(headerId ? 'headerPin' : 'userPinInput');
-  const typedPin = pinEl ? pinEl.value.trim() : '';
+  const otherPin = document.getElementById(headerId ? 'userPinInput' : 'headerPin');
+  // 같은 쪽 PIN 칸이 비었으면 다른 쪽 칸에 적은 PIN을 씁니다(휴대폰은 머리줄 PIN 칸이 숨어 있음).
+  const typedPin = (pinEl && pinEl.value.trim()) || (otherPin && otherPin.value.trim()) || '';
   const clearPinInputs = () => ['userPinInput', 'headerPin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   // register: 만들기 창(두 번 입력)에서 온 값만 처음 등록에 씁니다. boot: 학생 첫 화면 데이터도 같이 받기.
   const loginOpts = register => ({ boot: true, register: !!register });
@@ -558,7 +571,7 @@ function initUI(){
   bindEnterLogin('userIdInput', 'userPinInput');
   
   on('btnHeaderLogin', 'click', startQuizEntry);
-  bindEnterLogin('headerUsername', 'headerPin');
+  bindEnterLogin('headerUsername', 'headerPin', 'userPinInput');
   bindEnterLogin('headerPin');
   bindEnterLogin('userPinInput');
   on('btnGoStart', 'click', () => { swrClearAll(); goStart(); });

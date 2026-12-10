@@ -18,7 +18,10 @@ button{margin-top:16px;padding:10px 20px;border:0;border-radius:10px;background:
 self.addEventListener('fetch', e => {
   const req = e.request;
   if (req.mode !== 'navigate') return;          // 화면 이동만 다룸 (서버 요청·이미지 등은 손대지 않음)
-  e.respondWith(fetch(req).catch(() => new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
+  // 첫 화면(index.html)은 브라우저가 기억해 둔 것 대신 항상 서버에 '바뀌었는지' 물어봅니다(no-cache).
+  // 그래야 ?v= 를 올린 새 파일을 앱에서도 바로 받습니다. (바뀌지 않았으면 서버가 짧게 '그대로'라고만 답해 빠릅니다)
+  const fresh = req.method === 'GET' ? fetch(req.url, { cache: 'no-cache', credentials: 'same-origin' }).catch(() => fetch(req)) : fetch(req);
+  e.respondWith(fresh.catch(() => new Response(OFFLINE_HTML, { headers: { 'Content-Type': 'text/html; charset=utf-8' } })));
 });
 
 /* ---------- 휴대폰 알림(푸시) ----------
