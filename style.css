@@ -3161,3 +3161,86 @@ tr.mk-pv-row td { padding: 0 !important; background: #f8fafc; border-bottom: 1px
 #qbankPage .qb-title { display: none !important; }
 #studentsPage .stm-head h2 { display: none !important; }
 #studentsPage .stm-head { justify-content: flex-end !important; }
+
+/* =====================================================================
+   관리자 화면 통일 (2026-12-10) — 배부기록 · 단어장조회 · 학생관리 기준
+   흰 화면 + 테두리 카드(#e2e8f0, 둥글기 12px) · 기본 버튼 #0a7bb0 · 회색 알약 토글
+   · 밝은 머리줄(진한 남색 띠 없음)
+   ===================================================================== */
+/* ---------- 주간평가 ---------- */
+html body #weeklyMakerPage.panel { background: #fff !important; padding: 18px 20px 28px !important; }
+#weeklyMakerPage .wk-card { border: 1px solid #e2e8f0 !important; border-radius: 12px; box-shadow: none !important; }
+#weeklyMakerPage .wk-step { color: #0f172a !important; font-size: 15px; }
+#weeklyMakerPage .wk-num { background: #e0f2fe !important; color: #0369a1 !important; font-weight: 800; }
+#weeklyMakerPage .grade-tab.active { color: #0a7bb0 !important; border-bottom-color: #0a7bb0 !important; background: transparent !important; }
+#weeklyMakerPage .wk-table thead th { background: #f8fafc !important; color: #475569 !important; font-size: 12px; }
+html body #weeklyMakerPage button.wk-auto-btn { background: #0a7bb0 !important; border-radius: 8px !important; box-shadow: none !important; font-size: 15px; }
+html body #weeklyMakerPage button.wk-auto-btn:hover { background: #005c82 !important; }
+#weeklyMakerPage .wk-paper { border: 1px solid #e2e8f0 !important; box-shadow: none !important; }
+#weeklyMakerPage .wk-paper-head { background: #fff !important; color: #0f172a !important; border-bottom: 1px solid #e2e8f0; }
+#weeklyMakerPage .wk-paper-title > b { font-size: 16px; color: #0f172a; }
+#weeklyMakerPage .wk-paper-head .wk-count { background: #f1f5f9; color: #475569; }
+#weeklyMakerPage .wk-paper-head #weeklyTitleInput { background: #fff !important; border: 1px solid #d1d5db !important; color: #0f172a !important; border-radius: 8px; }
+#weeklyMakerPage .wk-paper-head #weeklyTitleInput::placeholder { color: #94a3b8 !important; }
+#weeklyMakerPage .wk-paper-order { color: #64748b; }
+#weeklyMakerPage .wk-paper-body { background: #fff !important; }
+#weeklyMakerPage .wk-paper-foot { border-top: 1px solid #e2e8f0 !important; }
+html body #weeklyMakerPage #btnSubmitWeeklyFinal { background: #0a7bb0 !important; border-radius: 8px !important; box-shadow: none !important; }
+html body #weeklyMakerPage #btnSubmitWeeklyFinal:hover { background: #005c82 !important; }
+
+/* ---------- 순서·보기 토글: 배부기록의 회색 알약 모양으로 ---------- */
+#weeklyMakerPage .wk-paper-order, #createFooter .mc-ord { display: inline-flex !important; align-items: center; gap: 2px !important; align-self: flex-start; background: #f1f5f9; border-radius: 9px; padding: 3px 3px 3px 10px !important; border: 0 !important; font-size: 12px; color: #64748b; }
+#createFooter.maker-cart > .mc-pane > .mc-ord { margin: 8px 12px; }
+html body #weeklyMakerPage.panel button.wk-ord, html body #createFooter .mc-ord button { margin: 0 !important; padding: 5px 10px !important; border: 0 !important; border-radius: 7px !important; background: transparent !important; color: #475569 !important; font-size: 12.5px !important; font-weight: 700; box-shadow: none !important; }
+html body #weeklyMakerPage.panel button.wk-ord.on, html body #createFooter .mc-ord button.on { background: #fff !important; color: #003755 !important; box-shadow: 0 1px 3px rgba(15,23,42,.14) !important; }
+#createFooter .mc-ord-l { margin-right: 4px; }
+#qbankPage .qb-seg { background: #f1f5f9; border: 0 !important; border-radius: 9px; padding: 3px; gap: 2px; }
+html body #qbankPage button.qb-seg-btn { border: 0 !important; border-radius: 7px !important; background: transparent !important; color: #475569 !important; font-weight: 700; }
+html body #qbankPage button.qb-seg-btn.active { background: #fff !important; color: #003755 !important; box-shadow: 0 1px 3px rgba(15,23,42,.14) !important; }
+#qbankPage .qb-imp-tabs { background: none; padding: 0; }
+
+/* ---------- 문제은행 ---------- */
+html body #qbankPage button.qb-btn.qb-btn-primary { background: #0a7bb0 !important; border-color: #0a7bb0 !important; }
+html body #qbankPage button.qb-btn.qb-btn-primary:hover:not(:disabled) { background: #005c82 !important; border-color: #005c82 !important; }
+#qbankPage .qb-side, #qbankPage .qb-main, #qbankPage .qb-prev { border-color: #e2e8f0 !important; border-radius: 12px !important; box-shadow: none !important; }
+
+/* ---------- 과제출제: 세 칸을 테두리 카드로 ---------- */
+@media screen and (min-width: 721px) {
+  body.admin-create-mode #adminMakerPage { background: #fff !important; }
+  body.admin-create-mode .maker-container { gap: 14px; padding: 14px 20px 18px; box-sizing: border-box; background: #fff; }
+  body.admin-create-mode .maker-sidebar { background: #fff !important; border: 1px solid #e2e8f0 !important; border-radius: 12px; padding: 14px !important; width: 270px; min-width: 270px; }
+  body.admin-create-mode .maker-content { border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; }
+  body.admin-create-mode #createFooter.maker-cart { border: 1px solid #e2e8f0 !important; border-radius: 12px; box-shadow: none !important; width: 320px; flex: 0 0 320px; }
+}
+@media screen and (min-width: 721px) and (max-width: 1100px) {
+  body.admin-create-mode .maker-container { gap: 10px; padding: 10px 12px 12px; }
+  body.admin-create-mode .maker-sidebar { width: 230px; min-width: 230px; }
+  body.admin-create-mode #createFooter.maker-cart { width: 260px; flex-basis: 260px; }
+}
+.maker-sidebar .mk-side-head h2 { font-size: 15px !important; color: #0f172a; }
+#invTable thead th { background: #f8fafc !important; color: #475569 !important; font-size: 12px !important; }
+.mk-btn-add { background: #0a7bb0 !important; }
+.mk-btn-add:hover { background: #005c82 !important; }
+/* 나갈 과제지: 밝은 머리줄 */
+#createFooter.maker-cart { box-shadow: none; }
+#createFooter.maker-cart > .mc-ph { background: #fff !important; color: #0f172a !important; border-bottom: 1px solid #e2e8f0; border-radius: 12px 12px 0 0; }
+.mc-ph-t { font-size: 15px !important; color: #0f172a; }
+.mc-ph #cartCountDisplay { color: #0a7bb0 !important; }
+.mc-ph .cart-diff-sum { color: #64748b !important; }
+.mc-ph .cart-diff-sum b { color: #0f172a !important; }
+#createFooter .mc-ph-btn { border: 1px solid #d1d5db !important; color: #1f2937 !important; background: #fff !important; font-weight: 600; }
+#createFooter .mc-ph-btn:hover, #createFooter .mc-ph-btn.on { background: #f1f5f9 !important; color: #003755 !important; }
+#createFooter .mc-ph #customTitleInput { border: 1px solid #d1d5db !important; height: 36px; }
+#createFooter.maker-cart > .mc-foot { border-radius: 0 0 12px 12px; }
+.mc-submit { background: #0a7bb0 !important; border-radius: 8px !important; height: 42px !important; }
+.mc-submit:hover { background: #005c82 !important; }
+.mc-ph-row { flex-wrap: wrap; row-gap: 2px; }
+.mc-ph .cart-diff-sum { order: 5; flex-basis: 100%; }
+.mc-ph .cart-diff-sum:empty { display: none; }
+#weeklyMakerPage .wk-paper #weeklySummary:empty { display: none; }
+/* qbank.css가 뒤에 읽히므로 한 단계 더 구체적으로 */
+html body #qbankPage .qb-seg { background: #f1f5f9 !important; border: 0 !important; border-radius: 9px !important; padding: 3px !important; gap: 2px; overflow: visible !important; }
+html body #qbankPage .qb-seg button.qb-seg-btn { border: 0 !important; border-radius: 7px !important; background: transparent !important; color: #475569 !important; font-weight: 700; }
+html body #qbankPage .qb-seg button.qb-seg-btn.active { background: #fff !important; color: #003755 !important; box-shadow: 0 1px 3px rgba(15,23,42,.14) !important; }
+html body #qbankPage .qb-top button.qb-btn.qb-btn-primary, html body #qbankPage button.qb-btn.qb-btn-primary.qb-btn-primary { background: #0a7bb0 !important; border-color: #0a7bb0 !important; color: #fff !important; }
+html body #qbankPage .qb-layout > .qb-side, html body #qbankPage .qb-layout > .qb-main, html body #qbankPage .qb-layout > .qb-prev { border: 1px solid #e2e8f0 !important; border-radius: 12px !important; box-shadow: none !important; }
