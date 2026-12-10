@@ -110,6 +110,7 @@ function refreshHeaderAuth(){
   if (window.NP) NP.onAuthChange();
   // 휴대폰 알림(push.js): 로그인·로그아웃에 맞춰 이 기기 등록/해제
   if (window.K2Push) K2Push.onAuthChange();
+  if (window.K2Settings) K2Settings.onAuthChange();
 }
 
 function goStart(){

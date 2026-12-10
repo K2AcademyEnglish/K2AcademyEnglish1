@@ -3275,3 +3275,24 @@ html body #k2PushPanel button.k2pp-btn.off { background: #fff !important; color:
 .k2-push-panel .k2pp-text small.k2pp-diag { font-size: 11.5px; color: #94a3b8; }
 html body #k2PushPanel button.k2pp-btn.wait, html body #k2PushPanel button.k2pp-btn:disabled,
 html body #studentMainPage .k2-push-bar button.k2-push-on:disabled { background: #cbd5e1 !important; color: #475569 !important; border: 0 !important; cursor: wait !important; }
+
+/* ===== ⚙️ 설정 창 (settings.js) ===== */
+/* 모바일 공통 버튼 규칙(button:not(#btnMobileMenu)…)보다 우선하도록 ID를 두 번 씁니다 */
+#btnSettings#btnSettings { width: 34px !important; height: 34px !important; min-width: 34px !important; font-size: 16px !important; padding: 0 !important; border-radius: 50% !important; margin-left: 4px; }
+@media (max-width: 640px) { #btnSettings#btnSettings { width: 30px !important; height: 30px !important; min-width: 30px !important; font-size: 15px !important; } }
+.k2set-modal { height: auto; max-height: 88vh; max-width: 520px; }
+.k2set-sec { border: 1px solid #e5e7eb; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; background: #fff; }
+.k2set-sec h4 { margin: 0 0 8px; font-size: 14px; font-weight: 800; color: #0f172a; }
+.k2set-sec .k2-push-panel { margin: 0; }
+.k2set-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; font-size: 14px; color: #334155; }
+.k2set-row[hidden] { display: none; }
+.k2set-row b { color: #0f172a; }
+.k2set-hint { margin: 4px 0 0; font-size: 12px; color: #94a3b8; line-height: 1.5; }
+.k2set-ver { margin: 4px 2px 0; font-size: 11.5px; color: #94a3b8; line-height: 1.6; }
+.k2set-pin { margin-top: 6px; border-top: 1px dashed #e5e7eb; padding-top: 8px; }
+.k2set-pin summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #005c82; padding: 4px 0; }
+.k2set-pin input { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px 12px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 8px; }
+#k2SetOverlay #k2SetBody button.k2set-btn { flex-shrink: 0; width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 8px 14px !important; font-size: 13.5px !important; font-weight: 700; border-radius: 8px !important; background: #fff !important; color: #475569 !important; border: 1px solid #cbd5e1 !important; cursor: pointer; white-space: nowrap; }
+#k2SetOverlay #k2SetBody button.k2set-btn.primary { background: #005c82 !important; color: #fff !important; border: 0 !important; }
+#k2SetOverlay #k2SetBody .k2set-pin button.k2set-btn { display: block; width: 100% !important; margin-top: 4px !important; padding: 11px !important; }
+#k2SetOverlay #k2SetBody button.k2set-btn:disabled { background: #cbd5e1 !important; color: #475569 !important; cursor: wait; }

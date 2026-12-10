@@ -332,5 +332,5 @@
     });
   }
 
-  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync, lastError: () => S.err, panelHTML: panelHTML };
+  window.K2Push = { onAuthChange: onAuthChange, enable: enable, sync: sync, lastError: () => S.err, panelHTML: panelHTML, diag: () => diagText() };
 })();

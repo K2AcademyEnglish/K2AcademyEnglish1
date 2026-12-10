@@ -57,6 +57,8 @@ const PUBLIC_API_ = new Set([
   'getTarotStatus', 'drawTarot',
   // 휴대폰 알림(푸시): 설정값(공개) · 이 기기 등록/해제 (학생)
   'getPushConfig', 'pushRegister', 'pushUnregister',
+  // 설정: 내 PIN 바꾸기 (학생)
+  'changeMyPin',
   // 알림 · 포인트 · 교환권 (관리자: 비밀번호 인증 필요)
   'adminGetPoints', 'adminPointsBadge', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
@@ -100,7 +102,8 @@ const STUDENT_API_ = {
   logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
   getTarotStatus: _ARG0_, drawTarot: _ARG0_,
-  pushRegister: _ARG0_, pushUnregister: _ARG0_
+  pushRegister: _ARG0_, pushUnregister: _ARG0_,
+  changeMyPin: _ARG0_
 };
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
 const LOGIN_API_ = new Set([
@@ -3729,6 +3732,40 @@ function _studentLogin_(sheet, rowNum, id, pinInput, opts) {
   }
   cache.remove(failKey);
   return { token: _studentToken_(id, stored) };
+}
+
+// [학생 설정] 내 PIN 바꾸기: 지금 PIN을 확인한 뒤 새 PIN으로 바꿉니다.
+// PIN이 바뀌면 로그인 인증값도 바뀌므로, 새 인증값(token)을 돌려줘 이 기기는 로그인이 유지되고 다른 기기는 다시 로그인하게 됩니다.
+function changeMyPin(user, oldPin, newPin) {
+  const id = _npUserId_(user);
+  const oldP = String(oldPin == null ? '' : oldPin).trim(), newP = String(newPin == null ? '' : newPin).trim();
+  if (!id) throw new Error('로그인 정보가 없습니다.');
+  if (!STUDENT_PIN_RE.test(newP)) throw new Error('새 PIN은 숫자 4~6자리입니다.');
+  if (oldP === newP) throw new Error('지금 PIN과 새 PIN이 같습니다.');
+  const cache = CacheService.getScriptCache();
+  const failKey = 'K2_PINFAIL_' + id;
+  const fails = Number(cache.get(failKey) || 0);
+  if (fails >= 5) throw new Error('PIN을 여러 번 틀렸습니다. 10분 뒤에 다시 시도하거나 선생님께 말씀해 주십시오.');
+  return _withLock_(() => {
+    const sh = _stMemberSheet_();
+    const col = _stPinCol_(sh, false);
+    const last = sh.getLastRow();
+    if (!col || last < 2) throw new Error('PIN 정보를 찾을 수 없습니다.');
+    const rows = sh.getRange(2, 1, last - 1, 3).getDisplayValues();
+    const idx = rows.findIndex(r => String(r[0] || '').trim() === id);
+    if (idx < 0) throw new Error('학생 정보를 찾을 수 없습니다.');
+    if (_stRole_(rows[idx][2]) === 'manager') throw new Error('관리자는 여기서 비밀번호를 바꿀 수 없습니다.');
+    const cell = sh.getRange(idx + 2, col);
+    const stored = String(cell.getDisplayValue() || '').trim();
+    if (!stored) throw new Error('아직 PIN이 없습니다. 로그아웃한 뒤 다시 로그인하면서 PIN을 정해 주십시오.');
+    const ok = stored.indexOf('pw$') === 0 ? stored === _hashPw_(id, oldP) : stored === oldP;
+    if (!ok) { cache.put(failKey, String(fails + 1), 600); throw new Error('지금 PIN이 맞지 않습니다.'); }
+    cache.remove(failKey);
+    const hashed = _hashPw_(id, newP);
+    cell.setNumberFormat('@').setValue(hashed);
+    _authForget_(id);
+    return { ok: true, token: _studentToken_(id, hashed) };
+  }, 20000);
 }
 
 // 인증 확인용 멤버 정보 (5분 캐시): { role, d(관리자 비밀번호), pin }
