@@ -17,7 +17,7 @@
   const secure = location.protocol === 'https:' || /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
   const supported = () => secure && 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window;
 
-  const S = { uid: '', auth: null, cfg: undefined, busy: false, err: '' };
+  const S = { uid: '', auth: null, cfg: undefined, busy: false, err: '', wait: false };
   const $ = id => document.getElementById(id);
   const student = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER && CURRENT_USER.id && CURRENT_USER.role !== 'manager') ? CURRENT_USER : null;
   const lsGet = k => { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (e) { return null; } };
@@ -137,6 +137,10 @@
         html = '<span>🔔 휴대폰 알림 등록이 아직 안 됐어요.</span>' +
           '<button type="button" class="k2-push-on" data-push="on">다시 시도</button>' +
           '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
+      } else if (supported() && Notification.permission === 'denied') {
+        html = '<span>🔕 휴대폰 알림이 꺼져 있어요.</span>' +
+          '<button type="button" class="k2-push-on" data-push="on">켜는 방법</button>' +
+          '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
       } else if (isIOS && !isStandalone()) {
         html = '<span>🔔 아이폰은 <b>홈 화면에 추가</b>한 앱에서 알림을 받을 수 있어요.</span>' +
           '<button type="button" class="k2-push-x" data-push="x" aria-label="2주 동안 숨기기">✕</button>';
@@ -146,24 +150,60 @@
     el.hidden = !html;
   }
 
+  // 허락을 받은 뒤 이 기기를 등록하고 결과를 알려 줍니다.
+  function registerNow() {
+    toast('알림 등록 중…', 'info');
+    return sync(true).then(ok => {
+      render();
+      if (ok) toast('알림을 켰어요! 새 과제가 나오면 알려 드릴게요.', 'success');
+      else box('알림 등록에 실패했어요.<br><small>' + esc(S.err) + '<br>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 160)) + '</small><br>이 화면을 선생님께 보여 주세요.');
+      return ok;
+    });
+  }
+  const SETTINGS_HELP = '휴대폰 <b>설정 → 애플리케이션 → 케이투영어</b>(안 보이면 <b>Chrome</b> 또는 <b>삼성 인터넷</b>) → <b>알림</b>을 켜 주세요.' +
+    '<br>크롬이라면 크롬 <b>⋮ → 설정 → 사이트 설정 → 알림</b>에서 이 사이트를 <b>허용</b>해도 됩니다.' +
+    '<br><br>허용한 뒤 이 앱으로 돌아오면 <b>자동으로 등록</b>됩니다.';
+
   function enable() {
     if (!supported()) return;
+    // 이미 허락되어 있으면(휴대폰 설정에서 켠 경우 등) 바로 등록
+    if (Notification.permission === 'granted') { registerNow(); return; }
+    if (Notification.permission === 'denied') { S.wait = true; box('🔕 이 앱의 알림이 꺼져 있어요.<br>' + SETTINGS_HELP); return; }
     // 아이폰은 버튼을 누른 그 순간에 바로 물어봐야 하므로 다른 일보다 먼저 묻습니다.
     let p;
     try { p = Notification.requestPermission(); } catch (e) { p = null; }
     toast('알림 허용 창을 여는 중…', 'info');
+    S.wait = true;   // 설정에서 켜고 돌아올 때 자동 등록
+    // 일부 휴대폰은 허용 창이 뜨지 않고 답도 오지 않습니다 → 8초 뒤 안내
+    let answered = false;
+    const timer = setTimeout(() => {
+      if (answered) return;
+      if (Notification.permission === 'granted') { answered = true; registerNow(); return; }
+      box('알림 허용 창이 뜨지 않았어요.<br>' + SETTINGS_HELP + '<br><small>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 160)) + '</small>');
+    }, 8000);
     Promise.resolve(p).then(perm => {
+      if (answered) return;
+      answered = true; clearTimeout(timer);
       perm = perm || Notification.permission;
       render();
-      if (perm === 'denied') { box('🔕 알림이 차단되어 있어요.<br>휴대폰 <b>설정 → 알림</b>(또는 브라우저의 사이트 설정)에서 케이투영어 알림을 <b>허용</b>으로 바꾼 뒤 다시 눌러 주세요.'); return; }
-      if (perm !== 'granted') { box('알림 허용 창이 닫혔어요.<br>다시 <b>[알림 켜기]</b>를 누르고 <b>허용</b>을 눌러 주세요.<br><small>(창이 안 뜨면 주소창 옆 🔔 아이콘을 눌러 보세요)</small>'); return; }
-      toast('알림 등록 중…', 'info');
-      return sync(true).then(ok => {
-        if (ok) toast('알림을 켰어요! 새 과제가 나오면 알려 드릴게요.', 'success');
-        else box('알림 등록에 실패했어요.<br><small>' + esc(S.err) + '<br>' + esc(deviceName()) + ' · ' + esc(ua.slice(0, 120)) + '</small><br>이 화면을 선생님께 보여 주세요.');
-      });
-    }).catch(e => box('알림 허용 창을 열 수 없어요.<br><small>' + esc(String(e && e.message || e).slice(0, 120)) + '</small>'));
+      if (perm === 'granted') return registerNow();
+      if (perm === 'denied') box('🔕 알림을 허용하지 않았어요.<br>' + SETTINGS_HELP);
+      else box('알림 허용 창이 닫혔어요.<br>다시 <b>[알림 켜기]</b>를 누르고 <b>허용</b>을 눌러 주세요.<br><br>창이 안 뜨면 ' + SETTINGS_HELP);
+    }).catch(e => { answered = true; clearTimeout(timer); box('알림 허용 창을 열 수 없어요.<br><small>' + esc(String(e && e.message || e).slice(0, 120)) + '</small><br>' + SETTINGS_HELP); });
   }
+
+  // 설정에서 알림을 켜고 앱으로 돌아오면: 허락됐는지 다시 보고 자동 등록
+  function recheck() {
+    if (!S.wait || !student() || !supported()) return;
+    if (Notification.permission === 'granted' && !lsGet(TOK_KEY)) { S.wait = false; registerNow(); }
+    else render();
+  }
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) recheck(); });
+  try {
+    if (navigator.permissions && navigator.permissions.query) {
+      navigator.permissions.query({ name: 'notifications' }).then(st => { st.onchange = recheck; }).catch(() => {});
+    }
+  } catch (e) {}
 
   /* ---------- 알림을 눌러 열린 경우: 해당 화면으로 ---------- */
   function go(where) {

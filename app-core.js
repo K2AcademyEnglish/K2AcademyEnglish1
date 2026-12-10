@@ -347,18 +347,20 @@ function touchSession() {
   } catch (e) {}
 }
 
-// ID 칸에서 Enter 한 번으로 로그인.
+// Enter 키: ID 칸(nextId 있음)에서는 PIN 칸으로 넘어가고, PIN 칸에서는 로그인합니다.
 // 한글 입력 중에는 Enter가 '글자 조합 끝내기'로 먼저 쓰여 keydown이 무시되거나 두 번 오는 경우가 있어,
-// 조합 중이 아닌 keydown 또는 keyup 중 먼저 오는 쪽으로 한 번만 로그인합니다.
-function bindEnterLogin(id) {
+// 조합 중이 아닌 keydown 또는 keyup 중 먼저 오는 쪽으로 한 번만 처리합니다.
+function bindEnterLogin(id, nextId) {
   const el = document.getElementById(id);
   if (!el) return;
-  el.setAttribute('enterkeyhint', 'go');   // 휴대폰 키보드의 Enter 키를 '이동'으로 표시
+  el.setAttribute('enterkeyhint', nextId ? 'next' : 'go');   // 휴대폰 키보드의 Enter 키를 '다음' / '이동'으로 표시
   el.setAttribute('autocomplete', 'off');
   let firedAt = 0;
   const fire = () => {
     if (Date.now() - firedAt < 600) return;
     firedAt = Date.now();
+    const next = nextId && document.getElementById(nextId);
+    if (next && next.offsetParent !== null) { next.focus(); return; }   // PIN 칸이 보이면 그리로 이동
     startQuizEntry();
   };
   el.addEventListener('keydown', e => {
@@ -441,7 +443,7 @@ function startQuizEntry(){
         const { managedStudents, passwordCreated, pinCreated, home, boot, ...user } = res;
         K2_LOGIN_BOOT = (boot && user.role !== 'manager') ? { uid: user.id, data: boot } : null;
         if (passwordCreated) showToast('관리자 비밀번호가 등록되었습니다.', 'success');
-        if (pinCreated) showToast('PIN이 등록되었습니다. 다음 로그인부터 이 PIN을 입력하세요.', 'success');
+        if (pinCreated) showCustomAlert('🔐 PIN이 등록되었습니다.<br>다음 로그인부터 <b>방금 입력한 PIN</b>을 입력하세요.<br><small>잊어버리면 선생님께 초기화해 달라고 말씀하세요.</small>');
         CURRENT_USER = user;
         const keepChk = document.getElementById('keepLoginChk');
         const keep = !!(keepChk && keepChk.checked);
@@ -485,8 +487,9 @@ function startQuizEntry(){
         }
         prefetchAfterLogin(user);
     };
+    // 로그인 칸에 PIN을 적었으면, 아직 PIN이 없는 학생은 그 PIN으로 바로 등록합니다(PIN 만들기 창 없이).
     google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
-      .doLogin(inputId, true, typedPin, loginOpts(false));
+      .doLogin(inputId, true, typedPin, loginOpts(!!typedPin));
   }
 }
 
@@ -552,10 +555,10 @@ function initUI(){
 
   // 1. 핵심 버튼 기능 연결
   on('btnStart', 'click', startQuizEntry);
-  bindEnterLogin('userIdInput');
+  bindEnterLogin('userIdInput', 'userPinInput');
   
   on('btnHeaderLogin', 'click', startQuizEntry);
-  bindEnterLogin('headerUsername');
+  bindEnterLogin('headerUsername', 'headerPin');
   bindEnterLogin('headerPin');
   bindEnterLogin('userPinInput');
   on('btnGoStart', 'click', () => { swrClearAll(); goStart(); });
