@@ -3544,3 +3544,22 @@ html body #wrongPage.panel button.wn-top-t { width: auto !important; height: aut
 #wrongPage .wn-list-card { overflow: visible; }
 #wrongPage .wn-table-wrap { max-height: none; min-height: 0; overflow: visible; }
 #wrongPage .wn-table thead th:first-child { border-top-left-radius: 0; }
+
+/* ===================== 나의 과제: 첫 화면·단어장·오답노트와 같은 모양 (2026-12-10) ===================== */
+#assignmentPage .asg-strip { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #005c82, #003755); color: #fff; text-align: left; }
+#assignmentPage .asg-s-ic { width: 44px; height: 44px; flex: none; border-radius: 50%; background: rgba(255,255,255,.18); display: flex; align-items: center; justify-content: center; font-size: 20px; }
+#assignmentPage .asg-s-who { flex: 1; min-width: 0; }
+#assignmentPage .asg-s-who > b { display: block; font-size: 16px; }
+#assignmentPage .asg-s-who small { display: block; margin-top: 2px; font-size: 12px; opacity: .9; }
+#assignmentPage .asg-s-late { color: #fecaca; font-weight: 700; }
+#assignmentPage .asg-s-who i { display: block; height: 5px; max-width: 220px; margin-top: 5px; border-radius: 3px; background: rgba(255,255,255,.22); overflow: hidden; }
+#assignmentPage .asg-s-who em { display: block; height: 100%; background: #bae6fd; border-radius: 3px; transition: width .3s; }
+#assignmentPage .asg-s-tot { text-align: right; }
+#assignmentPage .asg-s-tot b { display: block; font-size: 24px; color: #bae6fd; line-height: 1.1; }
+#assignmentPage .asg-s-tot small { font-size: 11px; opacity: .88; }
+/* 할 과제 | 끝낸 과제 → 밑줄 탭 */
+#assignmentPage .asg-tabs { background: none; border-radius: 0; padding: 0; gap: 0; margin: 10px 0 2px; border-bottom: 2px solid #e5e7eb; }
+#assignmentPage .asg-tabs button.asg-tab { margin: 0 0 -2px !important; padding: 11px 0 !important; border: 0 !important; border-bottom: 3px solid transparent !important; border-radius: 0 !important; background: none !important; color: #9ca3af !important; font-size: 15px !important; font-weight: 800; box-shadow: none !important; }
+#assignmentPage .asg-tabs button.asg-tab.on { color: #005c82 !important; border-bottom-color: #005c82 !important; background: none !important; box-shadow: none !important; }
+#assignmentPage .asg-n:not(:empty), #assignmentPage .asg-n.done:not(:empty) { min-width: 0; padding: 0; margin-left: 3px; border-radius: 0; background: none; color: inherit; font-size: 12px; font-weight: 700; }
+#assignmentPage .asg-list { border-radius: 14px; }

@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261210n">
+  <link rel="stylesheet" href="style.css?v=20261210o">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -297,7 +297,8 @@
 
 
 <div class="panel" id="assignmentPage">
-  <h2>📁 나의 과제</h2>
+  <!-- 위 파란 띠 (student-quiz.js asgRenderStrip) -->
+  <div class="asg-strip" id="asgStrip"><div class="asg-s-ic" aria-hidden="true">📁</div><div class="asg-s-who"><b>나의 과제</b><small>과제를 불러오는 중…</small></div></div>
   <div class="asg-tabs" role="tablist">
     <button type="button" class="asg-tab on" data-asg-tab="todo" role="tab">할 과제<span class="asg-n" id="asgTodoN"></span></button>
     <button type="button" class="asg-tab" data-asg-tab="done" role="tab">끝낸 과제<span class="asg-n done" id="asgDoneN"></span></button>
@@ -760,7 +761,7 @@
   <script src="notice-points.js?v=20261210b"></script>
   <script src="tarot.js?v=20261126a"></script>
   <script src="vocab.js?v=20261210b"></script>
-  <script src="student-quiz.js?v=20261210c"></script>
+  <script src="student-quiz.js?v=20261210d"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="push.js?v=20261210h"></script>
   <script src="settings.js?v=20261210b"></script>

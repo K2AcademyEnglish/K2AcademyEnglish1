@@ -1243,6 +1243,21 @@ let MY_ASSIGNMENTS_CACHE = []; // 내 과제 데이터를 임시 저장할 배�
 const ASG_OLD_DAYS = 8;        // 이 날 수 이상 지난 미완료 과제는 '밀린 과제'
 const ASG_DONE_PAGE = 15;      // 끝낸 과제는 처음에 이만큼만 보여 주고 [더 보기]
 let ASG_TAB = 'todo';
+const ASG_CNT = { todo: null, late: 0, done: null, doneMonth: 0 };
+// 위 파란 띠: 남은 과제(크게) · 밀린 과제 · 이번 달 끝낸 과제 · 이번 달 끝낸 비율 막대
+function asgRenderStrip() {
+  const el = document.getElementById('asgStrip');
+  if (!el) return;
+  const t = ASG_CNT.todo, dm = ASG_CNT.doneMonth;
+  const subs = [];
+  if (t != null && ASG_CNT.late) subs.push(`<span class="asg-s-late">⚠️ 밀린 과제 ${ASG_CNT.late}</span>`);
+  if (ASG_CNT.done != null) subs.push(`이번 달 끝낸 과제 ${dm}`);
+  const pct = t != null && ASG_CNT.done != null && (t + dm) ? Math.round(dm / (t + dm) * 100) : 0;
+  el.innerHTML = `
+    <div class="asg-s-ic" aria-hidden="true">📁</div>
+    <div class="asg-s-who"><b>나의 과제</b><small>${subs.join(' · ') || (t == null ? '과제를 불러오는 중…' : '')}</small><i title="이번 달 과제 중 끝낸 비율"><em style="width:${pct}%"></em></i></div>
+    <div class="asg-s-tot"><b>${t == null ? '…' : t}</b><small>남은 과제</small></div>`;
+}
 
 function asgDaysAgo(dateValue) {
   const m = String(dateValue || '').match(/(\d{4})-(\d{1,2})-(\d{1,2})/);
@@ -1282,6 +1297,15 @@ function renderAssignmentList(container, data, isCompleted) {
   data = data || [];
   const n = document.getElementById(isCompleted ? 'asgDoneN' : 'asgTodoN');
   if (n) n.textContent = data.length ? String(data.length) : '';
+  if (isCompleted) {
+    const ym = (() => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`; })();
+    ASG_CNT.done = data.length;
+    ASG_CNT.doneMonth = data.filter(a => { const m = String(a.date || '').match(/(\d{4})-(\d{1,2})/); return m && `${m[1]}-${m[2].padStart(2, '0')}` === ym; }).length;
+  } else {
+    ASG_CNT.todo = data.length;
+    ASG_CNT.late = data.filter(a => { const d = asgDaysAgo(a.date); return d != null && d >= ASG_OLD_DAYS; }).length;
+  }
+  asgRenderStrip();
   asgSetTab(ASG_TAB);
   if (!data.length) {
     container.innerHTML = isCompleted
