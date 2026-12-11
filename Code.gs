@@ -57,6 +57,8 @@ const PUBLIC_API_ = new Set([
   'getTarotStatus', 'drawTarot',
   // 휴대폰 알림(푸시): 설정값(공개) · 이 기기 등록/해제 (학생)
   'getPushConfig', 'pushRegister', 'pushUnregister',
+  // [속도] Firestore 읽기용 복사본: 학생 읽기 권한(1시간짜리 표) 받기
+  'getFsToken',
   // 설정: 내 PIN 바꾸기 (학생)
   'changeMyPin',
   // 알림 · 포인트 · 교환권 (관리자: 비밀번호 인증 필요)
@@ -104,7 +106,7 @@ const STUDENT_API_ = {
   logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
   getTarotStatus: _ARG0_, drawTarot: _ARG0_,
-  pushRegister: _ARG0_, pushUnregister: _ARG0_,
+  pushRegister: _ARG0_, pushUnregister: _ARG0_, getFsToken: _ARG0_,
   changeMyPin: _ARG0_
 };
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
@@ -2045,6 +2047,8 @@ function logAttempt(payload) {
       }
     }, 30000);
     logCommitted=true;count=rows.length;
+    // [Firestore] 풀이 기록이 바뀌었으므로 이 과제의 OMR 복사본을 지웁니다(다음에 열 때 새로 씀).
+    if (ctx && rows.length) _fsDeleteOMR_(user.id, ctx.assignmentId);
     if (rows.length) _qsTouch_(user.id);
     if (attemptKey) { try { cache.put(attemptKey,String(count),21600); } catch(e) {} }
     // 자동 포인트: 답안만 대기열에 적습니다(채점은 서버가 다시 함 → pointsProcessQueue)
@@ -2088,7 +2092,7 @@ function logAttempt(payload) {
 // 그래서 색인에 줄이 없으면 아직 안 푼 과제이므로 로그 시트 검색을 건너뜁니다. (색인 기능 도입 2026-11-14 + 여유)
 const RIDX_RELIABLE_FROM = 20261120;
 
-function loadRetryData(user, qids, assignmentId, viewMode) {
+function loadRetryData(user, qids, assignmentId, viewMode, fsHash) {
   let t = Date.now();
   const lap = name => { const n = Date.now(); _perfLog_('omr:' + name, n - t, true); t = n; };
   // 1. 문제 정보 가져오기 (1시간 캐시)
@@ -2106,14 +2110,31 @@ function loadRetryData(user, qids, assignmentId, viewMode) {
       const rows = _storedResultRows_(ctx, entry);
       if (rows) history = _historyFromResultRows_(rows, qids);
     } else if (ctx && !entry && ctx.assignedYmd >= RIDX_RELIABLE_FROM) {
-      history = {};
-      _arr(qids).forEach(qid => { history[qid] = { empty: true, wrongCount: 0, wasWrong: false, isCorrect: false, selected: '', correctAnswer: '' }; });
+      history = _emptyHistory_(qids);
     }
   } catch (e) { history = null; }
   if (!history) { history = getAssignmentHistory(user, qids, assignmentId); lap('history-logs'); }
   else lap('history');
 
-  return { qs: qs, history: history };
+  const out = { qs: qs, history: history };
+  // [Firestore] 새 화면은 지금 보고 있는 복사본의 표식(fsHash)을 보냅니다. 내용이 다르면 복사본을 새로 씁니다.
+  if (viewMode === 'omr' && fsHash !== undefined && fsHash !== null) {
+    try {
+      if (_fsOn_()) {
+        const w = _fsOmrWrite_(user && user.id, assignmentId, out);
+        if (w) {
+          if (w.h !== String(fsHash || '')) { _fsCommit_([w.w]); lap('fs-write'); }
+          out.h = w.h;
+        }
+      }
+    } catch (e) { _fsErr_(e); }
+  }
+  return out;
+}
+function _emptyHistory_(qids) {
+  const history = {};
+  _arr(qids).forEach(qid => { history[qid] = { empty: true, wrongCount: 0, wasWrong: false, isCorrect: false, selected: '', correctAnswer: '' }; });
+  return history;
 }
 
 function getWrongStats(user, sinceDays){
@@ -2300,6 +2321,7 @@ function createAssignment(targetUserObj, filterSummary, qids, isWeekly) {
 
     // 주간평가는 수업 시간에 종이로 보므로 휴대폰 알림을 보내지 않습니다.
     if (!isWeekly) _pushAssignment_([targetUserObj && targetUserObj.id], title, count);
+    _fsPrewriteOMR_([{ sid: targetUserObj && targetUserObj.id, aid: assignmentId }], qids);
     // 인쇄용 문항 본문은 잠금을 푼 뒤 읽어 함께 전달 (1-Trip 유지)
     const qs = getQuestionsByQids(qids);
     _qsTouch_();
@@ -2339,6 +2361,7 @@ function createBulkAssignments(userList, title, qids) {
         sheet.getRange(sheet.getLastRow() + 1, 1, newRows.length, 11).setValues(newRows);
       }, 30000);
       _pushAssignment_(userList.map(u => u && u.id), title, count);
+      _fsPrewriteOMR_(newRows.map(r => ({ sid: r[7], aid: r[0] })), qids);
     }
 
     const qs = getQuestionsByQids(qids);
@@ -6112,6 +6135,153 @@ function pushCheck() {
   out.push('마지막 보내기 성공: ' + (okAt || '아직 없음'));
   const err = _pushProp_('PUSH_LAST_ERROR');
   if (err) out.push('마지막 보내기 오류: ' + err);
+  const msg = out.join('\n');
+  console.log(msg);
+  return msg;
+}
+
+
+/* ===================== [속도] Firestore 읽기용 복사본 (1단계: 과제 OMR) =====================
+ * 원본은 언제나 구글 시트입니다. 학생 화면이 자주 '읽는' 것만 Firestore에 복사해 두고, 화면은 그것을 바로 읽습니다.
+ *   k2s/{학생키}/omr/{과제ID}  = { j: {qs, history} JSON, h: 내용 표식(MD5), t: 쓴 시각 }
+ * 쓰는 때: 과제 배부(빈 답안지 미리), 화면이 OMR을 다시 받았는데 복사본과 다를 때. 답안을 내면 그 과제 복사본을 지움.
+ * 학생은 getFsToken으로 '자기 학생키만 읽을 수 있는' 1시간짜리 표를 받습니다(Firebase 사용자 지정 토큰).
+ * 처음 한 번:
+ *   1) Firebase 콘솔 → Firestore Database 만들기(위치 asia-northeast3 서울) → 규칙 탭에 저장소의 firestore.rules 내용 붙여 넣기
+ *   2) Firebase 콘솔 → Authentication → 시작하기 (로그인 방법은 켜지 않아도 됨)
+ *   3) 스크립트 속성 FS_ON = 1  (푸시용 FCM_SERVICE_ACCOUNT · FCM_WEB_CONFIG를 함께 씁니다)
+ *   4) 편집기에서 fsCheck 실행 → 모두 ✅ 인지 확인
+ * FS_ON을 지우거나 0으로 바꾸면 바로 예전 방식(Apps Script)으로만 동작합니다.
+ */
+function _fsOn_() { return _pushProp_('FS_ON') === '1' && !!_pushSA_(); }
+function _fsMd5_(str) {
+  return Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, String(str), Utilities.Charset.UTF_8)
+    .map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+// 학생 ID → 문서 경로에 쓸 수 있는 키 (영문·숫자는 그대로, 그 밖은 MD5)
+function _fsSidKey_(id) {
+  const s = String(id || '').trim().toLowerCase();
+  return /^[a-z0-9_-]{1,60}$/.test(s) ? s : 'h' + _fsMd5_(s);
+}
+function _fsErr_(e) {
+  try { PropertiesService.getScriptProperties().setProperty('FS_LAST_ERROR', _nowIso() + ' ' + String(e && e.message || e).slice(0, 300)); } catch (er) {}
+}
+// 서비스 계정으로 Firestore 쓰기 권한(1시간짜리)을 받습니다. 50분 동안 기억합니다.
+function _fsAccessToken_(sa) {
+  const cache = CacheService.getScriptCache();
+  const hit = cache.get('FS_AT');
+  if (hit) return hit;
+  const now = Math.floor(Date.now() / 1000);
+  const b64 = v => Utilities.base64EncodeWebSafe(v).replace(/=+$/, '');
+  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore',
+    aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
+  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
+    method: 'post', muteHttpExceptions: true,
+    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }
+  });
+  let j = {};
+  try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
+  if (!j.access_token) throw new Error('Firestore 인증 실패: ' + String(res.getContentText() || '').slice(0, 200));
+  cache.put('FS_AT', j.access_token, 3000);
+  return j.access_token;
+}
+function _fsBase_(sa) { return 'projects/' + sa.project_id + '/databases/(default)/documents'; }
+function _fsCommit_(writes) {
+  if (!writes || !writes.length) return;
+  const sa = _pushSA_();
+  if (!sa) return;
+  for (let i = 0; i < writes.length; i += 400) {
+    const res = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + _fsBase_(sa) + ':commit', {
+      method: 'post', contentType: 'application/json', muteHttpExceptions: true,
+      headers: { Authorization: 'Bearer ' + _fsAccessToken_(sa) },
+      payload: JSON.stringify({ writes: writes.slice(i, i + 400) })
+    });
+    if (res.getResponseCode() >= 300) throw new Error('Firestore 쓰기 실패 ' + res.getResponseCode() + ': ' + String(res.getContentText() || '').slice(0, 200));
+  }
+}
+function _fsOmrName_(sa, sid, aid) {
+  const a = String(aid || '').trim();
+  if (!sid || !/^[A-Za-z0-9_-]{1,128}$/.test(a)) return '';
+  return _fsBase_(sa) + '/k2s/' + _fsSidKey_(sid) + '/omr/' + a;
+}
+// 쓰기 묶음 하나를 만들어 돌려줍니다: { h, w } (너무 크거나 경로가 이상하면 null)
+function _fsOmrWrite_(sid, aid, data) {
+  const sa = _pushSA_();
+  const name = sa ? _fsOmrName_(sa, sid, aid) : '';
+  if (!name) return null;
+  const json = JSON.stringify({ qs: data.qs, history: data.history });
+  if (json.length > 900000) return null;
+  const h = _fsMd5_(json);
+  return { h: h, w: { update: { name: name, fields: { j: { stringValue: json }, h: { stringValue: h }, t: { integerValue: String(Date.now()) } } } } };
+}
+// 과제를 배부할 때 빈 답안지 OMR을 미리 써 둡니다. (실패해도 배부는 그대로 진행)
+function _fsPrewriteOMR_(pairs, qids) {
+  try {
+    if (!_fsOn_() || !pairs || !pairs.length || !Array.isArray(qids) || !qids.length) return;
+    const t = Date.now();
+    const data = { qs: getQuestionsByQids(qids, true), history: _emptyHistory_(qids) };
+    if (data.qs.length !== qids.length) return;
+    _fsCommit_(pairs.map(p => _fsOmrWrite_(p.sid, p.aid, data)).filter(Boolean).map(x => x.w));
+    _perfLog_('fs:prewrite', Date.now() - t, true);
+  } catch (e) { _fsErr_(e); }
+}
+function _fsDeleteOMR_(sid, aid) {
+  try {
+    if (!_fsOn_()) return;
+    const sa = _pushSA_(), name = _fsOmrName_(sa, sid, aid);
+    if (name) _fsCommit_([{ delete: name }]);
+  } catch (e) { _fsErr_(e); }
+}
+
+// [학생] Firestore 읽기 표 받기. 꺼져 있으면 null → 화면은 예전 방식만 씁니다.
+function getFsToken(user) {
+  if (!user || !user.id || !_fsOn_()) return null;
+  const sa = _pushSA_(), web = _pushWebConfig_();
+  if (!sa || !web || !web.apiKey) return null;
+  const sid = _fsSidKey_(user.id), now = Math.floor(Date.now() / 1000);
+  const b64 = v => Utilities.base64EncodeWebSafe(v).replace(/=+$/, '');
+  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
+  const claim = b64(JSON.stringify({ iss: sa.client_email, sub: sa.client_email,
+    aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
+    iat: now, exp: now + 3600, uid: 'k2_' + sid, claims: { sid: sid } }));
+  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
+  return { token: head + '.' + claim + '.' + sig, sid: sid, apiKey: web.apiKey, projectId: sa.project_id };
+}
+
+// [편집기에서 실행] Firestore 설정 점검. 결과를 실행 로그에 보여 줍니다.
+function fsCheck() {
+  const out = [];
+  const sa = _pushSA_(), web = _pushWebConfig_();
+  out.push('FS_ON: ' + (_pushProp_('FS_ON') === '1' ? '✅ 켜짐' : '❌ 꺼짐 (스크립트 속성 FS_ON = 1)'));
+  out.push('서비스 계정: ' + (sa ? '✅ (' + sa.project_id + ')' : '❌ FCM_SERVICE_ACCOUNT 없음'));
+  out.push('웹 설정(apiKey): ' + (web && web.apiKey ? '✅' : '❌ FCM_WEB_CONFIG 없음'));
+  if (sa) {
+    const name = _fsBase_(sa) + '/k2s/_check/omr/test';
+    try {
+      CacheService.getScriptCache().remove('FS_AT');
+      const at = _fsAccessToken_(sa);
+      _fsCommit_([{ update: { name: name, fields: { t: { integerValue: String(Date.now()) } } } }]);
+      const r = UrlFetchApp.fetch('https://firestore.googleapis.com/v1/' + name, { headers: { Authorization: 'Bearer ' + at }, muteHttpExceptions: true });
+      out.push('Firestore 쓰기·읽기: ' + (r.getResponseCode() === 200 ? '✅' : '❌ ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200)));
+      _fsCommit_([{ delete: name }]);
+    } catch (e) { out.push('Firestore 쓰기·읽기: ❌ ' + e.message + '  (Firestore Database를 만들었는지 확인)'); }
+  }
+  if (sa && web && web.apiKey) {
+    try {
+      const prev = _pushProp_('FS_ON');
+      const tok = (prev === '1') ? getFsToken({ id: '_check' }) : null;
+      if (!tok) out.push('학생 로그인 표: (FS_ON을 켠 뒤 다시 실행하면 확인합니다)');
+      else {
+        const r = UrlFetchApp.fetch('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=' + encodeURIComponent(web.apiKey), {
+          method: 'post', contentType: 'application/json', muteHttpExceptions: true, payload: JSON.stringify({ token: tok.token, returnSecureToken: true }) });
+        out.push('학생 로그인 표: ' + (r.getResponseCode() === 200 ? '✅' : '❌ ' + r.getResponseCode() + ' ' + r.getContentText().slice(0, 200) + '  (Authentication → 시작하기를 눌렀는지 확인)'));
+      }
+    } catch (e) { out.push('학생 로그인 표: ❌ ' + e.message); }
+  }
+  const err = _pushProp_('FS_LAST_ERROR');
+  if (err) out.push('마지막 Firestore 오류: ' + err);
   const msg = out.join('\n');
   console.log(msg);
   return msg;

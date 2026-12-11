@@ -1147,60 +1147,89 @@ function _omrStoreWrite(all) {
   }
   try { localStorage.removeItem(k); } catch (e) {}
 }
-function _omrStoreSave(id, qids, data) {
+function _omrStoreSave(id, qids, data, h) {
   if (!data || !Array.isArray(data.qs) || !data.qs.length || !CURRENT_USER) return;
   const all = _omrStoreRead();
-  all[String(id)] = { at: Date.now(), q: (qids || []).join(','), d: data };
+  all[String(id)] = { at: Date.now(), q: (qids || []).join(','), d: data, h: h || '' };
   _omrStoreWrite(all);
 }
+// → { d: 내용, h: Firestore 표식 } 또는 null
 function _omrStoreGet(id, qids) {
   const e = _omrStoreRead()[String(id)];
   if (!e || !e.d || Date.now() - (e.at || 0) > OMR_STORE_TTL || e.q !== (qids || []).join(',')) return null;
-  return e.d;
+  return { d: e.d, h: e.h || '' };
 }
 function _omrStoreDel(id) {
   const all = _omrStoreRead();
   if (all[String(id)]) { delete all[String(id)]; _omrStoreWrite(all); }
 }
 
+// [Firestore] 학생이고 fs.js가 있으면 읽기용 복사본을 씁니다.
+function _omrFs() { return (window.K2FS && CURRENT_USER && CURRENT_USER.role === 'student') ? window.K2FS : null; }
+// 서버(Apps Script)에서 새로 받기. h = 지금 보고 있는 복사본 표식(서버가 다르면 Firestore 복사본을 고쳐 둠).
+function _omrFetch(id, qids, h) {
+  const uid = CURRENT_USER && CURRENT_USER.id, gen = OMR_STORE_GEN;
+  const args = [CURRENT_USER, qids, id, 'omr'];
+  if (_omrFs()) args.push(h || '');
+  return gsCall('loadRetryData', args).then(res => {
+    let hh = '';
+    if (res && typeof res === 'object' && Object.prototype.hasOwnProperty.call(res, 'h')) { hh = res.h || ''; res = { qs: res.qs, history: res.history }; }
+    if (gen === OMR_STORE_GEN && CURRENT_USER && CURRENT_USER.id === uid) _omrStoreSave(id, qids, res, hh);
+    return res;
+  });
+}
+// 바로 쓸 수 있는 것: ① 이 기기 저장본 ② Firestore 복사본(문항 목록이 같을 때만). → { d, h } 또는 null
+function _omrQuick(id, qids) {
+  if (typeof hasPendingAttempts === 'function' && hasPendingAttempts()) return Promise.resolve(null);
+  const local = _omrStoreGet(id, qids);
+  if (local) return Promise.resolve(local);
+  const fs = _omrFs();
+  if (!fs) return Promise.resolve(null);
+  const uid = CURRENT_USER.id, gen = OMR_STORE_GEN, want = (qids || []).join(',');
+  return fs.omr(id).then(r => {
+    if (!r || gen !== OMR_STORE_GEN || !CURRENT_USER || CURRENT_USER.id !== uid) return null;
+    if (r.d.qs.map(q => q && q.qid).join(',') !== want) return null;
+    _omrStoreSave(id, qids, r.d, r.h);
+    return { d: r.d, h: r.h };
+  }).catch(() => null);
+}
+// 미리 받기: 바로 쓸 수 있는 것이 있으면 그것을, 없으면 서버에서. 결과 = { d, h, quick } (실패 시 null)
 function prefetchOMR(id) {
   if (!CURRENT_USER || !hasGsRun() || !id || OMR_PREFETCH.has(id)) return;
   if (typeof hasPendingAttempts === 'function' && hasPendingAttempts()) return;
   const qids = _asgnQids(id);
   if (!qids) return;
   const uid = CURRENT_USER.id;
-  const gen = OMR_STORE_GEN;
-  const promise = gsCall('loadRetryData', [CURRENT_USER, qids, id, 'omr']);
-  promise.then(res => { if (gen === OMR_STORE_GEN && CURRENT_USER && CURRENT_USER.id === uid) _omrStoreSave(id, qids, res); }, () => {});
-  promise.catch(() => { if (OMR_PREFETCH.get(id) && OMR_PREFETCH.get(id).promise === promise) OMR_PREFETCH.delete(id); });
+  const promise = _omrQuick(id, qids)
+    .then(q => q ? { d: q.d, h: q.h, quick: true } : _omrFetch(id, qids, '').then(d => ({ d: d, quick: false })))
+    .catch(() => null);
+  promise.then(r => { if (!r && OMR_PREFETCH.get(id) && OMR_PREFETCH.get(id).promise === promise) OMR_PREFETCH.delete(id); });
   OMR_PREFETCH.set(id, { promise: promise, at: Date.now(), uid: uid });
 }
 function clearOMRPrefetch() { OMR_PREFETCH.clear(); }
-// 받아 둔 것이 있으면 그것을, 없으면 기기 저장본으로 바로 열고 뒤에서 확인, 둘 다 없으면 새로 받습니다.
-// onNewer(res): 저장본으로 연 뒤 서버 내용이 달랐을 때 다시 그리는 함수
+// 받아 둔 것 → 기기 저장본 → Firestore 복사본 순서로 바로 열고(뒤에서 서버와 비교), 없으면 서버에서 받습니다.
+// onNewer(res): 바로 연 뒤 서버 내용이 달랐을 때 다시 그리는 함수
 function loadOMRData(id, qids, onNewer) {
-  const uid = CURRENT_USER && CURRENT_USER.id, gen = OMR_STORE_GEN;
-  const fresh = () => gsCall('loadRetryData', [CURRENT_USER, qids, id, 'omr'])
-    .then(res => { if (gen === OMR_STORE_GEN && CURRENT_USER && CURRENT_USER.id === uid) _omrStoreSave(id, qids, res); return res; });
+  const uid = CURRENT_USER && CURRENT_USER.id;
   const hit = OMR_PREFETCH.get(id);
   OMR_PREFETCH.delete(id);
-  if (hit && CURRENT_USER && hit.uid === CURRENT_USER.id && Date.now() - hit.at < OMR_PREFETCH_TTL) {
-    return hit.promise.catch(fresh);
-  }
-  const local = (typeof hasPendingAttempts === 'function' && hasPendingAttempts()) ? null : _omrStoreGet(id, qids);
-  if (local) {
-    const before = JSON.stringify(local);
-    fresh().then(res => {
-      if (!res || JSON.stringify(res) === before) return;
-      if (CURRENT_ASSIGNMENT_ID !== id || !CURRENT_USER || CURRENT_USER.id !== uid) return;
-      const qp = document.getElementById('quizPage');
-      if (!qp || !qp.classList.contains('active') || typeof onNewer !== 'function') return;
-      onNewer(res);
-      showToast('최신 내용으로 다시 불러왔습니다.');
-    }).catch(() => {});
-    return Promise.resolve(local);
-  }
-  return fresh();
+  const valid = hit && CURRENT_USER && hit.uid === CURRENT_USER.id && Date.now() - hit.at < OMR_PREFETCH_TTL;
+  const src = valid ? hit.promise : _omrQuick(id, qids).then(q => q ? { d: q.d, h: q.h, quick: true } : null);
+  return src.catch(() => null).then(r => {
+    if (!r || !r.d) return _omrFetch(id, qids, '');
+    if (r.quick) {
+      const before = JSON.stringify(r.d);
+      _omrFetch(id, qids, r.h).then(res => {
+        if (!res || JSON.stringify(res) === before) return;
+        if (CURRENT_ASSIGNMENT_ID !== id || !CURRENT_USER || CURRENT_USER.id !== uid) return;
+        const qp = document.getElementById('quizPage');
+        if (!qp || !qp.classList.contains('active') || typeof onNewer !== 'function') return;
+        onNewer(res);
+        showToast('최신 내용으로 다시 불러왔습니다.');
+      }).catch(() => {});
+    }
+    return r.d;
+  });
 }
 // [온라인 풀기] 미리 받아 둔 OMR 데이터 + 문항 본문이 모두 있으면 서버를 기다리지 않고 바로 엽니다.
 // (본문이 하나라도 없거나 5분이 지났으면 예전처럼 서버에서 받습니다)
@@ -1210,7 +1239,8 @@ function loadOnlineData(id, qids) {
   const ok = hit && CURRENT_USER && hit.uid === CURRENT_USER.id && Date.now() - hit.at < OMR_PREFETCH_TTL &&
              (qids || []).every(_fullDetailFresh);
   if (!ok) return fresh();
-  return hit.promise.then(res => {
+  return hit.promise.then(r => {
+    const res = r && r.d;
     const qs = ((res && res.qs) || []).map(q => { const c = Object.assign({}, q); _applyFullDetail(c); return c; });
     if (!qs.length || qs.some(q => q._omrLite)) return fresh();
     return { qs: qs, history: res.history };
@@ -1223,6 +1253,7 @@ const OMR_PREFETCH_TOP = 3;   // 위에서부터 몇 개 과제를 미리 받을
 // 맨 위 과제는 문항 본문(지문·보기·해설)까지 받아 두어 [온라인]도 바로 열립니다.
 function schedulePrefetchFirstActive(list) {
   if (OMR_PREFETCH_TIMER) clearTimeout(OMR_PREFETCH_TIMER);
+  if (window.K2FS) window.K2FS.warm();   // Firestore 읽기 표를 미리 받아 둠
   const ids = (list || []).filter(a => a && a.id).slice(0, OMR_PREFETCH_TOP).map(a => a.id);
   if (!ids.length) return;
   const run = ++OMR_PREFETCH_RUN;

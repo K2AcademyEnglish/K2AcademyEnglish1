@@ -891,7 +891,7 @@ function studentBootstrap(user) {
     act.forEach(a => { if (a && a.id) ASGN_CACHE[a.id] = a; });
     // 맨 위 과제 OMR은 이미 받아 왔으므로, 그 자리에 넣어 두면 누르는 즉시 열립니다.
     if (r.first && r.first.id && r.first.data && typeof OMR_PREFETCH !== 'undefined' && !OMR_PREFETCH.has(r.first.id)) {
-      OMR_PREFETCH.set(r.first.id, { promise: Promise.resolve(r.first.data), at: Date.now(), uid: user.id });
+      OMR_PREFETCH.set(r.first.id, { promise: Promise.resolve({ d: r.first.data, quick: false }), at: Date.now(), uid: user.id });
       if (typeof prefetchQuestionBodies === 'function') setTimeout(() => {
         if (CURRENT_USER === user) prefetchQuestionBodies(_asgnQids(r.first.id));
       }, 2500 + Math.random() * 2500);   // 학생마다 조금씩 늦춰 서버에 한꺼번에 몰리지 않게
