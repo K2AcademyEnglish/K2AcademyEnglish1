@@ -749,7 +749,8 @@
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
     adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단', adminRunPointsQueue: '포인트 처리',
     adminPointsBadge: '포인트 알림 숫자 (관리자)', pointsKick: '자동 포인트 계산', getDailyLogs: '단어 공부 기록', addWordToFormAndSheet: '단어 저장',
-    'boot:assignments': '└ 로그인 묶음: 과제 목록', 'boot:filters': '└ 로그인 묶음: 문제 범위', 'boot:vocab': '└ 로그인 묶음: 단어장', 'boot:firstOmr': '└ 로그인 묶음: 첫 과제 OMR'
+    'boot:assignments': '└ 로그인 묶음: 과제 목록', 'boot:filters': '└ 로그인 묶음: 문제 범위', 'boot:vocab': '└ 로그인 묶음: 단어장', 'boot:firstOmr': '└ 로그인 묶음: 첫 과제 OMR',
+    'omr:questions': '└ 과제 OMR: 문항', 'omr:history': '└ 과제 OMR: 풀이 기록(빠른 길)', 'omr:history-logs': '└ 과제 OMR: 풀이 기록(로그 검색)'
   };
   const perfName = f => PERF_NAMES[f] ? `${esc(PERF_NAMES[f])} <span class="np-muted">${esc(f)}</span>` : esc(f);
   const sec = ms => (Number(ms || 0) / 1000).toFixed(1) + '초';

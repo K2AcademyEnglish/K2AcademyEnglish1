@@ -1746,18 +1746,23 @@ function _resultContext_(userOrId, assignmentId) {
   const tz = Session.getScriptTimeZone();
   const localDate = typeof row[1] === 'string' && !/(?:Z|[+-]\d{2}:?\d{2})$/.test(row[1])
     ? row[1].match(/^(\d{4})-(\d{1,2})-\d{1,2}(?:[ T]|$)/) : null;
-  let year, month;
-  if (localDate) { year=localDate[1]; month=Number(localDate[2]); }
+  let year, month, ymd = 0;
+  if (localDate) {
+    year=localDate[1]; month=Number(localDate[2]);
+    const d3 = String(row[1]).match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+    if (d3) ymd = Number(d3[1]) * 10000 + Number(d3[2]) * 100 + Number(d3[3]);
+  }
   else {
     const date=row[1] instanceof Date?row[1]:new Date(row[1]);
     if(isNaN(date.getTime())) throw new Error('과제 배부일을 확인하십시오.');
     year=Utilities.formatDate(date,tz,'yyyy');month=Number(Utilities.formatDate(date,tz,'M'));
+    ymd = Number(Utilities.formatDate(date,tz,'yyyyMMdd'));
   }
   if(month<1 || month>12) throw new Error('과제 배부월을 확인하십시오.');
   const quarter=Math.ceil(month/3);
   return { id: owner || id, name: String(row[2] || ''), assignmentId: aId,
     qids: qids.map(String), assignmentSheet: sheet, assignmentRow: rowNumber,
-    totalCount: parseInt(row[4],10) || 0,
+    totalCount: parseInt(row[4],10) || 0, assignedYmd: ymd,
     resultSheetName: '과제결과_' + year + '_' + quarter + 'Q',
     key: JSON.stringify([(owner || id).toLowerCase(), aId]) };
 }
@@ -2079,12 +2084,20 @@ function logAttempt(payload) {
 }
 
 /* [신규] 문제와 풀이 기록을 한 번에 로딩하는 통합 함수 */
+// 이 날짜 이후 배부한 과제는, 답안을 한 번이라도 내면 '과제결과_색인'에 반드시 한 줄이 생깁니다(logAttempt).
+// 그래서 색인에 줄이 없으면 아직 안 푼 과제이므로 로그 시트 검색을 건너뜁니다. (색인 기능 도입 2026-11-14 + 여유)
+const RIDX_RELIABLE_FROM = 20261120;
+
 function loadRetryData(user, qids, assignmentId, viewMode) {
+  let t = Date.now();
+  const lap = name => { const n = Date.now(); _perfLog_('omr:' + name, n - t, true); t = n; };
   // 1. 문제 정보 가져오기 (1시간 캐시)
   const qs = getQuestionsByQids(qids, viewMode === 'omr');
+  lap('questions');
 
   // 2. 풀이 기록: [속도] 과제결과 시트에 최신 결과(READY)가 있으면 그것을 씁니다.
-  //    없거나 갱신 중(DIRTY)이면 예전처럼 로그 시트를 검색합니다.
+  //    색인에 줄이 아예 없는 최근 과제는 '아직 안 푼 과제'로 보고 빈 기록을 돌려줍니다.
+  //    그 밖(갱신 중 DIRTY, 예전 과제)은 예전처럼 로그 시트를 검색합니다.
   let history = null;
   try {
     const ctx = _resultContext_(user, assignmentId);
@@ -2092,9 +2105,13 @@ function loadRetryData(user, qids, assignmentId, viewMode) {
     if (entry && String(entry.values[6]) === 'READY') {
       const rows = _storedResultRows_(ctx, entry);
       if (rows) history = _historyFromResultRows_(rows, qids);
+    } else if (ctx && !entry && ctx.assignedYmd >= RIDX_RELIABLE_FROM) {
+      history = {};
+      _arr(qids).forEach(qid => { history[qid] = { empty: true, wrongCount: 0, wasWrong: false, isCorrect: false, selected: '', correctAnswer: '' }; });
     }
   } catch (e) { history = null; }
-  if (!history) history = getAssignmentHistory(user, qids, assignmentId);
+  if (!history) { history = getAssignmentHistory(user, qids, assignmentId); lap('history-logs'); }
+  else lap('history');
 
   return { qs: qs, history: history };
 }
