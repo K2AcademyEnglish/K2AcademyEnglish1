@@ -1683,6 +1683,11 @@ function renderHistStudentMain() {
       else if (a === 'delete') confirmDeleteAssignments([r.id]);
       else if (a === 'more') { const m = el.querySelector('.hs-menu'); const was = m.classList.contains('open'); document.querySelectorAll('#hsMain .hs-menu.open').forEach(x => x.classList.remove('open')); m.classList.toggle('open', !was); }
       else if (a === 'grid') { if (HS_OPEN.has(r.id)) HS_OPEN.delete(r.id); else HS_OPEN.add(r.id); _hsRenderGrid(el, r); }
+      else if (a === 'qview') _hsQView(r, Number(b.dataset.i) || 0);
+    });
+    el.addEventListener('keydown', e => {
+      const b = e.target.closest('[data-a="qview"]');
+      if (b && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); _hsQView(r, Number(b.dataset.i) || 0); }
     });
     if (HS_OPEN.has(r.id)) _hsRenderGrid(el, r);
   });
@@ -1731,7 +1736,7 @@ function _hsRenderGrid(el, r) {
   if (res && res.cells) {
     const n = { o: 0, x: 0, f: 0, n: 0 };
     res.cells.forEach(c => n[c.k]++);
-    g.innerHTML = `<div class="hs-q">${res.cells.map((c, i) => `<span class="q-${c.k}" title="${i + 1}번 ${escapeHTML(c.t)}${c.k === 'o' ? ' · 맞음' : c.k === 'x' ? ' · 틀림' : c.k === 'f' ? ' · 틀렸다가 고침' : ' · 안 냄'}">${i + 1}</span>`).join('')}</div>
+    g.innerHTML = `<div class="hs-q">${res.cells.map((c, i) => `<span class="q-${c.k}" role="button" tabindex="0" data-a="qview" data-i="${i}" title="${i + 1}번 ${escapeAttr(c.t)}${c.k === 'o' ? ' · 맞음' : c.k === 'x' ? ' · 틀림' : c.k === 'f' ? ' · 틀렸다가 고침' : ' · 안 냄'} · 눌러서 문제 보기">${i + 1}</span>`).join('')}</div>
       <div class="hs-legend"><i class="q-o"></i>맞음 ${n.o} <i class="q-x"></i>틀림 ${n.x} <i class="q-f"></i>고침 ${n.f}${n.n ? ` <i class="q-n"></i>안 냄 ${n.n}` : ''}</div>`;
     return;
   }
@@ -1748,7 +1753,7 @@ function _hsRenderGrid(el, r) {
     const cells = qs.map(q => {
       const h = hist[q.qid];
       const k = !h || h.empty ? 'n' : h.isCorrect === true ? (h.wasWrong ? 'f' : 'o') : 'x';
-      return { k, t: String(q.type || '') };
+      return { k, t: String(q.type || ''), qid: String(q.qid), sel: h && !h.empty ? String(h.selected || '') : '', ans: String(q.answer || (h && h.correctAnswer) || '') };
     });
     HS_RESULT.set(r.id, { cells });
   }).catch(err => {
@@ -1757,6 +1762,107 @@ function _hsRenderGrid(el, r) {
     const cur = document.querySelector(`#hsMain .hs-item[data-id="${CSS.escape(r.id)}"]`);
     if (cur) _hsRenderGrid(cur, r);
   });
+}
+
+/* ---------- 문항별 결과: 칸을 누르면 문제·선택지·해설 보기 ----------
+ * 처음 누를 때 그 과제의 문항 본문을 한 번에 받아 기억합니다(다음 칸·◀ ▶는 바로 열림).
+ */
+const HS_QBODY = new Map();       // qid → 문항 본문
+const HS_QBODY_REQ = new Map();   // 과제 ID → 받는 중 Promise
+let HS_QV = null;                 // { r, i }
+function _hsQBodies(r) {
+  const cells = (HS_RESULT.get(r.id) || {}).cells || [];
+  const need = [...new Set(cells.map(c => c.qid).filter(q => q && !HS_QBODY.has(q)))];
+  if (!need.length) return Promise.resolve();
+  if (HS_QBODY_REQ.has(r.id)) return HS_QBODY_REQ.get(r.id);
+  const p = gsCall('getQuestionsByQids', [need]).then(list => {
+    (list || []).forEach(q => { if (q && q.qid) HS_QBODY.set(String(q.qid), q); });
+  }).finally(() => HS_QBODY_REQ.delete(r.id));
+  HS_QBODY_REQ.set(r.id, p);
+  return p;
+}
+function _hsAnsNum(v) {
+  const t = String(v == null ? '' : v).trim(), m = '①②③④⑤'.indexOf(t);
+  return m >= 0 ? String(m + 1) : t;
+}
+function _hsQView(r, i) {
+  const cells = (HS_RESULT.get(r.id) || {}).cells || [];
+  if (!cells[i]) return;
+  HS_QV = { r, i };
+  let ov = document.getElementById('hsQvOverlay');
+  if (!ov) {
+    ov = document.createElement('div');
+    ov.id = 'hsQvOverlay';
+    ov.className = 'hs-qv-ov';
+    ov.innerHTML = '<div class="hs-qv" role="dialog" aria-modal="true" aria-label="문제 보기"></div>';
+    document.body.appendChild(ov);
+    ov.addEventListener('click', e => {
+      if (e.target === ov || e.target.closest('[data-qv="close"]')) { _hsQvClose(); return; }
+      const nav = e.target.closest('[data-qv-go]');
+      if (nav && HS_QV) _hsQView(HS_QV.r, HS_QV.i + Number(nav.dataset.qvGo));
+    });
+    document.addEventListener('keydown', e => {
+      if (!HS_QV || !document.getElementById('hsQvOverlay').classList.contains('on')) return;
+      if (e.key === 'Escape') _hsQvClose();
+      else if (e.key === 'ArrowRight') _hsQView(HS_QV.r, HS_QV.i + 1);
+      else if (e.key === 'ArrowLeft') _hsQView(HS_QV.r, HS_QV.i - 1);
+    });
+  }
+  ov.classList.add('on');
+  _hsQvPaint();
+  const c = cells[i];
+  if (!HS_QBODY.has(c.qid)) {
+    _hsQBodies(r).catch(err => { if (HS_QV && HS_QV.r === r) HS_QV.err = String(err && err.message || err); })
+      .then(() => { if (HS_QV && HS_QV.r === r) _hsQvPaint(); });
+  }
+}
+function _hsQvClose() {
+  const ov = document.getElementById('hsQvOverlay');
+  if (ov) ov.classList.remove('on');
+  HS_QV = null;
+}
+function _hsQvPaint() {
+  const box = document.querySelector('#hsQvOverlay .hs-qv');
+  if (!box || !HS_QV) return;
+  const { r, i } = HS_QV;
+  const cells = (HS_RESULT.get(r.id) || {}).cells || [];
+  const c = cells[i];
+  const q = HS_QBODY.get(c.qid);
+  const san = v => (typeof sanitizeInlineHTML === 'function' ? sanitizeInlineHTML(String(v || '')) : escapeHTML(String(v || '')));
+  const stLbl = { o: ['맞음', 'o'], x: ['틀림', 'x'], f: ['틀렸다가 고침', 'f'], n: ['안 냄', 'n'] }[c.k];
+  const head = `<div class="hs-qv-hd">
+      <b>${i + 1}번</b>${c.t ? `<span class="hs-qv-type">${escapeHTML(c.t)}</span>` : ''}<span class="hs-qv-st q-${stLbl[1]}">${stLbl[0]}</span>
+      <span class="hs-qv-sp"></span>
+      <button type="button" data-qv-go="-1" ${i ? '' : 'disabled'} aria-label="이전 문항">◀</button>
+      <span class="hs-qv-pos">${i + 1} / ${cells.length}</span>
+      <button type="button" data-qv-go="1" ${i < cells.length - 1 ? '' : 'disabled'} aria-label="다음 문항">▶</button>
+      <button type="button" data-qv="close" aria-label="닫기">✕</button>
+    </div>`;
+  let body;
+  if (!q) {
+    body = HS_QV.err && !HS_QBODY_REQ.has(r.id)
+      ? `<div class="hs-muted">문제를 불러오지 못했습니다: ${escapeHTML(HS_QV.err)}</div>`
+      : '<div class="hs-muted">⏳ 문제를 불러오는 중...</div>';
+  } else {
+    const sel = _hsAnsNum(c.sel), ans = _hsAnsNum(c.ans || q.answer);
+    const boxes = ['box1', 'box2', 'box3', 'box4'].map(k => q[k]).filter(x => x && String(x).replace(/<br\s*\/?>/gi, '').trim() !== '');
+    const opts = (q.options || []).filter(o => String(o || '').trim() !== '');
+    const sym = ['①', '②', '③', '④', '⑤'];
+    const optHtml = opts.length ? `<div class="hs-qv-opts">${(q.options || []).map((o, k) => {
+        if (String(o || '').trim() === '') return '';
+        const n = String(k + 1), isAns = ans === n, isSel = sel === n;
+        return `<div class="hs-qv-opt${isAns ? ' ans' : ''}${isSel && !isAns ? ' sel' : ''}"><span class="hs-qv-sym">${sym[k]}</span><span>${san(o)}</span>${isAns ? '<em>정답</em>' : ''}${isSel ? '<em class="me">학생 답</em>' : ''}</div>`;
+      }).join('')}</div>`
+      : `<div class="hs-qv-desc"><div>정답: <b>${escapeHTML(c.ans || q.answer || '-')}</b></div><div>학생 답: <b class="${c.k === 'x' ? 'bad' : ''}">${c.sel ? escapeHTML(c.sel) : '(안 냄)'}</b></div></div>`;
+    const selNote = opts.length && c.sel && !/^[1-5]$/.test(sel) ? `<div class="hs-qv-desc">학생 답: <b>${escapeHTML(c.sel)}</b></div>` : '';
+    body = `<div class="hs-qv-src">${escapeHTML(q.source || '')}${q.difficulty && q.difficulty !== '-' ? ' · 난이도 ' + escapeHTML(q.difficulty) : ''}</div>
+      <div class="hs-qv-q">${san(q.question) || '(발문 없음)'}</div>
+      ${boxes.map(b => `<div class="hs-qv-box">${san(b)}</div>`).join('')}
+      ${optHtml}${selNote}
+      <div class="hs-qv-exp"><b>[해설]</b><div>${q.explanation ? san(q.explanation) : '<span class="hs-muted">해설이 등록되지 않았습니다.</span>'}</div></div>`;
+  }
+  box.innerHTML = head + `<div class="hs-qv-bd">${body}</div>`;
+  const bd = box.querySelector('.hs-qv-bd'); if (bd) bd.scrollTop = 0;
 }
 
 /* ---------- 과제 삭제 (배부기록) ---------- */
