@@ -131,7 +131,8 @@
         : d.hint === 'role'
           ? 'Google Cloud 콘솔 → IAM에서 Firebase 서비스 계정(firebase-adminsdk…)에 <b>Monitoring 뷰어</b> 역할을 추가해 주세요.'
           : '';
-      return '<div class="k2set-row"><span class="k2set-warn">' + esc(d.err) + (help ? '<br>' + help : '') + '</span>' + reload + '</div>';
+      return '<div class="k2set-row"><span class="k2set-warn">' + esc(d.err) + (help ? '<br>' + help : '') + '</span>' + reload + '</div>' +
+        (d.detail ? '<details class="k2set-pin"><summary>자세한 오류 내용</summary><p class="k2set-hint" style="word-break:break-all">' + esc(d.detail) + '</p></details>' : '');
     }
     const fr = d.free || { r: 50000, w: 20000, d: 20000 };
     const cell = (v, max) => {
