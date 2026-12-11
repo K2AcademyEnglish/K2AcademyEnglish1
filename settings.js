@@ -82,6 +82,8 @@
 
     // 2-1) 등원 전 과제 알림 (관리자)
     if (!isStudent()) h += section('⏰ 등원 전 과제 알림', remindHTML());
+    // 2-2) Firestore 사용량 (관리자)
+    if (!isStudent()) h += section('🔥 Firestore 사용량', fsUsageHTML());
 
     // 3) 로그인 유지
     const on = keepOn();
@@ -107,6 +109,47 @@
     if (typeof window.k2InstallRefresh === 'function') window.k2InstallRefresh();
     // 설치 창을 띄울 수 없는 브라우저(이미 설치됨 등)면 설치 줄 숨김
     body.querySelectorAll('.k2-install-btn').forEach(b => { if (b.hidden) b.closest('.k2set-row').hidden = true; });
+  }
+
+  /* ---------- Firestore 사용량 (관리자): 지난 7일, 무료량 대비 ---------- */
+  const F = { data: null, loading: false, err: '' };
+  function loadFsUsage(refresh) {
+    F.loading = true;
+    gsCall('adminGetFsUsage', [auth(), !!refresh]).then(d => { F.data = d; F.err = ''; })
+      .catch(e => { F.err = String((e && e.message) || e).replace(/^Error:\s*/, ''); })
+      .then(() => { F.loading = false; render(); });
+  }
+  function fsUsageHTML() {
+    if (!F.data && !F.loading && !F.err) loadFsUsage(false);
+    const reload = '<button type="button" class="k2set-btn" data-k2set="fsusage"' + (F.loading ? ' disabled' : '') + '>' + (F.loading ? '불러오는 중…' : '🔄 새로') + '</button>';
+    if (F.err) return '<div class="k2set-row"><span class="k2set-warn">' + esc(F.err) + '</span>' + reload + '</div>';
+    const d = F.data;
+    if (!d) return '<div class="k2set-row"><span>불러오는 중…</span></div>';
+    if (d.err) {
+      const help = d.hint === 'api'
+        ? 'Google Cloud 콘솔에서 <b>Cloud Monitoring API</b>를 <b>사용</b>으로 켜 주세요.'
+        : d.hint === 'role'
+          ? 'Google Cloud 콘솔 → IAM에서 Firebase 서비스 계정(firebase-adminsdk…)에 <b>Monitoring 뷰어</b> 역할을 추가해 주세요.'
+          : '';
+      return '<div class="k2set-row"><span class="k2set-warn">' + esc(d.err) + (help ? '<br>' + help : '') + '</span>' + reload + '</div>';
+    }
+    const fr = d.free || { r: 50000, w: 20000, d: 20000 };
+    const cell = (v, max) => {
+      const pct = Math.min(100, Math.round(v / max * 100));
+      const col = pct >= 80 ? '#dc2626' : pct >= 50 ? '#d97706' : '#16a34a';
+      return '<td><b>' + Number(v).toLocaleString() + '</b> <small>(' + pct + '%)</small>' +
+        '<div class="k2set-bar"><i style="width:' + Math.max(pct, v ? 2 : 0) + '%;background:' + col + '"></i></div></td>';
+    };
+    const today = d.days[0] || { r: 0, w: 0, d: 0 };
+    let h = '<div class="k2set-row"><span>' + (d.on ? '✅ 켜짐 (FS_ON)' : '⚠️ 꺼짐 (FS_ON)') +
+      ' · 오늘 읽기 <b>' + Number(today.r).toLocaleString() + '</b> / ' + fr.r.toLocaleString() + '</span>' + reload + '</div>';
+    h += '<table class="k2set-tbl k2set-fs"><thead><tr><th>하루 시작</th><th>읽기</th><th>쓰기</th><th>삭제</th></tr></thead><tbody>' +
+      d.days.map(x => '<tr' + (x.today ? ' class="on"' : '') + '><td>' + esc(x.from) + (x.today ? ' <small>(오늘)</small>' : '') + '</td>' +
+        cell(x.r, fr.r) + cell(x.w, fr.w) + cell(x.d, fr.d) + '</tr>').join('') + '</tbody></table>';
+    h += '<p class="k2set-hint">무료량: 하루 읽기 ' + fr.r.toLocaleString() + ' · 쓰기 ' + fr.w.toLocaleString() + ' · 삭제 ' + fr.d.toLocaleString() +
+      '건. 무료량은 매일 한국 시간 오후 5시(여름엔 오후 4시)에 다시 채워져서 그 시각부터 하루로 묶었어요. ' +
+      '수치는 몇 분 늦게 반영되고, 10분 동안 기억해 둡니다(' + esc(String(d.at || '').slice(5, 16)) + ' 기준).</p>';
+    return h;
   }
 
   /* ---------- 등원 전 과제 알림 (관리자): 출석부 JSON 올리기 ---------- */
@@ -258,6 +301,7 @@
     else if (a === 'pin') changePin(b);
     else if (a === 'keep') toggleKeep();
     else if (a === 'reset') hardReset(b);
+    else if (a === 'fsusage') { if (!F.loading) { loadFsUsage(true); render(); } }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { const ov = $('k2SetOverlay'); if (ov && ov.classList.contains('active')) close(); }
