@@ -1125,24 +1125,80 @@ function _asgnQids(id) {
   if (typeof q === 'string') { try { q = JSON.parse(q); } catch (e) { return null; } }
   return Array.isArray(q) && q.length ? q : null;
 }
+/* ===================== [속도] 과제 OMR 기기 저장본 =====================
+ * 한 번 받은 과제 OMR(문항 + 내 풀이 기록)을 이 기기 브라우저(localStorage)에 최근 6개까지 보관합니다.
+ * 같은 과제를 다시 열면 저장본으로 바로 열고, 뒤에서 서버 내용을 받아 다르면(다른 기기에서 풀었거나
+ * 선생님이 문항을 고친 경우) 새 내용으로 다시 그립니다. 답안을 내면 그 과제의 저장본은 지웁니다.
+ */
+const OMR_STORE_MAX = 6, OMR_STORE_TTL = 3 * 24 * 3600 * 1000;
+let OMR_STORE_GEN = 0;   // 답안을 낼 때마다 1 증가: 그 전에 출발한 요청의 결과는 저장하지 않음
+function _omrStoreKey() { return CURRENT_USER ? 'k2_omr_v1_' + CURRENT_USER.id : ''; }
+function _omrStoreRead() {
+  const k = _omrStoreKey(); if (!k) return {};
+  try { return JSON.parse(localStorage.getItem(k) || '{}') || {}; } catch (e) { return {}; }
+}
+function _omrStoreWrite(all) {
+  const k = _omrStoreKey(); if (!k) return;
+  let ids = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0)).slice(0, OMR_STORE_MAX);
+  // 저장 공간이 모자라면 오래된 것부터 빼며 다시 시도
+  while (ids.length) {
+    const keep = {}; ids.forEach(id => { keep[id] = all[id]; });
+    try { localStorage.setItem(k, JSON.stringify(keep)); return; } catch (e) { ids = ids.slice(0, -1); }
+  }
+  try { localStorage.removeItem(k); } catch (e) {}
+}
+function _omrStoreSave(id, qids, data) {
+  if (!data || !Array.isArray(data.qs) || !data.qs.length || !CURRENT_USER) return;
+  const all = _omrStoreRead();
+  all[String(id)] = { at: Date.now(), q: (qids || []).join(','), d: data };
+  _omrStoreWrite(all);
+}
+function _omrStoreGet(id, qids) {
+  const e = _omrStoreRead()[String(id)];
+  if (!e || !e.d || Date.now() - (e.at || 0) > OMR_STORE_TTL || e.q !== (qids || []).join(',')) return null;
+  return e.d;
+}
+function _omrStoreDel(id) {
+  const all = _omrStoreRead();
+  if (all[String(id)]) { delete all[String(id)]; _omrStoreWrite(all); }
+}
+
 function prefetchOMR(id) {
   if (!CURRENT_USER || !hasGsRun() || !id || OMR_PREFETCH.has(id)) return;
   if (typeof hasPendingAttempts === 'function' && hasPendingAttempts()) return;
   const qids = _asgnQids(id);
   if (!qids) return;
   const uid = CURRENT_USER.id;
+  const gen = OMR_STORE_GEN;
   const promise = gsCall('loadRetryData', [CURRENT_USER, qids, id, 'omr']);
+  promise.then(res => { if (gen === OMR_STORE_GEN && CURRENT_USER && CURRENT_USER.id === uid) _omrStoreSave(id, qids, res); }, () => {});
   promise.catch(() => { if (OMR_PREFETCH.get(id) && OMR_PREFETCH.get(id).promise === promise) OMR_PREFETCH.delete(id); });
   OMR_PREFETCH.set(id, { promise: promise, at: Date.now(), uid: uid });
 }
 function clearOMRPrefetch() { OMR_PREFETCH.clear(); }
-// 받아 둔 것이 있으면 그것을, 없거나 실패하면 새로 받습니다.
-function loadOMRData(id, qids) {
-  const fresh = () => gsCall('loadRetryData', [CURRENT_USER, qids, id, 'omr']);
+// 받아 둔 것이 있으면 그것을, 없으면 기기 저장본으로 바로 열고 뒤에서 확인, 둘 다 없으면 새로 받습니다.
+// onNewer(res): 저장본으로 연 뒤 서버 내용이 달랐을 때 다시 그리는 함수
+function loadOMRData(id, qids, onNewer) {
+  const uid = CURRENT_USER && CURRENT_USER.id, gen = OMR_STORE_GEN;
+  const fresh = () => gsCall('loadRetryData', [CURRENT_USER, qids, id, 'omr'])
+    .then(res => { if (gen === OMR_STORE_GEN && CURRENT_USER && CURRENT_USER.id === uid) _omrStoreSave(id, qids, res); return res; });
   const hit = OMR_PREFETCH.get(id);
   OMR_PREFETCH.delete(id);
   if (hit && CURRENT_USER && hit.uid === CURRENT_USER.id && Date.now() - hit.at < OMR_PREFETCH_TTL) {
     return hit.promise.catch(fresh);
+  }
+  const local = (typeof hasPendingAttempts === 'function' && hasPendingAttempts()) ? null : _omrStoreGet(id, qids);
+  if (local) {
+    const before = JSON.stringify(local);
+    fresh().then(res => {
+      if (!res || JSON.stringify(res) === before) return;
+      if (CURRENT_ASSIGNMENT_ID !== id || !CURRENT_USER || CURRENT_USER.id !== uid) return;
+      const qp = document.getElementById('quizPage');
+      if (!qp || !qp.classList.contains('active') || typeof onNewer !== 'function') return;
+      onNewer(res);
+      showToast('최신 내용으로 다시 불러왔습니다.');
+    }).catch(() => {});
+    return Promise.resolve(local);
   }
   return fresh();
 }
@@ -1383,14 +1439,6 @@ function renderAssignmentList(container, data, isCompleted) {
   container.innerHTML = html;
 
   // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
-  // 로그인 때는 OMR을 받지 않으므로, 과제 목록을 열면 맨 위 과제를 잠시 뒤 미리 받아 둡니다.
-  if (!isCompleted) {
-    setTimeout(() => {
-      const page = document.getElementById('assignmentPage');
-      const top = container.querySelector('.asg-it');   // 화면 맨 위(주간평가 먼저) 과제
-      if (top && ASG_TAB === 'todo' && page && page.classList.contains('active')) prefetchOMR(top.dataset.asgId);
-    }, 600);
-  }
   if (!isCompleted) {
     container.querySelectorAll('.asg-it').forEach(it => {
       const ob = it.querySelector('.asgn-open-btn');
@@ -1454,7 +1502,7 @@ function _startAssignmentNow(id, mode){
   }
 
   const request = (mode === 'omr')
-    ? loadOMRData(id, qids)
+    ? loadOMRData(id, qids, res => renderOMRSheet(res.qs, res.history, false, id))
     : loadOnlineData(id, qids);
   request
     .then(res => {
@@ -2307,7 +2355,7 @@ function _startRetryAssignmentNow(id, qidsInput, isReviewMode) {
       loadEl.classList.add('active');
   }
 
-  loadOMRData(id, qids).then(res => {
+  loadOMRData(id, qids, res => renderOMRSheet(res.qs, res.history, isReviewMode, id)).then(res => {
       if(loadEl) loadEl.classList.remove('active');
       renderOMRSheet(res.qs, res.history, isReviewMode, id);
   }).catch(err => {
@@ -2351,6 +2399,8 @@ function hasPendingAttempts() { return _readAttemptQueue().length > 0; }
 
 function enqueueAttempt(payload) {
   clearOMRPrefetch();   // 풀이 기록이 바뀌므로 미리 받아 둔 OMR은 버립니다.
+  OMR_STORE_GEN++;
+  if (payload && payload.sessionId) _omrStoreDel(payload.sessionId);   // 기기 저장본도
   const q = _readAttemptQueue();
   q.push(payload);
   _writeAttemptQueue(q);
