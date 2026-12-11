@@ -65,7 +65,7 @@ const PUBLIC_API_ = new Set([
   'adminGetPoints', 'adminPointsBadge', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
   // 속도 기록 (관리자)
-  'adminGetPerf', 'adminGetFsUsage',
+  'adminGetPerf',
   'adminCheckVocabDuplicates',
   'adminDeductVocabExcess',
   'adminDiagnoseVocabPoints',
@@ -6233,89 +6233,6 @@ function _fsDeleteOMR_(sid, aid) {
     const sa = _pushSA_(), name = _fsOmrName_(sa, sid, aid);
     if (name) _fsCommit_([{ delete: name }]);
   } catch (e) { _fsErr_(e); }
-}
-
-// [관리자] Firestore 사용량 (지난 7일, 하루 단위). Google Cloud Monitoring에서 읽어 10분 동안 기억합니다.
-// 처음 한 번: Google Cloud 콘솔에서 ① Cloud Monitoring API 사용 ② 서비스 계정에 'Monitoring 뷰어' 역할 추가.
-// 무료량은 미국 태평양 시간 자정(한국 오후 5시, 여름엔 오후 4시)에 다시 채워지므로 그 시각 기준으로 하루를 묶습니다.
-const FS_FREE = { r: 50000, w: 20000, d: 20000 };
-function adminGetFsUsage(auth, refresh) {
-  _requireManager_(auth);
-  const cache = CacheService.getScriptCache();
-  if (!refresh) { const hit = cache.get('FS_USAGE_v1'); if (hit) { try { return JSON.parse(hit); } catch (e) {} } }
-  const sa = _pushSA_();
-  if (!sa) return { err: 'Firebase 서비스 계정(FCM_SERVICE_ACCOUNT)이 없습니다.' };
-  const out = { on: _pushProp_('FS_ON') === '1', free: FS_FREE, days: [], at: _nowIso() };
-  let token;
-  try { token = _saScopedToken_(sa, 'https://www.googleapis.com/auth/monitoring.read', 'MON_AT'); }
-  catch (e) { return Object.assign(out, { err: String(e.message || e) }); }
-  const now = new Date();
-  const end = new Date(Math.floor(now.getTime() / 3600000) * 3600000 + 3600000);   // 다음 정시까지(지금 시간 포함)
-  const start = new Date(end.getTime() - 8 * 86400000);
-  const kinds = { r: 'read_count', w: 'write_count', d: 'delete_count' };
-  const keys = Object.keys(kinds);
-  const reqs = keys.map(k => ({
-    url: 'https://monitoring.googleapis.com/v3/projects/' + encodeURIComponent(sa.project_id) + '/timeSeries' +
-      '?filter=' + encodeURIComponent('metric.type="firestore.googleapis.com/document/' + kinds[k] + '"') +
-      '&interval.startTime=' + encodeURIComponent(start.toISOString()) + '&interval.endTime=' + encodeURIComponent(end.toISOString()) +
-      '&aggregation.alignmentPeriod=3600s&aggregation.perSeriesAligner=ALIGN_SUM&aggregation.crossSeriesReducer=REDUCE_SUM',
-    headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true
-  }));
-  const LA = 'America/Los_Angeles', tz = Session.getScriptTimeZone();
-  const byDay = {};
-  let res;
-  try { res = UrlFetchApp.fetchAll(reqs); } catch (e) { return Object.assign(out, { err: String(e.message || e) }); }
-  for (let i = 0; i < res.length; i++) {
-    const code = res[i].getResponseCode(), text = res[i].getContentText() || '';
-    if (code >= 300) {
-      let hint = '';
-      if (/SERVICE_DISABLED|has not been used|is disabled/i.test(text)) hint = 'api';
-      else if (code === 403) hint = 'role';
-      return Object.assign(out, { err: 'Cloud Monitoring 읽기 실패 (' + code + ')', hint: hint, detail: text.slice(0, 300) });
-    }
-    let j = {};
-    try { j = JSON.parse(text); } catch (e) {}
-    (j.timeSeries || []).forEach(ts => (ts.points || []).forEach(pt => {
-      const t = new Date(pt.interval && pt.interval.endTime).getTime() - 1000;   // 그 시간 칸의 끝 직전 = 칸이 속한 날
-      if (isNaN(t)) return;
-      const day = Utilities.formatDate(new Date(t), LA, 'yyyy-MM-dd');
-      const v = Number((pt.value && (pt.value.int64Value || pt.value.doubleValue)) || 0);
-      const m = byDay[day] || (byDay[day] = { r: 0, w: 0, d: 0 });
-      m[keys[i]] += v;
-    }));
-  }
-  // 지난 7일(오늘 포함), 최근 날짜가 위
-  for (let k = 0; k < 7; k++) {
-    const t = new Date(now.getTime() - k * 86400000);
-    const day = Utilities.formatDate(t, LA, 'yyyy-MM-dd');
-    // 이 '하루'가 시작한 한국 시각(태평양 자정)
-    const off = Utilities.formatDate(t, LA, 'XXX');
-    const startKo = Utilities.formatDate(new Date(day + 'T00:00:00' + off), tz, 'M/d HH:mm');
-    const m = byDay[day] || { r: 0, w: 0, d: 0 };
-    out.days.push({ day: day, from: startKo, today: k === 0, r: m.r, w: m.w, d: m.d });
-  }
-  try { cache.put('FS_USAGE_v1', JSON.stringify(out), 600); } catch (e) {}
-  return out;
-}
-// 서비스 계정으로 원하는 범위의 1시간짜리 권한을 받습니다(50분 기억).
-function _saScopedToken_(sa, scope, cacheKey) {
-  const cache = CacheService.getScriptCache();
-  const hit = cache.get(cacheKey);
-  if (hit) return hit;
-  const now = Math.floor(Date.now() / 1000);
-  const b64 = v => Utilities.base64EncodeWebSafe(v).replace(/=+$/, '');
-  const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claim = b64(JSON.stringify({ iss: sa.client_email, scope: scope, aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
-  const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
-  const res = UrlFetchApp.fetch('https://oauth2.googleapis.com/token', {
-    method: 'post', muteHttpExceptions: true,
-    payload: { grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion: head + '.' + claim + '.' + sig }
-  });
-  let j = {};
-  try { j = JSON.parse(res.getContentText() || '{}'); } catch (e) {}
-  if (!j.access_token) throw new Error('서비스 계정 인증 실패: ' + String(res.getContentText() || '').slice(0, 200));
-  cache.put(cacheKey, j.access_token, 3000);
-  return j.access_token;
 }
 
 // [학생] Firestore 읽기 표 받기. 꺼져 있으면 null → 화면은 예전 방식만 씁니다.

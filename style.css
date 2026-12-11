@@ -3338,12 +3338,6 @@ html body #studentMainPage .k2-push-bar button.k2-push-on:disabled { background:
 .k2set-tbl { width: 100%; border-collapse: collapse; margin-top: 6px; font-size: 13px; }
 .k2set-tbl td { padding: 6px 4px; border-bottom: 1px solid #f1f5f9; vertical-align: top; color: #334155; }
 .k2set-tbl td:first-child { font-weight: 700; color: #0f172a; white-space: nowrap; width: 1%; padding-right: 12px; }
-.k2set-fs th { text-align: left; font-size: 12px; color: #64748b; font-weight: 700; padding: 4px; border-bottom: 1px solid #e2e8f0; }
-.k2set-fs td { white-space: nowrap; }
-.k2set-fs td small { color: #94a3b8; font-weight: 400; }
-.k2set-fs tr.on td { background: #f0f9ff; }
-.k2set-bar { height: 4px; background: #f1f5f9; border-radius: 2px; margin-top: 3px; overflow: hidden; min-width: 50px; }
-.k2set-bar i { display: block; height: 100%; border-radius: 2px; }
 
 /* ===== 나의 과제 (탭 + 한 줄 목록) ===== */
 #assignmentPage .asg-tabs { display:flex; background:#e5edf2; border-radius:12px; padding:4px; margin:4px 0 6px; gap:4px; }
