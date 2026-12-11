@@ -867,7 +867,13 @@ function studentBootstrap(user) {
     p.catch(() => {});
   };
   share('myAssignments', user.id, 'getAllMyAssignments', [user], r => r.assignments);
-  share('sourceFilters', 'global', 'getSourceFiltersAndTypes', [], r => r.filters);
+  // [속도] 문제 범위는 모든 학생이 같은 내용이고 거의 안 바뀝니다. 저장본이 있으면 그걸 쓰고(문제 화면을 열 때 새로 확인),
+  // 없을 때만 첫 화면이 뜬 뒤 조금 늦게 받습니다. 예전 서버가 묶음에 넣어 보냈으면 그걸 씁니다.
+  boot.then(r => {
+    if (CURRENT_USER !== user) return;
+    if (r && r.filters && !r.filters.error) { swrWrite('sourceFilters', 'global', r.filters); return; }
+    if (!swrRead('sourceFilters', 'global')) setTimeout(() => { if (CURRENT_USER === user) swrPrefetch('sourceFilters', 'global', 'getSourceFiltersAndTypes', []); }, 1500);
+  }).catch(() => {});
   if (!VOCAB_CACHE && !VOCAB_PREFETCH) {
     VOCAB_PREFETCH = boot.then(r => r && r.vocab).catch(() => null).then(v => {
       if (v == null) return gsCall('getVocabulary', [user]).catch(() => null);

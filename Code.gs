@@ -2801,21 +2801,11 @@ function getStudentBootstrap(user) {
   // [속도 기록] 부분마다 걸린 시간을 '속도' 화면에 따로 남깁니다(어디가 느린지 보려고).
   let t = Date.now();
   const lap = name => { const n = Date.now(); _perfLog_('boot:' + name, n - t, true); t = n; };
+  // [속도] 로그인을 기다리게 하는 것은 첫 화면에 꼭 필요한 과제 목록뿐입니다.
+  // 문제 범위·단어장은 첫 화면이 뜬 뒤 화면이 따로 받고, 과제 OMR은 학생이 과제를 누를 때 받습니다.
+  // (예전에는 여기서 맨 위 과제 OMR까지 받아 로그인이 평균 9초 넘게 걸렸습니다)
   try { out.assignments = getAllMyAssignments(user); } catch (e) { out.assignments = null; }
   lap('assignments');
-  try { out.filters = getSourceFiltersAndTypes(); } catch (e) { out.filters = null; }
-  lap('filters');
-  try { out.vocab = getVocabulary(user); } catch (e) { out.vocab = null; }
-  lap('vocab');
-  try {
-    const a = out.assignments && out.assignments.active && out.assignments.active[0];
-    if (a && a.id) {
-      let qids = a.qids;
-      if (typeof qids === 'string') qids = JSON.parse(qids);
-      if (Array.isArray(qids) && qids.length) out.first = { id: a.id, data: loadRetryData(user, qids, a.id, 'omr') };
-    }
-  } catch (e) { out.first = null; }
-  lap('firstOmr');
   return out;
 }
 

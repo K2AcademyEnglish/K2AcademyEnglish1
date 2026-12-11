@@ -1383,6 +1383,14 @@ function renderAssignmentList(container, data, isCompleted) {
   container.innerHTML = html;
 
   // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
+  // 로그인 때는 OMR을 받지 않으므로, 과제 목록을 열면 맨 위 과제를 잠시 뒤 미리 받아 둡니다.
+  if (!isCompleted) {
+    setTimeout(() => {
+      const page = document.getElementById('assignmentPage');
+      const top = container.querySelector('.asg-it');   // 화면 맨 위(주간평가 먼저) 과제
+      if (top && ASG_TAB === 'todo' && page && page.classList.contains('active')) prefetchOMR(top.dataset.asgId);
+    }, 600);
+  }
   if (!isCompleted) {
     container.querySelectorAll('.asg-it').forEach(it => {
       const ob = it.querySelector('.asgn-open-btn');
