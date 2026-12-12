@@ -882,6 +882,10 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
   printZone.style.cssText = "display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#fff; z-index:9999; overflow-y:auto;";
   printZone.innerHTML = '';
 
+  // 해설 넣기: 이 브라우저에 기억 (정답표 아래에 문항별 해설을 2단으로)
+  let withExpl = false;
+  try { withExpl = localStorage.getItem('k2_ans_expl') === '1'; } catch (e) {}
+
   // [보조 함수] 인쇄용 정답 태그 변환
   const formatPrintAns = (ans) => {
     if (!ans) return '-';
@@ -906,6 +910,7 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
       <div style="font-size: 16px; font-weight: bold;">🖥️ 정답지 미리보기</div>
       <div style="display:flex; gap:10px;">
         <button id="btnBackToQuestions" style="background: #059669; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">📄 문제지 보기</button>
+        <button id="btnAnsExpl" title="정답 아래에 문항별 해설을 함께 인쇄합니다" style="background: ${withExpl ? '#7c3aed' : '#4b5563'}; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">${withExpl ? '📑 정답만 보기' : '📝 해설도 넣기'}</button>
         <button onclick="window.print()" style="background: #0a7bb0; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">🖨️ 인쇄하기</button>
         <button onclick="closePrintPreview()" style="background: #dc2626; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">닫기</button>
       </div>
@@ -960,6 +965,17 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
 
   bodyHTML += '</tr></tbody></table>';
 
+  if (withExpl) {
+    const isWeekly = !!(opts && opts.weekly);   // 주간평가지는 학부모가 보므로 출처를 숨깁니다
+    bodyHTML += '<div class="ans-ex-title">해설</div><div class="ans-ex-cols">' + qs.map((q, idx) => {
+      const num = (q && q._printNum) ? q._printNum : idx + 1;
+      const ex = String((q && q.explanation) || '').trim();
+      const id = !isWeekly && q && q.id ? `<span class="ans-ex-id">${escapeHTML(String(q.id))}</span>` : '';
+      return `<div class="ans-ex-item"><div class="ans-ex-head"><b>${num}.</b> <span class="ans-ex-ans">${formatPrintAns(String((q && q.answer) || '').trim())}</span>${id}</div>
+        <div class="ans-ex-body">${ex ? sanitizeInlineHTML(ex) : '<span style="color:#9ca3af;">해설 없음</span>'}</div></div>`;
+    }).join('') + '</div>';
+  }
+
               // [테이블 반복 기법 적용] 정답지도 표(Table)로 감싸고 1페이지 가림막 삽입
               const tableWrapperHTML = `
                 <div style="position: relative; width: 100%; height: auto;">
@@ -1000,6 +1016,14 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
               // [테이블 반복 기법 적용] 정답지용 CSS
               const ansPrintStyle = document.createElement('style');
               ansPrintStyle.innerHTML = `
+                .ans-ex-title { margin: 22px 0 10px; padding-bottom: 4px; border-bottom: 2px solid #000; font-size: 15px; font-weight: bold; }
+                .ans-ex-cols { column-count: 2; column-gap: 8mm; column-rule: 1px solid #e5e7eb; }
+                .ans-ex-item { break-inside: avoid; page-break-inside: avoid; padding: 0 0 10px; margin-bottom: 10px; border-bottom: 1px dashed #d1d5db; font-size: 12px; line-height: 1.55; color: #111827; }
+                .ans-ex-head { display: flex; align-items: baseline; gap: 6px; margin-bottom: 4px; }
+                .ans-ex-ans { color: #dc2626; font-weight: bold; }
+                .ans-ex-id { margin-left: auto; font-size: 10px; color: #9ca3af; }
+                .ans-ex-body { word-break: keep-all; overflow-wrap: break-word; }
+                .ans-ex-body img { max-width: 100%; height: auto; }
                 .print-table-header {
                     display: flex; align-items: center; justify-content: center; height: 12mm; padding: 0 20mm; box-sizing: border-box; overflow: hidden; border-bottom: 1px solid #ccc;
                 }
@@ -1045,6 +1069,10 @@ function renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids
               `;
               printZone.appendChild(ansPrintStyle);
               document.getElementById('btnBackToQuestions').onclick = () => renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, opts);
+              document.getElementById('btnAnsExpl').onclick = () => {
+                try { localStorage.setItem('k2_ans_expl', withExpl ? '' : '1'); } catch (e) {}
+                renderAnswerSheetForPrint(qs, pageTitle, dateInput, studentName, qrQids, opts);
+              };
 }
 
 /* 닫기 버튼용 함수 */
