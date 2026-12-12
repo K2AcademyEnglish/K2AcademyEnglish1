@@ -359,6 +359,10 @@ function normalizeHyphens(str) {
 
   // 3. 표(table)는 틀(행/칸)만 먼저 만듭니다. 칸 안의 글자는 이스케이프된 그대로 두고,
   //    아래 4~6단계(허용 태그·색상·이미지)가 표 밖 글자와 똑같이 처리합니다.
+  //    <c>로 표 전체를 감싸면(<c><table>…</table></c>) 모든 칸을 가운데 정렬합니다.
+  s = s.replace(/&lt;c&gt;(?:\s|<br>)*&lt;table&gt;([\s\S]*?)&lt;\/table&gt;(?:\s|<br>)*&lt;\/c&gt;/gi, function(match, content) {
+      return parseSimplifiedTable('<table>' + content + '</table>', true);
+  });
   s = s.replace(/&lt;table&gt;([\s\S]*?)&lt;\/table&gt;/gi, function(match, content) {
       return parseSimplifiedTable('<table>' + content + '</table>');
   });
@@ -408,7 +412,7 @@ function normalizeHyphens(str) {
 }
 
 /* [신규] 파이프(|) 구분자를 HTML 테이블로 자동 변환하는 파서 */
-function parseSimplifiedTable(rawContent) {
+function parseSimplifiedTable(rawContent, center) {
   return rawContent.replace(/<table>([\s\S]*?)<\/table>/gi, (match, content) => {
     // 줄바꿈(<br>)을 기준으로 행을 구분하도록 변경
     const lines = content.trim().split(/<br\s*\/?>/gi);
@@ -464,7 +468,7 @@ function parseSimplifiedTable(rawContent) {
         // 여기서는 ;; 기호만 칸 내부 줄바꿈으로 바꿉니다. (&lt; &gt; &amp; 끝의 ;는 건드리지 않음)
         let processedCell = cellObj.text.replace(/(&(?:lt|gt|amp);)|;;/g, function(m, ent) { return ent || '<br>'; });
     
-            html += `<td ${attrs} style="border:1px solid #ddd; padding:3px 6px; line-height:1.35; text-align:left; vertical-align:middle;">${processedCell}</td>`;
+            html += `<td ${attrs} style="border:1px solid #ddd; padding:3px 6px; line-height:1.35; text-align:${center ? 'center' : 'left'}; vertical-align:middle;">${processedCell}</td>`;
       });
         html += '</tr>';
       });

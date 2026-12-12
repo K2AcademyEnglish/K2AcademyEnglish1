@@ -3082,7 +3082,7 @@ function qbRenderForm() {
     <details class="qb-help"><summary>태그 사용법</summary>
       <div><code>&lt;u&gt;밑줄&lt;/u&gt;</code> <code>&lt;b&gt;굵게&lt;/b&gt;</code> <code>&lt;i&gt;기울임&lt;/i&gt;</code> <code>&lt;red&gt; &lt;blue&gt; &lt;green&gt; &lt;orange&gt;</code> 글자색,
       <code>&lt;c&gt;가운데&lt;/c&gt;</code> <code>&lt;r&gt;오른쪽&lt;/r&gt;</code> <code>&lt;box&gt;상자&lt;/box&gt;</code> <code>&lt;sup&gt;</code> <code>&lt;sub&gt;</code><br>
-      표: <code>&lt;table&gt;</code> 다음 줄부터 한 줄에 한 행, 칸은 <code>|</code>로 나눕니다. 칸 안 줄바꿈은 <code>;;</code>, 위 칸과 합치려면 칸을 비워 둡니다.<br>
+      표: <code>&lt;table&gt;</code> 다음 줄부터 한 줄에 한 행, 칸은 <code>|</code>로 나눕니다. 칸 안 줄바꿈은 <code>;;</code>, 위 칸과 합치려면 칸을 비워 둡니다. 표 전체를 <code>&lt;c&gt;…&lt;/c&gt;</code>로 감싸면 모든 칸이 가운데 정렬됩니다.<br>
       이미지: <code>&lt;c&gt;https://…jpg&lt;/c&gt;</code> 또는 <code>drive:구글드라이브파일ID</code><br>
       img 폴더 그림: <code>&lt;image&gt;</code> = 이 문항 ID와 같은 이름의 jpg (<code>img/h1_24_03_21.jpg</code>). 변형 문항(<code>_GC001</code> 등)은 그 파일이 없으면 원본 그림을 씁니다.<br>
       &nbsp;&nbsp;그림은 <code>img/h1/24/</code>처럼 학년/연도 세부 폴더에 넣어도 되고 <code>img</code> 바로 아래에 넣어도 됩니다(세부 폴더를 먼저 찾습니다).<br>
@@ -4301,8 +4301,11 @@ function qbAiApply(st, err, done, total) {
   if (QB.view === 'table') qbRenderTable(document.getElementById('qbMain'), true);
   qbUpdateDirty();
   const label = k => { const w = qbTableWork(k); return qbShortId(w && w.v[0]) || String(k); };
-  const tbl = rows.length ? `<div class="qb-tb-wrap" style="max-height:300px"><table class="qb-tb-table qb-ai-res"><thead><tr><th>문항</th><th>유형</th><th>기존</th><th>AI</th><th>넣은 값</th></tr></thead><tbody>` +
-    rows.map(x => { const o = Number(x.it.old); return `<tr><td>${qbEsc(label(x.k))}</td><td>${qbEsc(x.it.type)}</td><td>${qbEsc(x.it.old || '–')}</td><td>${x.raw}</td><td class="${o && x.L > o ? 'up' : o && x.L < o ? 'down' : ''}"><b>${x.L}</b></td></tr>`; }).join('') + '</tbody></table></div>' : '';
+  // 결과 창(showCustomAlert)은 #qbankPage 밖에 뜨므로 표 스크롤·모양을 직접 지정합니다(문항이 많으면 창 밖으로 넘치던 문제).
+  const th = 'position:sticky;top:0;background:#f1f5f9;padding:5px 6px;border-bottom:1px solid #e2e8f0;';
+  const td = 'padding:3px 6px;border-bottom:1px solid #f1f5f9;';
+  const tbl = rows.length ? `<div style="max-height:min(300px,45vh);overflow:auto;margin-top:8px;border:1px solid #e2e8f0;border-radius:10px;"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;"><thead><tr>${['문항', '유형', '기존', 'AI', '넣은 값'].map(t => `<th style="${th}">${t}</th>`).join('')}</tr></thead><tbody>` +
+    rows.map(x => { const o = Number(x.it.old); const c = o && x.L > o ? 'color:#b91c1c;' : o && x.L < o ? 'color:#1d4ed8;' : ''; return `<tr><td style="${td}">${qbEsc(label(x.k))}</td><td style="${td}">${qbEsc(x.it.type)}</td><td style="${td}">${qbEsc(x.it.old || '–')}</td><td style="${td}">${x.raw}</td><td style="${td}${c}"><b>${x.L}</b></td></tr>`; }).join('') + '</tbody></table></div>' : '';
   const left = Object.keys(st.items).length - rows.length;
   if (document.getElementById('qbAiLog')) qbCloseModal();
   showCustomAlert(`<b>${rows.length}문항에 난이도를 넣었습니다.</b> ${rows.length ? '[모두 저장]을 눌러야 시트에 들어갑니다.' : ''}<br>` +
