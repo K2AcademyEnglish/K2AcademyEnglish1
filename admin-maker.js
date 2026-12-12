@@ -1314,7 +1314,7 @@ function loadAdminHistory() {
   // 저장된 배부 기록을 즉시 표시하고, 최신 기록은 뒤에서 받아 바뀐 경우에만 다시 그립니다.
   let shown = false;
   swrLoad({
-    key: 'adminHistory:' + (loadAll ? 'all' : '3m'), scope: user.id,
+    key: 'adminHist2:' + (loadAll ? 'all' : '3m'), scope: user.id,
     func: 'getAllAssignmentsForAdmin', args: [searchName, loadAll],
     guard: () => CURRENT_USER === user,
     onData: list => {
@@ -1522,6 +1522,8 @@ let HS_WANT = '';               // 다른 화면(학생 관리)에서 '이 학�
 const HS_OPEN = new Set();      // 문항별 결과를 펼친 과제 ID
 const HS_RESULT = new Map();    // 과제 ID → {cells:[...]} | {loading:true} | {error}
 let HS_SIG = '';                // 결과 캐시를 비울지 판단하는 기록 서명
+let HS_MGR = '';                // 원장: 담당 선생님 거르기 ('' = 전체, '-' = 담당 없음)
+const _hsMgrKey = r => (r.mgr && r.mgr.id) || '-';
 
 function setHistView(v) {
   HIST_VIEW = v === 'table' ? 'table' : 'student';
@@ -1548,12 +1550,34 @@ function _hsRate(r) { return r.totalCount ? Math.round((r.strictCorrectCount || 
 function _hsScored(r) { return r.displayStatus === '완료' || r.displayStatus === '오답 수정 중'; }
 const _HS_ST = { '미완료': ['none', 'p-none'], '진행 중': ['prog', 'p-prog'], '오답 수정 중': ['fix', 'p-fix'], '완료': ['done', 'p-done'] };
 
+// 원장 화면: 학생 목록 위 '담당 선생님' 고르기 (배부 기록에 실려 온 담당 정보로 만듦)
+function _hsMgrSelect() {
+  const list = document.getElementById('hsList');
+  let sel = document.getElementById('hsMgr');
+  const dir = typeof k2IsDirector === 'function' && k2IsDirector();
+  if (!dir) { if (sel) sel.remove(); HS_MGR = ''; return; }
+  if (!list) return;
+  if (!sel) {
+    sel = document.createElement('select');
+    sel.id = 'hsMgr'; sel.className = 'hs-mgr'; sel.setAttribute('aria-label', '담당 선생님');
+    sel.onchange = () => { HS_MGR = sel.value; renderHistStudentList(); };
+    list.parentNode.insertBefore(sel, list.parentNode.querySelector('.hs-sort') || list);
+  }
+  const mgrs = new Map();
+  (ADMIN_HISTORY_CACHE || []).forEach(r => { const k = _hsMgrKey(r); if (!mgrs.has(k)) mgrs.set(k, k === '-' ? '담당 없음' : ((r.mgr.name || r.mgr.id) + ' 선생님')); });
+  const opts = [['', '전체 선생님']].concat([...mgrs.entries()].sort((a, b) => (a[0] === '-') - (b[0] === '-') || a[1].localeCompare(b[1], 'ko')));
+  if (HS_MGR && !mgrs.has(HS_MGR)) HS_MGR = '';
+  sel.innerHTML = opts.map(([v, t]) => `<option value="${escapeHTML(v)}">${escapeHTML(t)}</option>`).join('');
+  sel.value = HS_MGR;
+}
+
 function _hsStudents() {
   const map = new Map();
   (ADMIN_HISTORY_CACHE || []).forEach(r => {
+    if (HS_MGR && _hsMgrKey(r) !== HS_MGR) return;
     const k = _hsKey(r);
     let s = map.get(k);
-    if (!s) { s = { key: k, name: String(r.student || '(이름 없음)'), id: r.studentId || '', rows: [] }; map.set(k, s); }
+    if (!s) { s = { key: k, name: String(r.student || '(이름 없음)'), id: r.studentId || '', mgr: r.mgr ? (r.mgr.name || r.mgr.id || '담당 없음') : '', rows: [] }; map.set(k, s); }
     s.rows.push(r);
   });
   map.forEach(s => {
@@ -1594,6 +1618,7 @@ function renderHistStudentList() {
   if (!box) return;
   document.querySelectorAll('#adminHistoryView [data-hs-sort]').forEach(b => b.classList.toggle('on', b.dataset.hsSort === HS_SORT));
   const q = ((document.getElementById('hsSearch') || {}).value || '').trim().toLowerCase();
+  _hsMgrSelect();
   let list = _hsStudents();
   const byName = (a, b) => a.name.localeCompare(b.name, 'ko');
   list.sort(HS_SORT === 'name' ? byName : (a, b) => (b.open - a.open) || (b.oldest - a.oldest) || byName(a, b));
@@ -1610,7 +1635,7 @@ function renderHistStudentList() {
     box.innerHTML = '<div class="hs-empty">찾는 학생이 없습니다.</div>';
   } else {
     box.innerHTML = shown.map(s => {
-      const sub = s.open ? (s.oldest >= 1 ? `안 끝난 과제 ${s.open} · ${s.oldest}일째` : `안 끝난 과제 ${s.open}`) : '모두 완료';
+      const sub = (s.open ? (s.oldest >= 1 ? `안 끝난 과제 ${s.open} · ${s.oldest}일째` : `안 끝난 과제 ${s.open}`) : '모두 완료') + (s.mgr && !HS_MGR ? ' · ' + s.mgr : '');
       const badge = s.open ? `<span class="hs-badge${s.none ? ' red' : ''}">${s.open}</span>` : '';
       return `<button type="button" class="hs-st${s.key === HS_CUR ? ' on' : ''}" data-hs-key="${escapeHTML(s.key)}"><span class="hs-av">${escapeHTML(s.name.slice(0, 1))}</span>
         <span class="hs-st-t"><b>${escapeHTML(s.name)}</b><small${s.oldest >= 3 ? ' class="late"' : ''}>${sub}</small></span>${badge}</button>`;
@@ -1931,7 +1956,7 @@ function confirmCompleteAssignments(ids) {
         if (CURRENT_USER !== user) return;
         const done = new Set((res && res.ids) || []);
         ADMIN_HISTORY_CACHE.forEach(r => { if (done.has(r.id)) r.displayStatus = '완료'; });
-        ['adminHistory:3m', 'adminHistory:all'].forEach(k => swrInvalidate(k, user.id));
+        ['adminHist2:3m', 'adminHist2:all'].forEach(k => swrInvalidate(k, user.id));
         renderHistoryUI();
         showToast(`과제 ${done.size}개를 완료 처리했습니다.`, 'success');
       }).catch(err => {
@@ -1948,7 +1973,7 @@ function runDeleteAssignments(ids, withLogs) {
     const gone = new Set(ids);
     ADMIN_HISTORY_CACHE = ADMIN_HISTORY_CACHE.filter(r => !gone.has(r.id));
     ids.forEach(id => HISTORY_SELECTED.delete(id));
-    ['adminHistory:3m', 'adminHistory:all'].forEach(k => swrInvalidate(k, user.id));
+    ['adminHist2:3m', 'adminHist2:all'].forEach(k => swrInvalidate(k, user.id));
     renderHistoryUI();
     showToast(`과제 ${res.assignments}개를 삭제했습니다.` + (withLogs ? ` (답안 기록 ${res.logs}줄 함께 삭제)` : ''), 'info');
   }).catch(err => {

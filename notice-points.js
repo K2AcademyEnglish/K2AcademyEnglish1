@@ -604,7 +604,8 @@
   /* ---------- 관리자: 교환 신청 ---------- */
   function scopeToggle() {
     const a = S.admin;
-    if (!a || !a.hasMine) return '';
+    // 선생님은 서버가 담당 학생만 보내므로 고를 것이 없음. 원장이 담당 학생도 있을 때만 보여 줍니다.
+    if (!a || !a.hasMine || !a.director) return '';
     return `<div class="np-scope">
       <button type="button" class="np-chip ${S.scope === 'mine' ? 'on' : ''}" data-np="scope:mine">내 담당 학생</button>
       <button type="button" class="np-chip ${S.scope === 'all' ? 'on' : ''}" data-np="scope:all">전체 학생</button>

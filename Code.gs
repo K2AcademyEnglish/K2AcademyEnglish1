@@ -449,7 +449,7 @@ function doPost(e) {
       })).setMimeType(ContentService.MimeType.JSON);
     }
 
-    if (ADMIN_API_.has(funcName)) _requireManager_(body.auth);
+    if (ADMIN_API_.has(funcName)) _REQ_MGR_ = _requireManager_(body.auth);
     else if (STUDENT_API_[funcName] || LOGIN_API_.has(funcName)) {
       // 학생 기능: 로그인 토큰 확인. 학생은 자기 ID의 정보만, 관리자는 모든 학생의 정보를 다룰 수 있습니다.
       const who = _verifyAuth_(body.auth);
@@ -2560,6 +2560,17 @@ function getAllAssignmentsForAdmin(searchName, loadAll) {
 
   const rawList = [];
   const query = String(searchName || '').trim().toLowerCase();
+  // 선생님은 담당 학생 과제만, 원장은 전부(+ 담당 선생님 표시)
+  const me = _REQ_MGR_;
+  const scope = _mgrScopeIds_(me);
+  const scopeNames = scope ? new Set(me.members.filter(m => m.role !== 'manager').map(m => m.name)) : null;
+  let mgrOf = null;
+  if (me && me.dir) {
+    mgrOf = {};
+    const mgrName = {};
+    me.members.forEach(m => { if (m.role === 'manager') mgrName[m.id] = m.name; });
+    me.members.forEach(m => { if (m.role !== 'manager') mgrOf[m.id.toLowerCase()] = { id: m.d, name: mgrName[m.d] || '' }; });
+  }
 
   let thresholdTime = 0;
   if (loadAll !== true) {
@@ -2599,6 +2610,8 @@ function getAllAssignmentsForAdmin(searchName, loadAll) {
 
     const studentName = String(row[2] || '');
     if (query && !studentName.toLowerCase().includes(query)) continue;
+    const rowSid = String(row[7] || '').trim();
+    if (scope && (rowSid ? !scope.has(rowSid.toLowerCase()) : !scopeNames.has(studentName.trim()))) continue;
 
     try { 
       dateValue = Utilities.formatDate(new Date(dateValue), Session.getScriptTimeZone(), 'yyyy-MM-dd HH:mm'); 
@@ -2724,7 +2737,8 @@ function getAllAssignmentsForAdmin(searchName, loadAll) {
       studentId: item.studentId,
       displayStatus: displayStatus,
       answeredCount: answeredCount,
-      strictCorrectCount: strictCorrectCount
+      strictCorrectCount: strictCorrectCount,
+      mgr: mgrOf ? (mgrOf[String(item.studentId).toLowerCase()] || { id: '', name: '' }) : undefined   // 원장 화면: 담당 선생님
     };
   });
 }
@@ -2788,7 +2802,7 @@ function doLogin(inputId, includeManagedStudents, password, opts) {
       const rawRole = String(data[i][2] || '').trim(); // C열
       let roleCode = 'student'; // 기본값
       
-      if (rawRole === '관리자' || rawRole.toLowerCase() === 'manager') {
+      if (rawRole === '관리자' || rawRole.toLowerCase() === 'manager' || _isDirRaw_(rawRole)) {
         roleCode = 'manager';
       }
       if (rawRole === '휴원') return { error: '휴원 중인 계정입니다. 선생님께 문의해 주십시오.' };
@@ -2801,6 +2815,7 @@ function doLogin(inputId, includeManagedStudents, password, opts) {
         // D열: 학생은 담당 관리자 ID, 관리자는 비밀번호(화면으로 내보내지 않음)
         managerId: roleCode === 'manager' ? '' : String(data[i][3] || '').trim()
       };
+      if (_isDirRaw_(rawRole)) result.director = true;   // 원장: 전체 학생을 보는 관리자
       if (roleCode === 'manager') {
         // 관리자는 비밀번호 확인을 통과해야 로그인됩니다. (최초 로그인 시 D열에 등록)
         const auth = _managerLogin_(sheet, i + 2, rowId, password, opts);
@@ -3608,10 +3623,10 @@ function _npMembers_() {
     const id = String(r[0] || '').trim();
     if (!id) return;
     const raw = String(r[2] || '').trim();
-    const isMgr = (raw === '관리자' || raw.toLowerCase() === 'manager');
+    const isMgr = (raw === '관리자' || raw.toLowerCase() === 'manager' || _isDirRaw_(raw));
     list.push({
       row: i + 2, id: id, name: String(r[1] || '').trim(),
-      role: isMgr ? 'manager' : raw === '휴원' ? 'inactive' : 'student',
+      role: isMgr ? 'manager' : raw === '휴원' ? 'inactive' : 'student', dir: _isDirRaw_(raw),
       d: String(r[3] || '').trim()   // 학생: 담당 관리자 ID / 관리자: 비밀번호(암호화)
     });
   });
@@ -3702,7 +3717,33 @@ function _requireManager_(auth) {
   if (!me || !me.d || !token || token !== _managerToken_(id, me.d)) {
     throw new Error('관리자 인증이 만료되었습니다. 로그아웃 후 다시 로그인해 주십시오.');
   }
-  return { id: id, name: me.name, members: members };
+  // 원장은 전체 학생, 선생님은 담당 학생(멤버 D열 = 이 선생님 ID)만 members에 담습니다.
+  // → 포인트·공지·관리 도구처럼 me.members를 쓰는 기능은 자동으로 담당 학생만 다룹니다.
+  const dir = !!me.dir;
+  return { id: id, name: me.name, dir: dir, allMembers: members,
+    members: dir ? members : members.filter(m => m.role === 'manager' || m.d === id) };
+}
+
+/* ---------- 원장(총관리자) ----------
+ * 멤버 시트 C열이 '원장'이면 관리자 권한 + 전체 학생 보기. 일반 선생님(관리자)은 담당 학생만 봅니다.
+ * 서버 안에서는 원장도 role 'manager'이고 dir 표시만 다릅니다.
+ */
+let _REQ_MGR_ = null;   // doPost가 관리자 인증을 통과시킨 이번 요청의 관리자 (_requireManager_ 결과)
+function _isDirRaw_(raw) {
+  raw = String(raw || '').trim();
+  return raw === '원장' || raw.toLowerCase() === 'director';
+}
+// 이 관리자가 볼 수 있는 학생 ID(소문자) 집합. 원장이거나 편집기에서 직접 실행하면 null = 전체.
+function _mgrScopeIds_(me) {
+  if (!me || me.dir) return null;
+  const set = new Set();
+  me.members.forEach(m => { if (m.role !== 'manager') set.add(String(m.id).toLowerCase()); });
+  return set;
+}
+// 담당 학생이 아니면 막습니다(원장은 통과).
+function _mgrOwns_(me, id) {
+  const scope = _mgrScopeIds_(me);
+  if (scope && !scope.has(String(id || '').trim().toLowerCase())) throw new Error('담당 학생이 아닙니다.');
 }
 
 /* ---------- 학생 PIN / 인증 ----------
@@ -3856,8 +3897,9 @@ function _verifyAuth_(auth) {
 
 // 학생 PIN 초기화 (관리자). 학생은 다음 로그인 때 PIN을 새로 정하고, 다른 기기의 로그인은 풀립니다.
 function adminResetStudentPin(auth, id) {
-  _requireManager_(auth);
+  const me = _requireManager_(auth);
   id = String(id || '').trim();
+  _mgrOwns_(me, id);
   return _withLock_(() => {
     const sh = _stMemberSheet_();
     const m = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
@@ -4182,7 +4224,7 @@ function adminGetPoints(auth, scope) {
 
   return {
     scope: useAll ? 'all' : 'mine',
-    hasMine: mine.length > 0,
+    hasMine: mine.length > 0, director: me.dir,
     unit: POINT_EXCHANGE_UNIT,
     students: students.map(s => ({ id: s.id, name: s.name, balance: st.balances[s.id] || 0, pending: st.pending[s.id] || 0 }))
       .sort((a, b) => a.name.localeCompare(b.name)),
@@ -4352,8 +4394,9 @@ function adminListNotices(auth) {
     const nid = _npStr_(r[0]);
     if (wanted[nid]) wanted[nid][_npStr_(r[1])] = true;
   });
-  return notices.map(n => {
-    const targets = _noticeTargets_(n, me.members);
+  return notices.map(n => ({ n: n, targets: _noticeTargets_(n, me.members) }))
+    .filter(x => me.dir || x.n.authorId === me.id || x.targets.length)   // 선생님: 내 공지 + 담당 학생이 받는 공지만
+    .map(({ n, targets }) => {
     const readers = targets.filter(s => wanted[n.id][s.id]);
     const unreadNames = targets.filter(s => !wanted[n.id][s.id]).map(s => s.name);
     return {
@@ -4363,7 +4406,7 @@ function adminListNotices(auth) {
       targetCount: targets.length, readCount: readers.length,
       unreadNames: unreadNames.slice(0, 80)
     };
-  });
+    });
 }
 
 function adminDeleteNotice(auth, noticeId) {
@@ -4762,7 +4805,7 @@ function _stMemoCol_(sh, create) {
 }
 function _stRole_(raw) {
   raw = String(raw || '').trim();
-  if (raw === '관리자' || raw.toLowerCase() === 'manager') return 'manager';
+  if (raw === '관리자' || raw.toLowerCase() === 'manager' || _isDirRaw_(raw)) return 'manager';
   if (raw === '휴원') return 'inactive';
   return 'student';
 }
@@ -4778,7 +4821,7 @@ function _stReadMembers_(sh) {
     const id = String(r[0] || '').trim();
     if (!id) return;
     list.push({ row: i + 2, id: id, name: String(r[1] || '').trim(), role: _stRole_(r[2]),
-      managerId: _stRole_(r[2]) === 'manager' ? '' : String(r[3] || '').trim(),
+      managerId: _stRole_(r[2]) === 'manager' ? '' : String(r[3] || '').trim(), dir: _isDirRaw_(r[2]),
       memo: memoCol ? String(r[memoCol - 1] || '') : '',
       hasPin: pinCol ? String(r[pinCol - 1] || '').trim() !== '' : false });
   });
@@ -4796,7 +4839,8 @@ function _stCleanStudent_(s, members, isNew) {
 // 학생 목록 + 포인트·과제 요약
 function adminListStudents(auth) {
   const me = _requireManager_(auth);
-  const members = _stReadMembers_(_stMemberSheet_());
+  const scope = _mgrScopeIds_(me);
+  const members = _stReadMembers_(_stMemberSheet_()).filter(m => m.role === 'manager' || !scope || scope.has(m.id.toLowerCase()));
   const bal = {};
   try { const st = _pointState_(); Object.assign(bal, st.balances); } catch (e) {}
   const asg = {};
@@ -4813,8 +4857,8 @@ function adminListStudents(auth) {
     });
   }
   return {
-    me: { id: me.id, name: me.name },
-    managers: members.filter(m => m.role === 'manager').map(m => ({ id: m.id, name: m.name })),
+    me: { id: me.id, name: me.name, director: me.dir },
+    managers: members.filter(m => m.role === 'manager' && !m.dir).map(m => ({ id: m.id, name: m.name })),
     students: members.filter(m => m.role !== 'manager').map(m => {
       const a = asg[m.id] || { total: 0, done: 0, last: '' };
       return { id: m.id, name: m.name, managerId: m.managerId, status: m.role === 'inactive' ? '휴원' : '재원', memo: m.memo, hasPin: m.hasPin,
@@ -4826,8 +4870,9 @@ function adminListStudents(auth) {
 // 학생 관리 > 학생 카드: 한 학생의 최근 과제(읽기 전용). '과제' 시트 J열=푼 문항 수, K열=맞힌 문항 수.
 // → { recent:[{date,title,total,answered,correct,done,weekly}] (최근 8개), week:{total,done}, weekly30, acc:{correct,total} (채점된 최근 5개) }
 function adminStudentDetail(auth, id) {
-  _requireManager_(auth);
+  const me = _requireManager_(auth);
   id = String(id || '').trim();
+  _mgrOwns_(me, id);
   if (!id) throw new Error('학생을 골라 주십시오.');
   const out = { recent: [], week: { total: 0, done: 0 }, weekly30: 0, acc: { correct: 0, total: 0 }, asgTotal: 0 };
   const sh = _logSS().getSheetByName('과제');
@@ -4896,7 +4941,8 @@ function adminAddStudents(auth, list) {
 
 // 학생 정보 변경: s = {id, name, managerId, status, memo}  (ID는 바꾸지 않습니다)
 function adminUpdateStudent(auth, s) {
-  _requireManager_(auth);
+  const me = _requireManager_(auth);
+  _mgrOwns_(me, s && s.id);
   return _withLock_(() => {
     const sh = _stMemberSheet_();
     const members = _stReadMembers_(sh);
@@ -4913,8 +4959,9 @@ function adminUpdateStudent(auth, s) {
 
 // 여러 학생 한 번에: patch = { managerId?: '', status?: '재원'|'휴원' }
 function adminUpdateStudents(auth, ids, patch) {
-  _requireManager_(auth);
+  const me = _requireManager_(auth);
   ids = (Array.isArray(ids) ? ids : []).map(x => String(x).trim()).filter(Boolean);
+  ids.forEach(id => _mgrOwns_(me, id));
   patch = patch || {};
   if (!ids.length) throw new Error('학생을 고르십시오.');
   return _withLock_(() => {
@@ -4996,8 +5043,9 @@ function _stDeleteRows_(sheet, rows, clearOnly) {
 
 // 지우기 전 확인: 학생 기록이 얼마나 있는지
 function adminStudentDataSummary(auth, id) {
-  _requireManager_(auth);
+  const me = _requireManager_(auth);
   id = String(id || '').trim();
+  _mgrOwns_(me, id);
   const m = _stReadMembers_(_stMemberSheet_()).find(x => x.id === id && x.role !== 'manager');
   if (!m) throw new Error('학생을 찾을 수 없습니다.');
   const counts = { logs: 0, assignments: 0, results: 0, resultIndex: 0, points: 0, exchanges: 0, reads: 0, vocabLogs: 0, vocabWords: 0, notices: 0 };
@@ -5015,6 +5063,7 @@ function adminDeleteStudent(auth, id, opts) {
   const me = _requireManager_(auth);
   opts = opts || {};
   id = String(id || '').trim();
+  _mgrOwns_(me, id);
   const sh = _stMemberSheet_();
   const m = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
   if (!m) throw new Error('학생을 찾을 수 없습니다.');

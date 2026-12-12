@@ -84,8 +84,8 @@ window.STM = (function () {
     return call('adminListStudents', [auth()]).then(d => {
       S.data = d;
       S.det.clear();
-      // 처음에는 내 학생, 내 학생이 없으면 전체
-      if (S.mgr === 'mine' && !d.students.some(s => s.managerId === d.me.id)) S.mgr = '';
+      // 선생님은 담당 학생만 받음. 원장은 처음에 전체 선생님
+      if (d.me.director && S.mgr === 'mine') S.mgr = '';
       renderFilters(); render(); syncManaged(); loadVocab(); fit();
     }).catch(e => { $('stmList').innerHTML = `<div class="stm-empty stm-err">${esc(e.message)}</div>`; renderMain(); });
   }
@@ -117,7 +117,10 @@ window.STM = (function () {
   }
   function renderFilters() {
     const d = S.data;
-    const opts = [['mine', '내 학생'], ['', '전체 선생님']].concat(d.managers.filter(m => m.id !== d.me.id).map(m => [m.id, m.name + ' 선생님'])).concat([['-', '담당 없음']]);
+    // 선생님: 서버가 담당 학생만 보내므로 거를 것이 없음 → 숨김. 원장: 전체/선생님별/담당 없음
+    $('stmMgr').style.display = d.me.director ? '' : 'none';
+    if (!d.me.director) S.mgr = 'mine';
+    const opts = (d.me.director ? [] : [['mine', '내 학생']]).concat([['', '전체 선생님']]).concat(d.managers.filter(m => m.id !== d.me.id).map(m => [m.id, m.name + ' 선생님'])).concat([['-', '담당 없음']]);
     $('stmMgr').innerHTML = opts.map(([v, t]) => `<option value="${esc(v)}">${esc(t)}</option>`).join('');
     $('stmMgr').value = S.mgr;
     document.querySelectorAll('#stmStatusSeg [data-stm-status]').forEach(b => b.classList.toggle('on', b.dataset.stmStatus === S.status));

@@ -78,9 +78,20 @@ function hideFooter(){
   if (el) el.style.display = 'none';
 }
 
+/* 원장(총관리자): 멤버 시트 C열 '원장'. 관리자와 같지만 전체 학생을 보고, 메뉴는 학생별 개요·학생관리·공지·포인트만. */
+const K2_DIRECTOR_HIDE = ['admin-create', 'weekly', 'admin-vocab', 'admin-qbank'];
+function k2IsDirector() { return !!(CURRENT_USER && CURRENT_USER.role === 'manager' && CURRENT_USER.director); }
+
 function refreshHeaderAuth(){
   const logged = (CURRENT_USER && CURRENT_USER.id);
   const isManager = (CURRENT_USER && CURRENT_USER.role === 'manager');
+  const isDir = k2IsDirector();
+  document.body.classList.toggle('k2-director', isDir);
+  [['topTabAdminCreate'], ['topTabAdminWeekly'], ['topTabAdminVocab'], ['topTabAdminQbank']].forEach(([id]) => {
+    const el = document.getElementById(id); if (el) el.style.display = isDir ? 'none' : '';
+  });
+  const histTab = document.getElementById('topTabAdminHistory');
+  if (histTab) histTab.textContent = isDir ? '📊 학생별 개요' : '📋 배부기록';
 
   const mainTabs = document.getElementById('mainTabs');
   const studentGroup = document.getElementById('studentTabGroup');
@@ -98,7 +109,7 @@ function refreshHeaderAuth(){
   if (btnLogin) btnLogin.style.display = logged ? 'none' : 'inline-block';
   if (badge) {
     badge.style.display = logged ? 'inline-flex' : 'none';
-    if(logged) badge.textContent = `${CURRENT_USER.name} ${isManager ? '관리자' : '학생'}`;
+    if(logged) badge.textContent = `${CURRENT_USER.name} ${isDir ? '원장' : isManager ? '관리자' : '학생'}`;
   }
   if (btnLogout) btnLogout.style.display = logged ? 'inline-block' : 'none';
 
@@ -191,6 +202,7 @@ const _K2_ADMIN_MODES = ['admin-create', 'admin-history', 'weekly', 'admin-vocab
 
 function routeTo(mode, isPopState = false){
   if(!CURRENT_USER) return;
+  if (k2IsDirector() && K2_DIRECTOR_HIDE.indexOf(mode) >= 0) mode = 'admin-history';   // 원장 첫 화면 = 학생별 개요
   if (_K2_ADMIN_MODES.indexOf(mode) >= 0 && !K2_ADMIN_READY) {
     ensureAdminReady().then(() => routeTo(mode, isPopState)).catch(() => {});
     return;
@@ -816,9 +828,9 @@ function prefetchAfterLogin(user) {
   setTimeout(() => {
     if (CURRENT_USER !== user) return;
     if (user.role === 'manager') {
-      swrPrefetch('adminHistory:3m', user.id, 'getAllAssignmentsForAdmin', ['', false]);
-      // 문항 목록을 미리 확인/저장해 두면 첫 '불러오기'에서 학생 통계만 기다리면 됩니다.
-      loadQuestionMeta().catch(() => {});
+      swrPrefetch('adminHist2:3m', user.id, 'getAllAssignmentsForAdmin', ['', false]);
+      // 문항 목록을 미리 확인/저장해 두면 첫 '불러오기'에서 학생 통계만 기다리면 됩니다. (원장은 출제를 안 하므로 생략)
+      if (!user.director) loadQuestionMeta().catch(() => {});
       return;
     }
     if (studentBootstrap(user)) return;
