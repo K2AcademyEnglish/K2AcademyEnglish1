@@ -78,6 +78,41 @@ function _k2SignedIn() { try { return typeof CURRENT_USER !== 'undefined' && !!C
   }, 60 * 1000);
 })();
 
+/* ===================== [중복 누름 막기] =====================
+ * 버튼을 눌러 서버를 부르면, 응답이 올 때까지 그 버튼을 잠시 비활성화합니다(⏳ 표시).
+ * - 누른 직후(같은 순간) 시작한 서버 요청에만 걸립니다. 뒤에서 몰래 받는 요청·타이머는 해당 없음.
+ * - 이미 저장본을 보여 주고 뒤에서 새로 받는 요청(swrLoad)과 아래 K2_BUSY_SKIP 함수는 막지 않습니다.
+ * - 버튼(또는 그 위 요소)에 data-nobusy를 붙이면 빼 줍니다. 화면 코드가 직접 비활성화한 버튼은 건드리지 않습니다.
+ */
+const K2_BUSY_SKIP = new Set(['ping', 'pointsKick', 'logAttempt', 'markNoticesRead', 'pushRegister', 'pushUnregister', 'getFsToken', 'adminPointsBadge']);
+let _k2ClickBtn = null, _k2NoBusy = false;
+const _k2BusyCount = new WeakMap();
+document.addEventListener('click', e => {
+  const b = e.target && e.target.closest ? e.target.closest('button, input[type="button"], input[type="submit"]') : null;
+  _k2ClickBtn = (b && !b.disabled && !b.closest('[data-nobusy]')) ? b : null;
+  if (_k2ClickBtn) { const cur = _k2ClickBtn; setTimeout(() => { if (_k2ClickBtn === cur) _k2ClickBtn = null; }, 0); }
+}, true);
+function _k2BusyBegin(func) {
+  const b = _k2ClickBtn;
+  if (!b || _k2NoBusy || K2_BUSY_SKIP.has(func) || !b.isConnected) return null;
+  const n = _k2BusyCount.get(b) || 0;
+  if (!n) {
+    if (b.disabled) return null;            // 화면 코드가 이미 직접 관리 중
+    b.disabled = true;
+    b.classList.add('k2-busy');
+    b.setAttribute('aria-busy', 'true');
+  }
+  _k2BusyCount.set(b, n + 1);
+  return b;
+}
+function _k2BusyEnd(b) {
+  if (!b) return;
+  const n = (_k2BusyCount.get(b) || 1) - 1;
+  if (n > 0) { _k2BusyCount.set(b, n); return; }
+  _k2BusyCount.delete(b);
+  if (b.classList.contains('k2-busy')) { b.disabled = false; b.classList.remove('k2-busy'); b.removeAttribute('aria-busy'); }
+}
+
 if (typeof google === 'undefined' || !google.script) {
   window._K2_BRIDGE = true;
   function createGasRunner(successHandler, failureHandler) {
@@ -92,6 +127,9 @@ if (typeof google === 'undefined' || !google.script) {
         return function(...args) {
           // 구글 스크립트 doPost로 요청 전송 (CORS 사전 요청 방지를 위해 text/plain 사용)
           _k2LastGsAt = Date.now();
+          const busyBtn = _k2BusyBegin(prop);
+          let busyDone = false;
+          const busyEnd = () => { if (!busyDone) { busyDone = true; _k2BusyEnd(busyBtn); } };
           fetch(GAS_WEB_APP_URL, {
             method: 'POST',
             headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -103,9 +141,11 @@ if (typeof google === 'undefined' || !google.script) {
               _ptsKickAfter(prop);
               // 문항이 들어 있는 응답이면 img 폴더의 '문항ID.jpg'를 찾아 box1에 붙인 뒤 넘깁니다.
               attachQuestionImages(res.data).then(() => {
+                busyEnd();
                 if (typeof successHandler === 'function') successHandler(res.data);
-              });
+              }, busyEnd);
             } else {
+              busyEnd();
               const errMsg = (res && res.error) ? res.error : 'Server Error';
               if (errMsg === K2_AUTH_EXPIRED_MSG && _k2SignedIn()) _k2OnAuthExpired();
               if (typeof failureHandler === 'function') failureHandler(errMsg);
@@ -113,6 +153,7 @@ if (typeof google === 'undefined' || !google.script) {
             }
           })
           .catch(err => {
+            busyEnd();
             if (typeof failureHandler === 'function') failureHandler(err);
             else console.error('Fetch Error:', err);
           });
@@ -704,7 +745,11 @@ function swrLoad(opts) {
     const fk = _swrKey(opts.key, opts.scope);
     if (SWR_FRESH[fk] && Date.now() - SWR_FRESH[fk] < 120000) { delete SWR_FRESH[fk]; return Promise.resolve(cached.v); }
   }
-  return swrFetch(opts.key, opts.scope, opts.func, opts.args).then(v => {
+  // 저장본을 이미 보여 줬으면 뒤에서 새로 받는 것이므로 누른 버튼을 막지 않습니다.
+  let req;
+  _k2NoBusy = shownStr !== null;
+  try { req = swrFetch(opts.key, opts.scope, opts.func, opts.args); } finally { _k2NoBusy = false; }
+  return req.then(v => {
     if (!guard()) return v;
     if (JSON.stringify(v) !== shownStr) opts.onData(v, { fromCache: false });
     return v;

@@ -3920,9 +3920,11 @@ function qbCreateSheet() {
   const opts = frame ? { from: from, to: to, types: types, linkLong: document.getElementById('qbNsLink').checked } : {};
   const src = document.getElementById('qbNsSrc').value.trim();
   const go = () => {
+    // 창은 바로 닫고, 위쪽 '처리 중' 표시로 진행을 보여 줍니다. (실패하면 알림 → [＋ 새 시험지]로 다시)
+    qbCloseModal();
     qbBusy(true, '시트를 만드는 중...');
+    showToast(`'${qbEsc(name)}' 시트를 만드는 중입니다...`, 'info');
     qbCall('qbCreateSheet', [name, opts]).then(res => {
-      qbCloseModal();
       QB.sheets.push({ name: name, count: 0 });
       qbSetSrcOverride(name, src && src !== qbAutoSourceFromName(name) ? src : '');
       QB.work = {}; QB.drafts = []; QB.sel = null;
@@ -4534,13 +4536,15 @@ function qbStageMoveRun() {
   const fresh = [...new Set(on.map(r => r.target))].filter(n => !QB.sheets.some(s => s.name === n));
   const books = qbStageBooksFinal();
   const go = () => {
+    // 창은 바로 닫고 위쪽 '처리 중' 표시로 진행을 보여 줍니다. 실패하면 고른 내용은 그대로 남아 있어 다시 열어 옮길 수 있습니다.
+    qbCloseModal();
     qbBusy(true, `${on.length}문항을 옮기는 중...`);
+    showToast(`${on.length}문항을 옮기는 중입니다...`, 'info');
     // 교재 이름표가 바뀌었으면 먼저 저장합니다(실패해도 옮기기는 계속).
     const saveBooks = books && !QB.booksOff ? qbCall('qbSaveBooks', [books]).then(r => { QB.books = (r && r.books) || books; })
       .catch(err => showToast('교재 이름표는 저장하지 못했습니다: ' + (err && err.message || err), 'error')) : Promise.resolve();
     saveBooks.then(() => qbCall('qbMoveQuestions', [name, on.map(r => ({ col: r.col, target: r.target, base: r.base, source: r.source })), { create: true }]).then(res => {
       qbBusy(false);
-      qbCloseModal();
       // 확인할 점을 새 시트·새 ID로 옮깁니다.
       const idOf = {}; on.forEach(r => { idOf[r.col] = String(r.id || ''); });
       res.moved.forEach(m => { const old = idOf[m.from], list = old ? qbChkGet(name, old) : []; if (list.length) { qbChkSet(m.target, String(m.id).replace(/^'/, ''), list); qbChkSet(name, old, []); } });

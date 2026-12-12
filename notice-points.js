@@ -440,7 +440,9 @@
     }
     const o = ensureOverlay();
     o.classList.add('active');
-    const valid = isManager() ? ['requests', 'points', 'send', 'sent', 'perf', 'dup'] : ['notices', 'points'];
+    // ⏱ 속도 · 🔁 단어 중복은 ⚙️ 설정의 '관리 도구'에서 따로 엽니다(공지·포인트 탭에는 안 보임).
+    S.mode = isManager() && (tab === 'perf' || tab === 'dup') ? 'tools' : 'np';
+    const valid = !isManager() ? ['notices', 'points'] : S.mode === 'tools' ? ['perf', 'dup'] : ['requests', 'points', 'send', 'sent'];
     S.tab = valid.indexOf(tab) !== -1 ? tab : valid[0];
     render();
     loadTab();
@@ -493,10 +495,13 @@
   function render() {
     const mgr = isManager();
     const pendingCount = (S.admin && S.admin.pendingRequests.length) || 0;
-    const tabs = mgr
-      ? [['requests', '🎟️ 교환 신청' + (pendingCount ? ` <span class="np-count">${pendingCount}</span>` : '')], ['points', '⭐ 포인트 지급'], ['send', '📢 공지 보내기'], ['sent', '📋 보낸 공지'], ['perf', '⏱ 속도'], ['dup', '🔁 단어 중복']]
+    const tools = mgr && S.mode === 'tools';
+    const tabs = tools
+      ? [['perf', '⏱ 서버 속도'], ['dup', '🔁 단어 중복 · 포인트 점검']]
+      : mgr
+      ? [['requests', '🎟️ 교환 신청' + (pendingCount ? ` <span class="np-count">${pendingCount}</span>` : '')], ['points', '⭐ 포인트 지급'], ['send', '📢 공지 보내기'], ['sent', '📋 보낸 공지']]
       : [['notices', '🔔 알림' + (S.home && S.home.unread ? ` <span class="np-count">${S.home.unread}</span>` : '')], ['points', '⭐ 내 포인트']];
-    $('npTitle').textContent = mgr ? '공지 · 포인트 관리' : '알림 · 포인트';
+    $('npTitle').textContent = tools ? '🛠 관리 도구' : mgr ? '공지 · 포인트 관리' : '알림 · 포인트';
     $('npTabs').innerHTML = tabs.map(t => `<button type="button" class="np-tab ${S.tab === t[0] ? 'on' : ''}" data-np="tab:${t[0]}">${t[1]}</button>`).join('');
     const body = $('npBody');
     const views = mgr

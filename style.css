@@ -3729,3 +3729,6 @@ html body #selectPage.panel button.sf-grade { min-width: 0; }
   html body #selectPage.panel .oq-st button { flex: 1 1 auto; padding: 6px 7px !important; font-size: 12px !important; }
   #selectPage .oq-st button b { margin-left: 2px; }
 }
+
+/* [중복 누름 막기] 서버 응답을 기다리는 버튼 (api-utils.js _k2BusyBegin) */
+html body .k2-busy, html body .k2-busy:hover { opacity: .55 !important; cursor: progress !important; }

@@ -82,6 +82,14 @@
 
     // 2-1) 등원 전 과제 알림 (관리자)
     if (!isStudent()) h += section('⏰ 등원 전 과제 알림', remindHTML());
+    // 2-2) 관리 도구 (관리자): 공지·포인트 창에 있던 ⏱ 속도 · 🔁 단어 중복
+    if (!isStudent() && window.NP && typeof NP.open === 'function') {
+      h += section('🛠 관리 도구',
+        '<div class="k2set-row"><span>서버가 기능마다 걸린 시간 (최근 6시간 · 지난 7일)</span>' +
+        '<button type="button" class="k2set-btn" data-k2set="tool:perf">⏱ 서버 속도</button></div>' +
+        '<div class="k2set-row"><span>단어장 중복 · 단어 포인트 점검과 정정, 학생 한 명 진단</span>' +
+        '<button type="button" class="k2set-btn" data-k2set="tool:dup">🔁 단어 중복</button></div>');
+    }
 
     // 3) 로그인 유지
     const on = keepOn();
@@ -258,6 +266,7 @@
     else if (a === 'pin') changePin(b);
     else if (a === 'keep') toggleKeep();
     else if (a === 'reset') hardReset(b);
+    else if (a.indexOf('tool:') === 0 && window.NP) { close(); NP.open(a.slice(5)); }
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') { const ov = $('k2SetOverlay'); if (ov && ov.classList.contains('active')) close(); }
