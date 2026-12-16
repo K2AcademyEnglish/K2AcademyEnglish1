@@ -459,7 +459,6 @@ function svRenderStudy() {
     if (learning) html += card('🃏', '#e0f2fe', '카드로 보기', `외우는 중 ${learning}개 넘기며 보기`, '보기', '#0a7bb0', 'svStartCards()');
     html += card('📝', '#ede9fe', '직접 골라 시험', '범위 · 문제 수 · 객관식/주관식 정하기', '설정', '#7c3aed', 'vocabStudyOpenSetup()');
   }
-  html += card('📷', '#fef3c7', '사진에서 단어 모으기', '교재를 찍으면 글자로 바꿔 줘요 · 모르는 단어를 드래그해 저장', '사진', '#d97706', 'ocrOpen()');
   box.innerHTML = html;
 }
 document.addEventListener('click', e => {
@@ -468,7 +467,7 @@ document.addEventListener('click', e => {
 });
 
 /* ===================== [학생] 사진에서 단어 (글자 인식) =====================
- * 교재 사진을 올리면 서버(ocrImage, 구글 드라이브 글자 인식)가 글자로 바꿔 줍니다.
+ * 내 단어 탭 아래 검색 칸 옆 📷 버튼 → 교재 사진을 올리면 서버(ocrImage, 구글 드라이브 글자 인식)가 글자로 바꿔 줍니다.
  * 읽은 글은 #ocrText에 지문처럼 보여 주고, 단어를 드래그(휴대폰은 길게 누르기)하면 문제 풀 때와 같은 단어 카드가 뜹니다.
  * 마지막으로 읽은 글은 이 기기에 남겨 두어 다시 열면 이어서 고를 수 있습니다.
  */
@@ -477,7 +476,8 @@ function _ocrKey() { return 'k2_ocr_last:' + ((CURRENT_USER && CURRENT_USER.id) 
 function _ocrLoadLast() { try { return JSON.parse(localStorage.getItem(_ocrKey()) || 'null'); } catch (e) { return null; } }
 function _ocrSaveLast(o) { try { localStorage.setItem(_ocrKey(), JSON.stringify(o)); } catch (e) {} }
 
-function ocrOpen() {
+// pick: 아래 검색 칸 옆 📷 버튼에서 열 때. 지난번 읽은 글이 없으면 바로 사진 고르기 창을 엽니다.
+function ocrOpen(pick) {
   let m = document.getElementById('ocrModal');
   if (!m) {
     m = document.createElement('div');
@@ -518,6 +518,7 @@ function ocrOpen() {
     _ocrMsg(`지난번에 읽은 글이에요 (${String(last.at || '').slice(5, 16).replace('T', ' ')})`);
   } else if (!document.getElementById('ocrText').textContent) {
     _ocrShowText('');
+    if (pick) { try { document.getElementById('ocrFile').click(); } catch (e) {} }
   }
   vocabInitTypoOnce();
   drawerEnsureLoaded();

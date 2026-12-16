@@ -15,7 +15,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261216a">
+  <link rel="stylesheet" href="style.css?v=20261216b">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -275,7 +275,10 @@
       <!-- 학생: 아래에 떠 있는 검색 칸 (찾기 + 바로 추가). 검색 입력칸(#vocabSearchInput)을 vocab.js가 여기로 옮깁니다 -->
       <div id="svDock" class="sv-dock" style="display:none;">
         <div id="svNew"></div>
-        <div id="svDockInput" class="sv-dock-in"><button type="button" id="svDockClear" class="sv-dock-x" aria-label="검색 지우기" hidden>×</button></div>
+        <div class="sv-dock-row">
+          <div id="svDockInput" class="sv-dock-in"><button type="button" id="svDockClear" class="sv-dock-x" aria-label="검색 지우기" hidden>×</button></div>
+          <button type="button" id="svDockCam" class="sv-dock-cam" onclick="ocrOpen(true)" aria-label="사진에서 단어 모으기" title="사진에서 단어 모으기 (교재를 찍으면 글자로 바꿔 줘요)">📷</button>
+        </div>
       </div>
       </div>
     </div>
@@ -746,7 +749,7 @@
   <script src="pwa.js?v=20261210a"></script>
   <script src="notice-points.js?v=20261212b"></script>
   <script src="tarot.js?v=20261126a"></script>
-  <script src="vocab.js?v=20261216a"></script>
+  <script src="vocab.js?v=20261216b"></script>
   <script src="fs.js?v=20261211a"></script>
   <script src="student-quiz.js?v=20261211c"></script>
   <script src="ink.js?v=20261118a"></script>

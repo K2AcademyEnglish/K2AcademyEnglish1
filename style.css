@@ -3499,7 +3499,10 @@ html body #vocabPage.panel button.vw-btn-dict { color: #15803d !important; borde
 /* 아래에 떠 있는 검색 칸 */
 #vocabPage .sv-dock { position: sticky; bottom: 0; z-index: 40; margin: 12px -4px 0; padding: 8px 4px calc(8px + env(safe-area-inset-bottom)); background: rgba(255,255,255,.96); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); border-top: 1px solid #e5e7eb; box-shadow: 0 -6px 16px rgba(15,23,42,.06); }
 #vocabPage #svNew { max-height: 46vh; overflow-y: auto; }
-#vocabPage .sv-dock-in { position: relative; }
+#vocabPage .sv-dock-row { display: flex; gap: 8px; align-items: center; }
+#vocabPage .sv-dock-in { position: relative; flex: 1 1 auto; min-width: 0; }
+html body #vocabPage.panel button.sv-dock-cam { flex: 0 0 auto; width: 46px !important; height: 46px !important; min-height: 0; margin: 0 !important; padding: 0 !important; border: 2px solid #fcd34d !important; border-radius: 12px !important; background: #fef3c7 !important; color: #92400e !important; font-size: 21px !important; line-height: 1; box-shadow: none !important; cursor: pointer; }
+html body #vocabPage.panel button.sv-dock-cam:hover { background: #fde68a !important; }
 html body #vocabPage.panel .sv-dock-in input#vocabSearchInput { width: 100% !important; margin: 0 !important; height: 46px !important; min-height: 46px; padding: 0 40px 0 14px !important; border: 2px solid #d1d5db !important; border-radius: 12px !important; font-size: 16px !important; background: #fff !important; box-sizing: border-box; }
 html body #vocabPage.panel .sv-dock-in input#vocabSearchInput:focus { border-color: #059669; outline: none; box-shadow: 0 0 0 3px #d1fae5; }
 html body #vocabPage.panel button.sv-dock-x { position: absolute; right: 9px; top: 50%; transform: translateY(-50%); width: 26px !important; height: 26px !important; min-height: 0; margin: 0 !important; padding: 0 !important; border: 0 !important; border-radius: 50% !important; background: #e5e7eb !important; color: #4b5563 !important; font-size: 16px !important; line-height: 26px; box-shadow: none !important; }
