@@ -478,6 +478,7 @@ function _ocrSaveLast(o) { try { localStorage.setItem(_ocrKey(), JSON.stringify(
 
 // pick: 아래 검색 칸 옆 📷 버튼에서 열 때. 지난번 읽은 글이 없으면 바로 사진 고르기 창을 엽니다.
 function ocrOpen(pick) {
+  if (CURRENT_USER && CURRENT_USER.role === 'manager' && !ADMIN_TARGET_VOCAB_USER) { showCustomAlert('단어를 추가할 학생을 먼저 선택해 주십시오.'); return; }
   let m = document.getElementById('ocrModal');
   if (!m) {
     m = document.createElement('div');
@@ -487,7 +488,7 @@ function ocrOpen(pick) {
     m.setAttribute('aria-label', '사진에서 단어');
     m.innerHTML = `
       <div class="ocr-box">
-        <div class="ocr-head"><b>📷 사진에서 단어</b><span class="ocr-sp"></span><button type="button" class="ocr-x" data-ocr="close" aria-label="닫기">✕</button></div>
+        <div class="ocr-head"><b>📷 사진에서 단어</b><span class="ocr-who" id="ocrWho"></span><span class="ocr-sp"></span><button type="button" class="ocr-x" data-ocr="close" aria-label="닫기">✕</button></div>
         <div class="ocr-bar">
           <label class="ocr-pick">📷 사진 찍기 · 고르기<input type="file" accept="image/*" id="ocrFile" hidden></label>
           <span class="ocr-msg" id="ocrMsg"></span>
@@ -512,6 +513,8 @@ function ocrOpen(pick) {
   }
   m.style.display = 'flex';
   document.body.classList.add('ocr-on');
+  const tgt = getActiveVocabUser();
+  document.getElementById('ocrWho').textContent = CURRENT_USER && CURRENT_USER.role === 'manager' && tgt ? `→ ${tgt.name || tgt.id} 단어장에 저장` : '';
   const last = _ocrLoadLast();
   if (last && last.text && !document.getElementById('ocrText').textContent) {
     _ocrShowText(last.text);
@@ -1800,6 +1803,7 @@ function _ensureWordPopover() {
     <div class="wp-head">
       <input type="text" class="wp-word" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="단어">
       <button type="button" class="wp-btn tts-btn wp-tts" aria-label="발음 듣기" title="발음 듣기">🔊</button>
+      <button type="button" class="wp-btn wp-cam" aria-label="사진에서 단어" title="사진에서 단어 (교재 사진을 글로 바꿔 단어를 드래그해 저장)">📷</button>
       <button type="button" class="wp-btn wp-close" aria-label="닫기">✕</button>
     </div>
     <div class="wp-status"></div>
@@ -1818,6 +1822,7 @@ function _ensureWordPopover() {
   pop.querySelector('.wp-tts').addEventListener('click', () => speakWord(pop.querySelector('.wp-word').value));
   pop.querySelector('.wp-dict').addEventListener('click', () => openDictionary(pop.querySelector('.wp-word').value));
   pop.querySelector('.wp-save').addEventListener('click', _saveFromPopover);
+  pop.querySelector('.wp-cam').addEventListener('click', () => { hideWordPopover(); ocrOpen(true); });
   pop.querySelector('.wp-meaning').addEventListener('keydown', e => { if (e.key === 'Enter') _saveFromPopover(); });
   let editTimer = null;
   pop.querySelector('.wp-word').addEventListener('input', e => {
@@ -1960,6 +1965,7 @@ function showWordPopover(word, anchor) {
   const pop = _ensureWordPopover();
   _wordPopRange = anchor ? (anchor.cloneRange ? anchor.cloneRange() : anchor) : null;
   pop.querySelector('.wp-word').value = word || '';
+  pop.classList.toggle('wp-add', !word && !document.body.classList.contains('ocr-on'));
   pop.style.display = 'block';
   _fillWordPopover(word || '', { auto: true });
   _positionWordPopover();
@@ -1998,7 +2004,9 @@ function _saveFromPopover() {
 
 // 지문(문제 풀이 화면) 안에서 영어 단어가 선택되면 단어 카드를 띄웁니다.
 function _checkWordSelection() {
-  if (!CURRENT_USER || CURRENT_USER.role === 'manager') return;
+  if (!CURRENT_USER) return;
+  // 선생님은 사진에서 단어 창(#ocrText)에서만 (단어장조회에서 고른 학생 단어장에 저장)
+  if (CURRENT_USER.role === 'manager' && !document.body.classList.contains('ocr-on')) return;
   // 단어 카드 안(뜻 입력·추천 뜻·버튼)을 쓰는 중이면 지문 선택을 다시 읽지 않습니다.
   const pop = document.getElementById('wordPopover');
   const popOpen = pop && pop.style.display !== 'none';
