@@ -476,7 +476,7 @@ function _ocrKey() { return 'k2_ocr_last:' + ((CURRENT_USER && CURRENT_USER.id) 
 function _ocrLoadLast() { try { return JSON.parse(localStorage.getItem(_ocrKey()) || 'null'); } catch (e) { return null; } }
 function _ocrSaveLast(o) { try { localStorage.setItem(_ocrKey(), JSON.stringify(o)); } catch (e) {} }
 
-// pick: 아래 검색 칸 옆 📷 버튼에서 열 때. 지난번 읽은 글이 없으면 바로 사진 고르기 창을 엽니다.
+// pick: 📷 버튼에서 열 때. 창을 열면서 바로 카메라를 띄웁니다.
 function ocrOpen(pick) {
   if (CURRENT_USER && CURRENT_USER.role === 'manager' && !ADMIN_TARGET_VOCAB_USER) { showCustomAlert('단어를 추가할 학생을 먼저 선택해 주십시오.'); return; }
   let m = document.getElementById('ocrModal');
@@ -490,7 +490,8 @@ function ocrOpen(pick) {
       <div class="ocr-box">
         <div class="ocr-head"><b>📷 사진에서 단어</b><span class="ocr-who" id="ocrWho"></span><span class="ocr-sp"></span><button type="button" class="ocr-x" data-ocr="close" aria-label="닫기">✕</button></div>
         <div class="ocr-bar">
-          <label class="ocr-pick">📷 사진 찍기 · 고르기<input type="file" accept="image/*" id="ocrFile" hidden></label>
+          <label class="ocr-pick">📷 카메라로 찍기<input type="file" accept="image/*" capture="environment" id="ocrCam" hidden></label>
+          <label class="ocr-pick ocr-pick2">🖼 앨범에서 고르기<input type="file" accept="image/*" id="ocrFile" hidden></label>
           <span class="ocr-msg" id="ocrMsg"></span>
         </div>
         <div class="ocr-help">영어 글이 잘 보이게 반듯하게 찍어 주세요. 읽은 글에서 <b>모르는 단어를 드래그</b>(휴대폰은 <b>길게 누르기</b>)하면 단어 카드가 떠요.</div>
@@ -505,11 +506,12 @@ function ocrOpen(pick) {
     m.addEventListener('click', e => {
       if ((e.target === m && m._downBg) || (e.target.closest && e.target.closest('[data-ocr="close"]'))) ocrClose();
     });
-    m.querySelector('#ocrFile').addEventListener('change', e => {
+    // 카메라(capture: 휴대폰에서 바로 카메라가 열림, 컴퓨터에서는 파일 고르기) · 앨범 둘 다 같은 처리
+    m.querySelectorAll('#ocrCam, #ocrFile').forEach(inp => inp.addEventListener('change', e => {
       const f = e.target.files && e.target.files[0];
       e.target.value = '';
       if (f) ocrRead(f);
-    });
+    }));
   }
   m.style.display = 'flex';
   document.body.classList.add('ocr-on');
@@ -521,8 +523,9 @@ function ocrOpen(pick) {
     _ocrMsg(`지난번에 읽은 글이에요 (${String(last.at || '').slice(5, 16).replace('T', ' ')})`);
   } else if (!document.getElementById('ocrText').textContent) {
     _ocrShowText('');
-    if (pick) { try { document.getElementById('ocrFile').click(); } catch (e) {} }
   }
+  // 📷 버튼으로 열면 바로 카메라
+  if (pick) { try { document.getElementById('ocrCam').click(); } catch (e) {} }
   vocabInitTypoOnce();
   drawerEnsureLoaded();
 }
@@ -542,7 +545,7 @@ function _ocrMsg(s, bad) { const el = document.getElementById('ocrMsg'); if (el)
 function _ocrShowText(text) {
   const box = document.getElementById('ocrText');
   if (!box) return;
-  if (!text) { box.innerHTML = '<div class="ocr-empty">위의 <b>📷 사진 찍기 · 고르기</b>를 눌러 교재나 프린트를 찍어 주세요.</div>'; return; }
+  if (!text) { box.innerHTML = '<div class="ocr-empty">위의 <b>📷 카메라로 찍기</b>로 교재나 프린트를 찍거나, <b>🖼 앨범에서 고르기</b>로 사진을 골라 주세요.</div>'; return; }
   box.innerHTML = String(text).split(/\n{2,}/).map(p => `<p>${escapeHTML(p).replace(/\n/g, '<br>')}</p>`).join('');
 }
 // 사진을 긴 변 OCR_MAX_SIDE 이하 JPEG로 줄입니다(휴대폰 사진은 5~10MB라 그대로 보내면 느림).
@@ -566,7 +569,7 @@ function _ocrShrink(file) {
   });
 }
 async function ocrRead(file) {
-  const pick = document.querySelector('#ocrModal .ocr-pick');
+  const pick = document.querySelector('#ocrModal .ocr-bar');
   if (pick && pick.classList.contains('busy')) return;
   if (pick) pick.classList.add('busy');
   hideWordPopover();
