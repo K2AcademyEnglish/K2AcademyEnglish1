@@ -3734,3 +3734,33 @@ html body #selectPage.panel button.sf-grade { min-width: 0; }
 
 /* [중복 누름 막기] 서버 응답을 기다리는 버튼 (api-utils.js _k2BusyBegin) */
 html body .k2-busy, html body .k2-busy:hover { opacity: .55 !important; cursor: progress !important; }
+
+/* ===== [학생] 단어장: 사진에서 단어 (글자 인식) ===== */
+.ocr-modal { display: none; position: fixed; inset: 0; z-index: 2600; background: rgba(15,23,42,.45); align-items: center; justify-content: center; padding: 16px; box-sizing: border-box; }
+body.ocr-on { overflow: hidden; }
+.ocr-box { background: #fff; border-radius: 14px; width: min(760px, 100%); max-height: 100%; display: flex; flex-direction: column; box-shadow: 0 20px 50px rgba(0,0,0,.25); overflow: hidden; }
+.ocr-head { display: flex; align-items: center; gap: 8px; padding: 12px 16px; border-bottom: 1px solid #e5e7eb; font-size: 17px; }
+.ocr-head b { white-space: nowrap; }
+.ocr-sp { flex: 1; }
+.ocr-x { border: 0; background: none; font-size: 20px; cursor: pointer; color: #64748b; padding: 4px 8px; border-radius: 8px; }
+.ocr-x:hover { background: #f1f5f9; }
+.ocr-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 12px 16px 4px; }
+.ocr-pick { display: inline-flex; align-items: center; gap: 6px; background: #d97706; color: #fff; font-weight: 700; border-radius: 10px; padding: 10px 16px; cursor: pointer; font-size: 15px; }
+.ocr-pick:hover { background: #b45309; }
+.ocr-pick.busy { opacity: .55; pointer-events: none; }
+.ocr-msg { font-size: 13px; color: #475569; }
+.ocr-msg.bad { color: #b91c1c; font-weight: 600; }
+.ocr-help { font-size: 12.5px; color: #64748b; padding: 4px 16px 10px; line-height: 1.5; }
+.ocr-body { overflow: auto; padding: 0 16px 16px; flex: 1 1 auto; min-height: 160px; }
+.ocr-img { margin-bottom: 10px; font-size: 13px; color: #475569; }
+.ocr-img summary { cursor: pointer; }
+.ocr-img img { display: block; max-width: 100%; max-height: 50vh; margin-top: 8px; border: 1px solid #e5e7eb; border-radius: 8px; }
+.ocr-text { font-family: var(--font-base); font-size: 16.5px; line-height: 1.85; color: #111827; background: #fffdf7; border: 1px solid #f1e3c2; border-radius: 10px; padding: 14px 16px; -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; word-break: break-word; }
+.ocr-text p { margin: 0 0 12px; }
+.ocr-text p:last-child { margin-bottom: 0; }
+.ocr-empty { color: #94a3b8; text-align: center; padding: 30px 8px; font-size: 14px; }
+@media (max-width: 600px) {
+  .ocr-modal { padding: 0; align-items: stretch; }
+  .ocr-box { border-radius: 0; width: 100%; height: 100%; }
+  .ocr-text { font-size: 17px; padding: 12px; }
+}

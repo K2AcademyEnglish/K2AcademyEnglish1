@@ -459,12 +459,138 @@ function svRenderStudy() {
     if (learning) html += card('🃏', '#e0f2fe', '카드로 보기', `외우는 중 ${learning}개 넘기며 보기`, '보기', '#0a7bb0', 'svStartCards()');
     html += card('📝', '#ede9fe', '직접 골라 시험', '범위 · 문제 수 · 객관식/주관식 정하기', '설정', '#7c3aed', 'vocabStudyOpenSetup()');
   }
+  html += card('📷', '#fef3c7', '사진에서 단어 모으기', '교재를 찍으면 글자로 바꿔 줘요 · 모르는 단어를 드래그해 저장', '사진', '#d97706', 'ocrOpen()');
   box.innerHTML = html;
 }
 document.addEventListener('click', e => {
   const b = e.target.closest && e.target.closest('#svHome [data-sv-tab]');
   if (b) svSetTab(b.dataset.svTab);
 });
+
+/* ===================== [학생] 사진에서 단어 (글자 인식) =====================
+ * 교재 사진을 올리면 서버(ocrImage, 구글 드라이브 글자 인식)가 글자로 바꿔 줍니다.
+ * 읽은 글은 #ocrText에 지문처럼 보여 주고, 단어를 드래그(휴대폰은 길게 누르기)하면 문제 풀 때와 같은 단어 카드가 뜹니다.
+ * 마지막으로 읽은 글은 이 기기에 남겨 두어 다시 열면 이어서 고를 수 있습니다.
+ */
+const OCR_MAX_SIDE = 2000;   // 서버로 보내기 전 사진 긴 변 최대 픽셀
+function _ocrKey() { return 'k2_ocr_last:' + ((CURRENT_USER && CURRENT_USER.id) || 'guest'); }
+function _ocrLoadLast() { try { return JSON.parse(localStorage.getItem(_ocrKey()) || 'null'); } catch (e) { return null; } }
+function _ocrSaveLast(o) { try { localStorage.setItem(_ocrKey(), JSON.stringify(o)); } catch (e) {} }
+
+function ocrOpen() {
+  let m = document.getElementById('ocrModal');
+  if (!m) {
+    m = document.createElement('div');
+    m.id = 'ocrModal';
+    m.className = 'ocr-modal no-print';
+    m.setAttribute('role', 'dialog');
+    m.setAttribute('aria-label', '사진에서 단어');
+    m.innerHTML = `
+      <div class="ocr-box">
+        <div class="ocr-head"><b>📷 사진에서 단어</b><span class="ocr-sp"></span><button type="button" class="ocr-x" data-ocr="close" aria-label="닫기">✕</button></div>
+        <div class="ocr-bar">
+          <label class="ocr-pick">📷 사진 찍기 · 고르기<input type="file" accept="image/*" id="ocrFile" hidden></label>
+          <span class="ocr-msg" id="ocrMsg"></span>
+        </div>
+        <div class="ocr-help">영어 글이 잘 보이게 반듯하게 찍어 주세요. 읽은 글에서 <b>모르는 단어를 드래그</b>(휴대폰은 <b>길게 누르기</b>)하면 단어 카드가 떠요.</div>
+        <div class="ocr-body">
+          <details class="ocr-img" id="ocrImgWrap" hidden><summary>찍은 사진 보기</summary><img id="ocrImg" alt="찍은 사진"></details>
+          <div id="ocrText" class="ocr-text"></div>
+        </div>
+      </div>`;
+    document.body.appendChild(m);
+    // 바깥(어두운 곳)을 눌러 닫기. 글을 드래그하다 바깥에서 손을 떼도 닫히지 않게, 누르기 시작한 곳도 바깥일 때만 닫습니다.
+    m.addEventListener('mousedown', e => { m._downBg = e.target === m; });
+    m.addEventListener('click', e => {
+      if ((e.target === m && m._downBg) || (e.target.closest && e.target.closest('[data-ocr="close"]'))) ocrClose();
+    });
+    m.querySelector('#ocrFile').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      e.target.value = '';
+      if (f) ocrRead(f);
+    });
+  }
+  m.style.display = 'flex';
+  document.body.classList.add('ocr-on');
+  const last = _ocrLoadLast();
+  if (last && last.text && !document.getElementById('ocrText').textContent) {
+    _ocrShowText(last.text);
+    _ocrMsg(`지난번에 읽은 글이에요 (${String(last.at || '').slice(5, 16).replace('T', ' ')})`);
+  } else if (!document.getElementById('ocrText').textContent) {
+    _ocrShowText('');
+  }
+  vocabInitTypoOnce();
+  drawerEnsureLoaded();
+}
+function ocrClose() {
+  const m = document.getElementById('ocrModal');
+  if (m) m.style.display = 'none';
+  document.body.classList.remove('ocr-on');
+  hideWordPopover();
+}
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape') return;
+  const m = document.getElementById('ocrModal');
+  const pop = document.getElementById('wordPopover');
+  if (m && m.style.display !== 'none' && !(pop && pop.style.display !== 'none')) ocrClose();
+});
+function _ocrMsg(s, bad) { const el = document.getElementById('ocrMsg'); if (el) { el.textContent = s || ''; el.classList.toggle('bad', !!bad); } }
+function _ocrShowText(text) {
+  const box = document.getElementById('ocrText');
+  if (!box) return;
+  if (!text) { box.innerHTML = '<div class="ocr-empty">위의 <b>📷 사진 찍기 · 고르기</b>를 눌러 교재나 프린트를 찍어 주세요.</div>'; return; }
+  box.innerHTML = String(text).split(/\n{2,}/).map(p => `<p>${escapeHTML(p).replace(/\n/g, '<br>')}</p>`).join('');
+}
+// 사진을 긴 변 OCR_MAX_SIDE 이하 JPEG로 줄입니다(휴대폰 사진은 5~10MB라 그대로 보내면 느림).
+function _ocrShrink(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, OCR_MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+      const w = Math.max(1, Math.round(img.naturalWidth * k)), h = Math.max(1, Math.round(img.naturalHeight * k));
+      const c = document.createElement('canvas');
+      c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+      g.drawImage(img, 0, 0, w, h);
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.85));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('사진을 열 수 없습니다. jpg·png 사진으로 다시 해 주세요.')); };
+    img.src = url;
+  });
+}
+async function ocrRead(file) {
+  const pick = document.querySelector('#ocrModal .ocr-pick');
+  if (pick && pick.classList.contains('busy')) return;
+  if (pick) pick.classList.add('busy');
+  hideWordPopover();
+  _ocrMsg('사진을 글자로 바꾸는 중… (10초쯤 걸려요)');
+  try {
+    const dataUrl = await _ocrShrink(file);
+    const imgWrap = document.getElementById('ocrImgWrap');
+    document.getElementById('ocrImg').src = dataUrl;
+    imgWrap.hidden = false; imgWrap.open = false;
+    const r = await gsCall('ocrImage', [CURRENT_USER, dataUrl.split(',')[1], 'image/jpeg']);
+    const text = (r && r.text) || '';
+    if (!/[A-Za-z]{2,}/.test(text)) {
+      _ocrShowText(text);
+      _ocrMsg('영어 글자를 찾지 못했어요. 글자가 크고 반듯하게 보이게 다시 찍어 주세요.', true);
+      return;
+    }
+    _ocrShowText(text);
+    _ocrSaveLast({ text: text, at: new Date().toISOString() });
+    _ocrMsg(`다 읽었어요. 모르는 단어를 드래그해 저장하세요.${r && r.left != null && r.left <= 10 ? ` (오늘 ${r.left}장 더 읽을 수 있어요)` : ''}`);
+    const body = document.querySelector('#ocrModal .ocr-body');
+    if (body) body.scrollTop = 0;
+  } catch (err) {
+    const msg = isMissingServerFunction(err) ? '서버에 아직 이 기능이 없어요. 선생님께 알려 주세요.' : String(err && err.message ? err.message : err);
+    _ocrMsg(msg, true);
+  } finally {
+    if (pick) pick.classList.remove('busy');
+  }
+}
 
 /* ---------- 아래 검색 칸: 찾기 + 바로 추가 (학생) ----------
  * 영어: 내 단어장에 똑같은 단어가 없으면 새 단어 카드 → 학원 사전, 없으면 서버(네이버·구글)로 뜻 자동
@@ -1852,7 +1978,7 @@ function hideWordPopover() {
       const sel = window.getSelection();
       const node = sel && sel.anchorNode;
       const el = node && (node.nodeType === 1 ? node : node.parentElement);
-      if (el && el.closest('#quizPage, #omrPaper')) sel.removeAllRanges();
+      if (el && el.closest('#quizPage, #omrPaper, #ocrText')) sel.removeAllRanges();
     } catch (e) {}
   }
 }
@@ -1882,7 +2008,7 @@ function _checkWordSelection() {
   if (!text || text.length > 40 || !WORD_PICK_RE.test(text)) return;
   const node = sel.anchorNode;
   const el = node && (node.nodeType === 1 ? node : node.parentElement);
-  if (!el || !el.closest('#quizPage, #omrPaper') || el.closest('input, textarea, button, .omr-options-wrap, .op-opt, .op-font-bar')) return;
+  if (!el || !el.closest('#quizPage, #omrPaper, #ocrText') || el.closest('input, textarea, button, .omr-options-wrap, .op-opt, .op-font-bar')) return;
   // 이미 같은 선택으로 카드가 떠 있으면 그대로 둡니다(새로 채우면 고른 뜻·입력이 지워짐).
   const range = sel.getRangeAt(0);
   const sig = text + '|' + range.startOffset + '|' + range.endOffset;

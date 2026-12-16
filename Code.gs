@@ -61,6 +61,8 @@ const PUBLIC_API_ = new Set([
   'getFsToken',
   // 설정: 내 PIN 바꾸기 (학생)
   'changeMyPin',
+  // 단어장: 사진에서 글자 읽기 (구글 드라이브 글자 인식)
+  'ocrImage',
   // 알림 · 포인트 · 교환권 (관리자: 비밀번호 인증 필요)
   'adminGetPoints', 'adminPointsBadge', 'adminAdjustPoints', 'adminCancelPointEntry', 'adminResolveExchange',
   'adminSendNotice', 'adminListNotices', 'adminDeleteNotice',
@@ -107,7 +109,8 @@ const STUDENT_API_ = {
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
   getTarotStatus: _ARG0_, drawTarot: _ARG0_,
   pushRegister: _ARG0_, pushUnregister: _ARG0_, getFsToken: _ARG0_,
-  changeMyPin: _ARG0_
+  changeMyPin: _ARG0_,
+  ocrImage: _ARG0_
 };
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
 const LOGIN_API_ = new Set([
@@ -432,6 +435,80 @@ function adminDiagnoseVocabPoints(auth, who) {
 
 // [속도] 화면이 서버를 깨워 두려고 보내는 요청. 아무것도 읽지 않고 바로 답합니다.
 function ping() { return 1; }
+
+/* ===================== 단어장: 사진에서 글자 읽기 =====================
+ * 학생이 교재 사진을 올리면 구글 드라이브 글자 인식(OCR)으로 글자를 읽어 돌려줍니다.
+ * 화면은 그 글을 지문처럼 보여 주고, 학생이 단어를 드래그하면 단어 카드로 저장합니다.
+ * 처음 한 번: Apps Script 편집기 왼쪽 [서비스 ＋] → Drive API 추가 → 편집기에서 ocrCheck 실행(권한 허용).
+ * 사진은 이 스크립트 주인의 드라이브에 잠깐 문서로 만들었다가 글자를 읽은 뒤 바로 지웁니다.
+ */
+const OCR_DAILY_MAX = 40;              // 한 사람이 하루에 읽을 수 있는 사진 수
+const OCR_MAX_BYTES = 6 * 1024 * 1024; // 사진 한 장 최대 크기(화면에서 줄여서 보냄)
+
+function ocrImage(user, b64, mime) {
+  const id = String(_npUserId_(user) || '').toLowerCase();
+  if (!id) throw new Error('로그인 정보가 없습니다.');
+  if (typeof Drive === 'undefined' || !Drive.Files) throw new Error('서버에 사진 글자 인식(Drive API)이 아직 켜지지 않았습니다. 선생님께 알려 주세요.');
+  mime = String(mime || 'image/jpeg').toLowerCase();
+  if (!/^image\/(jpeg|png|webp|gif|bmp)$/.test(mime)) throw new Error('사진 파일(jpg·png)만 읽을 수 있습니다.');
+  const s = String(b64 || '').replace(/^data:[^,]*,/, '');
+  if (!s) throw new Error('사진이 비어 있습니다.');
+  if (s.length * 0.75 > OCR_MAX_BYTES) throw new Error('사진이 너무 큽니다. 다시 찍어 주세요.');
+
+  // 하루 횟수 제한 (한국 시간 기준 날짜)
+  const cache = CacheService.getScriptCache();
+  const key = 'K2_OCR_' + id + '_' + Utilities.formatDate(new Date(), 'Asia/Seoul', 'yyyyMMdd');
+  const used = Number(cache.get(key) || 0);
+  if (used >= OCR_DAILY_MAX) throw new Error('오늘은 사진을 ' + OCR_DAILY_MAX + '장까지 읽을 수 있어요. 내일 다시 해 주세요.');
+  cache.put(key, String(used + 1), 6 * 3600);
+
+  const blob = Utilities.newBlob(Utilities.base64Decode(s), mime, 'k2-ocr');
+  const name = 'k2-ocr-' + id + '-' + Date.now();
+  let fileId = '';
+  try {
+    if (typeof Drive.Files.create === 'function') {
+      // Drive API v3
+      fileId = Drive.Files.create({ name: name, mimeType: MimeType.GOOGLE_DOCS }, blob, { ocrLanguage: 'en', fields: 'id' }).id;
+    } else {
+      // Drive API v2
+      fileId = Drive.Files.insert({ title: name, mimeType: mime }, blob, { ocr: true, ocrLanguage: 'en' }).id;
+    }
+    const text = DocumentApp.openById(fileId).getBody().getText();
+    return { text: _ocrClean_(text), left: OCR_DAILY_MAX - used - 1 };
+  } finally {
+    if (fileId) {
+      try { Drive.Files.remove(fileId); }
+      catch (e) { try { DriveApp.getFileById(fileId).setTrashed(true); } catch (e2) {} }
+    }
+  }
+}
+
+// 글자 인식 결과 정리: 줄 끝 공백, 빈 줄 여러 개, 줄 끝 하이픈으로 끊긴 단어(exam-\nple) 잇기
+function _ocrClean_(text) {
+  return String(text || '')
+    .replace(/\r\n?/g, '\n')
+    .replace(/[ \t\u00a0]+\n/g, '\n')
+    .replace(/([A-Za-z])-\n([a-z])/g, '$1$2')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, 20000);
+}
+
+// 편집기에서 한 번 실행: Drive API가 켜졌는지 확인하고 드라이브·문서 권한을 허용합니다.
+function ocrCheck() {
+  const out = [];
+  if (typeof Drive === 'undefined' || !Drive.Files) {
+    out.push('❌ Drive API가 꺼져 있어요: 편집기 왼쪽 [서비스 ＋] → Drive API → 추가');
+  } else {
+    out.push('✅ Drive API 켜짐 (' + (typeof Drive.Files.create === 'function' ? 'v3' : 'v2') + ')');
+    const doc = DocumentApp.create('k2-ocr-check');
+    const docId = doc.getId();
+    try { Drive.Files.remove(docId); } catch (e) { DriveApp.getFileById(docId).setTrashed(true); }
+    out.push('✅ 드라이브·문서 권한 허용됨');
+  }
+  Logger.log(out.join('\n'));
+  return out.join('\n');
+}
 
 function doPost(e) {
   _VIA_POST_ = true;
