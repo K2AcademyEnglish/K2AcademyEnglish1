@@ -1731,10 +1731,17 @@ window.addEventListener('resize', () => {
 // 온라인 보기의 선택지 ↔ OMR 버튼 양방향 동기화 (카드당 1회 연결)
 function bindOnlinePaper(card, box, idx) {
     const radioName = 'omr_' + idx;
+    // 선택지 칸: 태블릿에서는 시험지 밖(OMR 위 칸)으로 옮겨지므로 box와 따로 기억합니다.
+    const right = box._opRight || (box._opRight = box.querySelector(':scope > .op-right'));
+    const allOpts = () => {
+        const list = [...box.querySelectorAll('.op-opt')];
+        if (right && !box.contains(right)) list.push(...right.querySelectorAll('.op-opt'));
+        return list;
+    };
     const sync = () => {
         const checked = card.querySelector(`.omr-options-wrap input[name="${radioName}"]:checked`);
         const val = checked ? checked.value : '';
-        box.querySelectorAll('.op-opt').forEach(el => {
+        allOpts().forEach(el => {
             el.classList.toggle('selected', el.dataset.opt === val);
             const radio = card.querySelector(`.omr-options-wrap input[name="${radioName}"][value="${el.dataset.opt}"]`);
             el.classList.toggle('locked', !radio || radio.disabled);
@@ -1754,12 +1761,20 @@ function bindOnlinePaper(card, box, idx) {
             const fontBtn = e.target.closest('[data-font]');
             if (fontBtn) { changeOnlineFont(card, box, fontBtn.dataset.font); return; }
             const opt = e.target.closest('.op-opt');
-            if (opt) choose(opt);
+            if (opt && !(right && right.contains(opt))) choose(opt);
         });
         box.addEventListener('keydown', e => {
             const opt = e.target.closest('.op-opt');
-            if (opt && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(opt); }
+            if (opt && !(right && right.contains(opt)) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(opt); }
         });
+        // 선택지 칸은 자기 자리에서 직접 받습니다(시험지 안에 있든, OMR 위로 옮겨졌든).
+        if (right) {
+            right.addEventListener('click', e => { const opt = e.target.closest('.op-opt'); if (opt) choose(opt); });
+            right.addEventListener('keydown', e => {
+                const opt = e.target.closest('.op-opt');
+                if (opt && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); choose(opt); }
+            });
+        }
         // OMR 버튼을 직접 눌렀을 때도 시험지에 표시 (상위 OMR 처리 후 반영)
         card.addEventListener('click', e => {
             if (e.target && e.target.matches && e.target.matches(`input[name="${radioName}"]`)) setTimeout(sync, 0);
@@ -3152,7 +3167,8 @@ window.OMRL = (function () {
       d = document.createElement('div');
       d.id = 'omrDock';
       // 위: 온라인 시험지(지문·질문·선택지, 스크롤) / 아래: 번호·OMR 버튼
-      d.innerHTML = '<div class="od-paper" id="omrPaper"></div><div class="od-ctrl"></div>';
+      // 태블릿: 선택지는 시험지 밖 OMR 바로 위 칸(.od-choices)으로 옮깁니다(placeOpts).
+      d.innerHTML = '<div class="od-paper" id="omrPaper"></div><div class="od-choices" id="omrOpts"></div><div class="od-ctrl"></div>';
       d.querySelector('.od-paper').addEventListener('click', e => {
         // 시험지 안 [기본] 글자 크기: 패널 안에서는 휴대폰 자동 맞춤 대신 기본 크기로
         const fb = e.target.closest && e.target.closest('[data-font="auto"]');
@@ -3286,7 +3302,7 @@ window.OMRL = (function () {
     const c = card(S.cur);
     if (!c) return;
     // 위 시험지의 선택지: 시험지 자체 처리(bindOnlinePaper)가 OMR을 눌러 주므로, 여기서는 표시만 맞추고 다음 문항으로
-    const paperOpt = e.target.closest('.od-paper .op-opt');
+    const paperOpt = e.target.closest('.od-paper .op-opt, .od-choices .op-opt');
     if (paperOpt) {
       setTimeout(() => {
         const f = info(c);
@@ -3295,7 +3311,7 @@ window.OMRL = (function () {
       }, 0);
       return;
     }
-    if (e.target.closest('.od-paper')) return;
+    if (e.target.closest('.od-paper, .od-choices')) return;
     const opt = e.target.closest('.od-ctrl [data-opt]');
     const act = e.target.closest('[data-od]');
     if (opt && !opt.disabled) {
@@ -3373,6 +3389,7 @@ window.OMRL = (function () {
     const paper = dk && dk.querySelector('.od-paper');
     const box = paper && paper.querySelector('.online-box');
     if (!box) return;
+    if (box._opRight && !box.contains(box._opRight)) box.appendChild(box._opRight);   // OMR 위로 옮긴 선택지 칸을 돌려놓기
     const c = card(S.paperIdx);
     box.querySelectorAll('.op-exp').forEach(x => x.remove());   // 시험지에 붙인 해설은 카드로 돌려놓을 때 뗍니다
     box.style.display = 'none';
@@ -3405,12 +3422,28 @@ window.OMRL = (function () {
       bindOnlinePaper(c, box, idx);
       const saved = typeof getSavedOnlineFont === 'function' ? getSavedOnlineFont() : null;
       if (typeof applyOnlineFont === 'function') applyOnlineFont(box, saved);
+      placeOpts();
       paper.scrollTop = 0;
       syncPaperExp(false);
     } catch (err) {
       if (seq === S.paperSeq) paper.innerHTML = '<div class="od-paper-loading">문항을 불러오지 못했습니다. 다시 눌러 주세요.</div>';
     }
     fitBody();
+  }
+  /* 태블릿(넓은 배치인데 시험지 칸이 760px 이하): 선택지를 시험지 밖 OMR 바로 위 칸으로 옮깁니다.
+   * 지문은 시험지 칸 너비를 다 쓰고, 선택지는 지문을 스크롤해도 OMR 위에 그대로 보입니다. 넓은 PC·휴대폰은 그대로. */
+  function placeOpts() {
+    const dk = document.getElementById('omrDock');
+    const slot = dk && dk.querySelector('.od-choices');
+    const paper = dk && dk.querySelector('.od-paper');
+    const box = paper && paper.querySelector('.online-box');
+    if (!slot) return;
+    const right = box && (box._opRight || (box._opRight = box.querySelector(':scope > .op-right')));
+    const want = !!(right && S.paper && document.body.classList.contains('omr-wide') && paper.clientWidth <= 760);
+    if (want && right.parentNode !== slot) { slot.innerHTML = ''; slot.appendChild(right); }
+    else if (!want && right && right.parentNode === slot) box.appendChild(right);
+    if (!want) slot.innerHTML = '';
+    slot.scrollTop = 0;
   }
   /* 해설을 온라인 시험지 안에도 보여 줍니다(온라인 풀이 화면처럼 선택지 아래).
    * 카드의 해설 상자가 열려 있으면 같은 내용을 시험지 오른쪽(선택지 칸) 맨 아래에 붙이고, 닫히면 뗍니다. */
@@ -3442,7 +3475,7 @@ window.OMRL = (function () {
     returnBox();
     S.paper = false; S.paperIdx = -1;
     const dk = document.getElementById('omrDock');
-    if (dk) { dk.classList.remove('paper-on'); const p = dk.querySelector('.od-paper'); if (p) p.innerHTML = ''; }
+    if (dk) { dk.classList.remove('paper-on'); const p = dk.querySelector('.od-paper'); if (p) p.innerHTML = ''; const o = dk.querySelector('.od-choices'); if (o) o.innerHTML = ''; }
     fitBody();
   }
   // 휴대폰: 단어장 시트를 열면 시험지를 닫아 OMR 패널 위에 단어장이 쌓이게 합니다.
@@ -3507,7 +3540,7 @@ window.OMRL = (function () {
     if (wrong > 0 || blank > 0) select(t); else { S.cur = -1; paintRows(); paintDock(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   }
   document.addEventListener('keydown', onKey);
-  window.addEventListener('resize', () => { if (active()) applyWide(); });
+  window.addEventListener('resize', () => { if (active()) { applyWide(); placeOpts(); } });
   // 머리줄이 화면과 함께 올라가면 오른쪽 칸도 그만큼 위로 붙입니다.
   window.addEventListener('scroll', () => { if (document.body.classList.contains('omr-wide')) fitBody(); }, { passive: true });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (active()) fitBody(); });

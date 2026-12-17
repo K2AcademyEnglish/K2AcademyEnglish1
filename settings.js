@@ -98,6 +98,15 @@
       '<button type="button" class="k2set-btn' + (on ? '' : ' primary') + '" data-k2set="keep">' + (on ? '끄기' : '켜기') + '</button></div>' +
       '<p class="k2set-hint">' + (isStudent() ? '휴대폰 알림은 로그인 유지가 켜져 있을 때만 와요. ' : '') + '여러 사람이 같이 쓰는 기기에서는 꺼 두세요.</p>');
 
+    // 3-1) 화면 크기 (휴대폰·태블릿)
+    const touch = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+    const cur = uiScale();
+    h += section('🔍 화면 크기', touch
+      ? '<div class="k2set-scale">' + [[1, '기본'], [0.9, '90%'], [0.8, '80%'], [0.7, '70%']].map(x =>
+          '<button type="button" class="k2set-btn' + (x[0] === cur ? ' primary' : '') + '" data-k2set="scale:' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
+        '<p class="k2set-hint">태블릿에서 글자·버튼이 너무 크게 보이면 줄여 보세요. 줄이면 넓은 화면 배치(왼쪽 목록 + 오른쪽 문제)로 바뀌어요. 이 기기에만 저장돼요.</p>'
+      : '<p class="k2set-hint" style="margin:0">컴퓨터에서는 <b>Ctrl</b>을 누른 채 마우스 휠(또는 <b>Ctrl</b> + <b>−</b> / <b>+</b>)로 화면 크기를 바꿀 수 있어요.</p>');
+
     // 4) 앱
     let app = '';
     if (isStandalone()) app += '<div class="k2set-row"><span>📱 설치된 앱으로 쓰고 있어요.</span></div>';
@@ -208,6 +217,21 @@
     });
   }
 
+  /* ---------- 화면 크기 (휴대폰·태블릿) ---------- */
+  function uiScale() { try { return Number(localStorage.getItem('k2_ui_scale')) || 1; } catch (e) { return 1; } }
+  function setScale(s) {
+    const before = window.innerWidth, prev = uiScale();
+    s = window.k2ApplyUiScale ? window.k2ApplyUiScale(s) : 1;
+    try { if (s === 1) localStorage.removeItem('k2_ui_scale'); else localStorage.setItem('k2_ui_scale', String(s)); } catch (e) {}
+    render();
+    if (s === prev) return;
+    // 브라우저가 바뀐 배율을 바로 반영하지 않으면(화면 너비 그대로) 한 번 새로 고침
+    setTimeout(() => {
+      if (Math.abs(window.innerWidth - before) < 2) location.reload();
+      else window.dispatchEvent(new Event('resize'));
+    }, 500);
+  }
+
   /* ---------- 로그인 유지 ---------- */
   function toggleKeep() {
     const s = session();
@@ -266,6 +290,7 @@
     else if (a === 'pin') changePin(b);
     else if (a === 'keep') toggleKeep();
     else if (a === 'reset') hardReset(b);
+    else if (a.indexOf('scale:') === 0) setScale(Number(a.slice(6)));
     else if (a.indexOf('tool:') === 0 && window.NP) { close(); NP.open(a.slice(5)); }
   });
   document.addEventListener('keydown', e => {

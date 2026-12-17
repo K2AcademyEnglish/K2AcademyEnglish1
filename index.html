@@ -4,6 +4,18 @@
   <meta charset="utf-8">
   <base target="_top">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+  <script>
+    /* 화면 크기(⚙️ 설정 → 🔍 화면 크기): 휴대폰·태블릿에서 화면 전체를 작게 봅니다. 이 기기에만 저장(k2_ui_scale).
+     * 배율을 줄이면 브라우저가 화면을 더 넓은 화면처럼 그려서(예: 80% → 가로 1000px를 1250px처럼) 글자·버튼이 작아지고 넓은 화면 배치가 됩니다.
+     * 컴퓨터 브라우저는 이 값을 쓰지 않습니다(Ctrl + 휠로 조절). */
+    window.k2ApplyUiScale = function (s) {
+      s = Number(s) || 1; if (s < 0.5 || s > 1) s = 1;
+      var m = document.querySelector('meta[name="viewport"]');
+      if (m) m.setAttribute('content', 'width=device-width, initial-scale=' + s + ', user-scalable=yes');
+      return s;
+    };
+    try { var _k2s = localStorage.getItem('k2_ui_scale'); if (_k2s && _k2s !== '1') window.k2ApplyUiScale(_k2s); } catch (e) {}
+  </script>
   <title>케이투학원 영어</title>
   <link rel="icon" href="icons/icon-192.png?v=2" type="image/png">
   <!-- 앱 설치(홈 화면에 추가) -->
@@ -15,7 +27,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261216e">
+  <link rel="stylesheet" href="style.css?v=20261217d">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -751,10 +763,10 @@
   <script src="tarot.js?v=20261126a"></script>
   <script src="vocab.js?v=20261216e"></script>
   <script src="fs.js?v=20261211a"></script>
-  <script src="student-quiz.js?v=20261211c"></script>
+  <script src="student-quiz.js?v=20261217b"></script>
   <script src="ink.js?v=20261118a"></script>
   <script src="push.js?v=20261210h"></script>
-  <script src="settings.js?v=20261212a"></script>
+  <script src="settings.js?v=20261217a"></script>
   <script src="app-core.js?v=20261212a"></script>
 </body>
 </html>

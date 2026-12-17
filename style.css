@@ -3333,6 +3333,8 @@ html body #studentMainPage .k2-push-bar button.k2-push-on:disabled { background:
 .k2set-pin summary { cursor: pointer; font-size: 14px; font-weight: 700; color: #005c82; padding: 4px 0; }
 .k2set-pin input { display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 10px 12px; font-size: 15px; border: 1px solid #cbd5e1; border-radius: 8px; }
 #k2SetOverlay #k2SetBody button.k2set-btn { flex-shrink: 0; width: auto !important; min-width: 0 !important; height: auto !important; margin: 0 !important; padding: 8px 14px !important; font-size: 13.5px !important; font-weight: 700; border-radius: 8px !important; background: #fff !important; color: #475569 !important; border: 1px solid #cbd5e1 !important; cursor: pointer; white-space: nowrap; }
+#k2SetOverlay #k2SetBody .k2set-scale { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; padding: 4px 0; }
+#k2SetOverlay #k2SetBody .k2set-scale button.k2set-btn { width: 100% !important; padding: 10px 4px !important; }
 #k2SetOverlay #k2SetBody button.k2set-btn.primary { background: #005c82 !important; color: #fff !important; border: 0 !important; }
 #k2SetOverlay #k2SetBody .k2set-pin button.k2set-btn { display: block; width: 100% !important; margin-top: 4px !important; padding: 11px !important; }
 #k2SetOverlay #k2SetBody button.k2set-btn:disabled { background: #cbd5e1 !important; color: #475569 !important; cursor: wait; }
@@ -3427,7 +3429,7 @@ body.omr-wide .omr-card.ol-cur .omr-row { height: 40px; }
 body.omr-wide.omr-dock-on #globalFooter {
   display: grid !important; position: fixed; top: var(--omr-top, 64px); bottom: 0; right: 0;
   left: var(--omr-list-w); max-width: none; max-height: none; margin: 0;
-  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto;
+  grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr) auto auto auto;
   gap: 10px; padding: 12px; background: #f1f5f9; border-top: none; border-left: 1px solid #e2e8f0; box-shadow: none;
 }
 body.omr-wide.omr-dock-on.vocab-dock-open #globalFooter { right: 340px; }
@@ -3436,17 +3438,50 @@ body.omr-wide #omrDock .od-paper {
   display: block; grid-row: 1; grid-column: 1; max-width: none; max-height: none; margin: 0; min-height: 0;
   overflow-y: auto; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 14px; border-bottom: 1px solid #e2e8f0;
 }
+/* 태블릿(아이패드 등): 문제 칸이 좁으면(760px 이하) 지문·선택지를 좌우로 나누지 않고 위아래로 → 지문이 칸 너비를 다 씀 */
+body.omr-wide #omrDock .od-paper { container-type: inline-size; }
+@container (max-width: 760px) {
+  #omrDock .od-paper > .online-box { display: block !important; }
+  #omrDock .od-paper .op-right { position: static; margin-top: 12px; }
+}
 body.omr-wide #omrDock .od-paper:empty::before { content: '오른쪽(아래)의 [온라인] 버튼을 누르면 여기에 문제가 나옵니다.'; display: block; text-align: center; color: #94a3b8; font-size: 14px; padding: 40px 10px; }
-body.omr-wide #omrDock .od-ctrl { grid-row: 2; grid-column: 1; max-width: none; width: 100%; margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px 4px; box-sizing: border-box; }
-body.omr-wide #omrBtnContainer { grid-row: 3; grid-column: 1; max-width: none !important; margin: 0 !important; }
+/* 태블릿: 선택지 칸(시험지에서 옮겨 옴, student-quiz.js placeOpts) — OMR 바로 위 */
+#omrDock .od-choices { display: none; }
+body.omr-wide #omrDock .od-choices:not(:empty) {
+  display: block; grid-row: 2; grid-column: 1; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain;
+  background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; box-sizing: border-box;
+}
+body.omr-wide #omrDock .od-choices > .op-right { margin: 0 !important; position: static !important; padding: 0; background: transparent; border: 0; }
+/* 시험지(.online-box) 밖으로 옮긴 선택지에도 같은 버튼 모양 */
+#omrDock .od-choices { font-size: 15px; }
+#omrDock .od-choices .op-opt {
+  display: flex; align-items: baseline; padding: 9px 10px; margin: 6px 0;
+  border: 1px solid #d1d5db; border-radius: 8px; background: #fff; cursor: pointer; transition: all .2s;
+  font-size: 15px; line-height: 1.45; color: #1f2937; -webkit-tap-highlight-color: transparent;
+}
+#omrDock .od-choices .op-opt:first-child { margin-top: 0; }
+#omrDock .od-choices .op-opt:last-child { margin-bottom: 0; }
+#omrDock .od-choices .op-opt:hover { border-color: #94a3b8; }
+#omrDock .od-choices .op-opt:focus-visible { outline: 2px solid #005c82; outline-offset: 1px; }
+#omrDock .od-choices .op-sym { flex: 0 0 auto; font-weight: bold; margin-right: 8px; color: #475569; }
+#omrDock .od-choices .op-opt-text { flex: 1 1 auto; min-width: 0; }
+#omrDock .od-choices .op-opt.selected { background: #eef8fe; border-color: #005c82; color: #004b6d; }
+#omrDock .od-choices .op-opt.selected .op-sym { color: #004b6d; }
+#omrDock .od-choices .op-opt.locked { cursor: default; }
+#omrDock .od-choices .op-opt.locked:hover { border-color: #d1d5db; }
+#omrDock .od-choices .op-opt.locked.selected:hover { border-color: #005c82; }
+#omrDock .od-choices .op-note { color: #64748b; font-size: 13px; text-align: center; padding: 8px; }
+body.omr-wide #omrDock .od-ctrl { grid-row: 3; grid-column: 1; max-width: none; width: 100%; margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px 4px; box-sizing: border-box; }
+body.omr-wide #omrBtnContainer { grid-row: 4; grid-column: 1; max-width: none !important; margin: 0 !important; }
 body.omr-wide #omrDock .od-head { flex-wrap: wrap; row-gap: 6px; }
 body.omr-wide #omrDock .od-ty { display: none; }
 body.omr-wide #omrDock .od-st { order: 10; flex-basis: 100%; }
 @media (min-width: 1100px) {
-  body.omr-wide.omr-dock-on #globalFooter { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto minmax(0, 1fr) auto; }
+  body.omr-wide.omr-dock-on #globalFooter { grid-template-columns: minmax(0, 1fr) 290px; grid-template-rows: auto auto minmax(0, 1fr) auto; }
   body.omr-wide #omrDock .od-paper { grid-row: 1 / -1; }
-  body.omr-wide #omrDock .od-ctrl { grid-row: 1; grid-column: 2; }
-  body.omr-wide #omrBtnContainer { grid-row: 3; grid-column: 2; }
+  body.omr-wide #omrDock .od-choices:not(:empty) { grid-row: 1; grid-column: 2; max-height: 50vh; }
+  body.omr-wide #omrDock .od-ctrl { grid-row: 2; grid-column: 2; }
+  body.omr-wide #omrBtnContainer { grid-row: 4; grid-column: 2; }
 }
 
 /* ===== 과제출제 바구니 (2026-12-10) ===== */
