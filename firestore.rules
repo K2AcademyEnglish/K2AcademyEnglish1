@@ -2,11 +2,17 @@ rules_version = '2';
 // 케이투학원 영어 - Firestore 보안 규칙
 // Firebase 콘솔 → Firestore Database → 규칙 탭에 이 내용을 그대로 붙여 넣고 [게시]를 누릅니다.
 // - 학생은 자기 학생키(k2s/{sid}) 아래만 읽을 수 있습니다. (서버 getFsToken이 발급한 표의 sid로 확인)
+// - 문제은행 문항 복사본(qb/…)은 로그인한 학생 누구나 읽을 수 있습니다.
 // - 화면에서는 아무것도 쓸 수 없습니다. 쓰기는 서버(Apps Script, 서비스 계정)만 합니다.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /k2s/{sid}/{rest=**} {
       allow read: if request.auth != null && request.auth.token.sid == sid;
+      allow write: if false;
+    }
+    // 문제은행 문항 복사본: 로그인한 학생(서버가 발급한 표, sid 있음)이면 읽기. (서버 getQuestionsByQids와 같은 범위)
+    match /qb/{doc} {
+      allow read: if request.auth != null && request.auth.token.sid is string;
       allow write: if false;
     }
     match /{document=**} {

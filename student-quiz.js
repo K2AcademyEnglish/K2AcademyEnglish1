@@ -980,19 +980,16 @@ function _wnPlay() {
   const go = () => {
     const loadingEl = document.getElementById('loadingOverlay');
     if (loadingEl) loadingEl.classList.add('active');
-    google.script.run
-      .withSuccessHandler(qs => {
+    qBodies(pick).then(qs => {
         if (loadingEl) loadingEl.classList.remove('active');
         if (Array.isArray(qs)) qs = qs.filter(q => q && q.question && String(q.question).trim() !== '');
         if (!qs || !qs.length) { showCustomAlert('선택한 문항을 불러오지 못했습니다.\n(삭제되었거나 내용이 없는 문제일 수 있습니다.)'); return; }
         WRONG_SELECTED.clear();
         renderQuestions(qs);
-      })
-      .withFailureHandler(err => {
+      }, err => {
         if (loadingEl) loadingEl.classList.remove('active');
-        showCustomAlert('문항 불러오기 오류: ' + err);
-      })
-      .getQuestionsByQids(pick);
+        showCustomAlert('문항 불러오기 오류: ' + (err && err.message || err));
+      });
   };
   if (pick.length > 40) showCustomConfirm(`${pick.length}문항을 한 번에 풉니다. 계속하시겠습니까?`, go);
   else go();
@@ -1273,6 +1270,25 @@ function schedulePrefetchFirstActive(list) {
     });
   }, 700);
 }
+// [Firestore 2단계] 문항 본문: 학생이면 Firestore 복사본에서 먼저 읽고, 없는 것만 서버에서 받습니다.
+// 복사본이 없거나 오래됐으면 서버에 '그 시트 복사본을 새로 써 달라'(3번째 인자 true)고 함께 알립니다.
+function qBodies(qids) {
+  const want = (qids || []).map(String);
+  const server = (ids, fill) => gsCall('getQuestionsByQids', fill ? [ids, false, true] : [ids]);
+  const fs = _omrFs();
+  if (!want.length) return Promise.resolve([]);
+  if (!fs || !fs.questions) return server(want);
+  return fs.questions(want).catch(() => ({ got: new Map(), fill: false })).then(r => {
+    const miss = want.filter(id => !r.got.has(id));
+    if (!miss.length) return want.map(id => r.got.get(id));
+    return server(miss, r.fill).then(rows => {
+      if (r.fill && fs.forgetSheets) fs.forgetSheets(miss);
+      const m = new Map(r.got);
+      (rows || []).forEach(q => { if (q && q.qid) m.set(String(q.qid), q); });
+      return want.map(id => m.get(id)).filter(Boolean);
+    });
+  });
+}
 // 문항 본문을 미리 받아 OMR_FULL_DETAIL에 넣어 둡니다(5분 동안만 사용 → 문제 수정이 금방 반영됨).
 // 받는 중인 문항 본문(같은 문항을 두 번 요청하지 않도록): qid → Promise
 const OMR_BODY_INFLIGHT = new Map();
@@ -1280,7 +1296,7 @@ function _fetchBodies(ids) {
   const need = [...new Set(ids)].filter(id => !_fullDetailFresh(id) && !OMR_BODY_INFLIGHT.has(id));
   const waits = [...new Set(ids)].filter(id => OMR_BODY_INFLIGHT.has(id)).map(id => OMR_BODY_INFLIGHT.get(id));
   if (need.length && hasGsRun()) {
-    const p = gsCall('getQuestionsByQids', [need]).then(rows => {
+    const p = qBodies(need).then(rows => {
       (rows || []).forEach(full => { if (full && full.qid) _setFullDetail(full); });
     }).catch(() => {}).then(() => { need.forEach(id => OMR_BODY_INFLIGHT.delete(id)); });
     need.forEach(id => OMR_BODY_INFLIGHT.set(id, p));
@@ -1812,15 +1828,13 @@ function prefetchOMRDetails(qs) {
 function ensureOMRQuestionDetail(q) {
   if (!q._omrLite || _applyFullDetail(q)) return Promise.resolve(q);
   if (OMR_DETAIL_PENDING.has(q)) return OMR_DETAIL_PENDING.get(q);
-  const pending = new Promise((resolve, reject) => {
-    google.script.run.withSuccessHandler(rows => {
-      const full = (rows || []).find(item => item.qid === q.qid);
-      if (!full) { reject(new Error('문항 정보를 찾을 수 없습니다.')); return; }
-      _setFullDetail(full);
-      Object.assign(q, full);
-      delete q._omrLite;
-      resolve(q);
-    }).withFailureHandler(reject).getQuestionsByQids([q.qid]);
+  const pending = qBodies([q.qid]).then(rows => {
+    const full = (rows || []).find(item => item.qid === q.qid);
+    if (!full) throw new Error('문항 정보를 찾을 수 없습니다.');
+    _setFullDetail(full);
+    Object.assign(q, full);
+    delete q._omrLite;
+    return q;
   });
   OMR_DETAIL_PENDING.set(q, pending);
   // 실패한 요청은 재시도할 수 있도록 제거합니다.
@@ -2972,8 +2986,7 @@ function spPlaySelected() {
     const loadingEl = document.getElementById('loadingOverlay');
     if (loadingEl) loadingEl.classList.add('active');
     CURRENT_FILTERS = null;
-    google.script.run
-      .withSuccessHandler(qs => {
+    qBodies(picked).then(qs => {
         if (loadingEl) loadingEl.classList.remove('active');
         if (Array.isArray(qs)) {
           const order = new Map(picked.map((q, i) => [q, i]));
@@ -2984,12 +2997,10 @@ function spPlaySelected() {
         SP.sel.clear();
         if (SP.status === 'sel') SP.status = 'all';
         renderQuestions(qs);
-      })
-      .withFailureHandler(err => {
+      }, err => {
         if (loadingEl) loadingEl.classList.remove('active');
-        showCustomAlert('문항 불러오기 오류: ' + err);
-      })
-      .getQuestionsByQids(picked);
+        showCustomAlert('문항 불러오기 오류: ' + (err && err.message || err));
+      });
   };
   if (picked.length > 40) showCustomConfirm(`${picked.length}문항을 한 번에 풉니다. 계속하시겠습니까?`, go);
   else go();

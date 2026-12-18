@@ -1,4 +1,4 @@
-/* 케이투학원 영어 - [속도] Firestore 읽기용 복사본 (1단계: 과제 OMR)
+/* 케이투학원 영어 - [속도] Firestore 읽기용 복사본 (1단계: 과제 OMR · 2단계: 문제은행 문항)
  * 원본은 구글 시트. 서버(Code.gs)가 학생이 자주 읽는 것을 Firestore에 복사해 두고, 화면은 그것을 바로 읽습니다.
  * - 라이브러리 없이 REST로 읽습니다(가볍게).
  * - 읽기 표: 서버 getFsToken → Firebase에서 1시간짜리 표(idToken)로 바꿈 → 시간이 지나면 refreshToken으로 새로 받음.
@@ -94,7 +94,73 @@
     } catch (e) { return null; }
   }
 
+  /* ---------- 문제은행 문항 (qb/{시트 16진수}) ----------
+   * 한 번에(batchGet) 필요한 시트 문서와 qb/_ver를 읽습니다. 읽은 시트는 10분 동안 이 화면에 기억(읽기 횟수 줄이기).
+   * 복사본이 없거나, 버전이 다르거나, 쓴 지 6시간이 넘으면 '채워 달라'(fill)고 알려 줍니다 → 서버가 새로 써 둠. */
+  const QB_MEM = new Map();          // 시트 이름 → { at, v, t, big, cols }
+  const QB_MEM_MS = 10 * 60e3, QB_MAX_AGE = 6 * 3600e3;
+  let qbVer = { at: 0, v: '' }, qbOffAt = 0;
+  const hex = s => Array.from(new TextEncoder().encode(String(s)), b => ('0' + b.toString(16)).slice(-2)).join('');
+  const sheetOf = qid => { const m = String(qid).match(/^(.+)!([0-9]+)$/); return m ? { n: m[1], c: m[2] } : null; };
+  async function qbRead(names, a) {
+    const base = 'projects/' + a.pid + '/databases/(default)/documents/qb/';
+    const needVer = Date.now() - qbVer.at > QB_MEM_MS;
+    const docs = names.map(n => base + hex(n));
+    if (needVer) docs.push(base + '_ver');
+    const res = await fetchT('https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(a.pid) + '/databases/(default)/documents:batchGet', {
+      method: 'POST', headers: { Authorization: 'Bearer ' + a.idt, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ documents: docs })
+    });
+    if (res.status === 401) { save(Object.assign({}, a, { exp: 0 })); return false; }
+    // 403 = 규칙에 qb 읽기가 아직 없음(콘솔에 게시 전) → 1시간 동안 문항은 서버로만
+    if (res.status === 403) { qbOffAt = Date.now(); return false; }
+    if (!res.ok) return false;
+    const arr = await res.json();
+    const byName = {};
+    (arr || []).forEach(x => { if (x.found) byName[x.found.name] = x.found.fields || {}; });
+    if (needVer) { const f = byName[base + '_ver']; qbVer = { at: Date.now(), v: (f && f.v && f.v.stringValue) || '' }; }
+    names.forEach(n => {
+      const f = byName[base + hex(n)];
+      if (!f) { QB_MEM.set(n, { at: Date.now(), missing: true }); return; }
+      let cols = null;
+      if (f.j && typeof f.j.stringValue === 'string') { try { cols = JSON.parse(f.j.stringValue); } catch (e) { cols = null; } }
+      QB_MEM.set(n, { at: Date.now(), v: (f.v && f.v.stringValue) || '', t: Number((f.t && f.t.integerValue) || 0), big: !!(f.big && f.big.booleanValue), cols });
+    });
+    return true;
+  }
+  const fresh = d => d && !d.missing && d.v === qbVer.v && Date.now() - d.t < QB_MAX_AGE;
+
   window.K2FS = {
+    /* 문항 본문 → { got: Map(qid → 문항 복사본), fill: 서버에 '이 시트 복사본을 새로 써 달라'고 할지 }
+     * 학생이 아니거나 표가 아직 없으면 got이 비어 있습니다(화면은 서버로 받음). */
+    async questions(qids) {
+      const got = new Map();
+      const u = student();
+      if (!u || !ready(u) || typeof TextEncoder !== 'function') { if (u) auth(); return { got, fill: false }; }
+      if (Date.now() - qbOffAt < 3600e3) return { got, fill: false };
+      const ids = [...new Set((qids || []).map(String))];
+      const names = [...new Set(ids.map(sheetOf).filter(Boolean).map(x => x.n))];
+      if (!names.length) return { got, fill: false };
+      try {
+        const a = await auth();
+        if (!a || a.uid !== u.id) return { got, fill: false };
+        const need = names.filter(n => { const d = QB_MEM.get(n); return !d || Date.now() - d.at > QB_MEM_MS; });
+        if (need.length || Date.now() - qbVer.at > QB_MEM_MS) { if (!(await qbRead(need, a))) return { got, fill: false }; }
+        if (cur() !== u) return { got: new Map(), fill: false };
+      } catch (e) { return { got, fill: false }; }
+      let fill = false;
+      ids.forEach(id => {
+        const s = sheetOf(id), d = s && QB_MEM.get(s.n);
+        if (!d || d.big) return;
+        if (!fresh(d) || !d.cols) { fill = true; return; }
+        const q = d.cols[s.c];
+        if (q) got.set(id, JSON.parse(JSON.stringify(q)));   // 화면이 고쳐도 기억한 것은 그대로
+        else fill = true;
+      });
+      return { got, fill };
+    },
+    // 서버가 시트 복사본을 새로 썼을 것이므로 기억한 것을 버립니다(다음에 다시 읽음).
+    forgetSheets(qids) { (qids || []).forEach(id => { const s = sheetOf(id); if (s) QB_MEM.delete(s.n); }); },
     // 과제 OMR 복사본 (없으면 null)
     omr(assignmentId) {
       const id = String(assignmentId || '');

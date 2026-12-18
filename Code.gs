@@ -1579,9 +1579,11 @@ function _bumpQcacheVer_() {
   _QCACHE_VER_ = v;
 }
 
-function getQuestionsByQids(qids, omrOnly) {
+// fsFill === true (학생 화면): Firestore에 없거나 오래된 시트가 있다는 뜻 → 그 시트의 문항 복사본을 새로 써 둡니다.
+function getQuestionsByQids(qids, omrOnly, fsFill) {
   const want = _arr(qids).map(String);
   if (!want.length) return [];
+  if (fsFill === true && !omrOnly) _fsQbFill_(want);
   const mode = omrOnly === true ? 'L' : (omrOnly === 'result' ? 'R' : 'F');
   const uniq = [...new Set(want)];
   const keyOf = qid => (qid.length <= 180) ? 'QC_' + _qcacheVer_() + '_' + mode + '_' + qid : null;
@@ -1638,6 +1640,7 @@ function _loadQuestionsByQids_(qids, omrOnly) {
       const answers=slim?sheet.getRange(16,span.start+1,1,width).getValues()[0]:null;
       metas.filter(m=>m.col>=span.start && m.col<=span.end).forEach(m=>{
         const offset=m.col-span.start, data=top.map(row=>row[offset]);
+        if(!slim) { found.set(m.qid,_qFull_(m.qid,data)); return; }
         const source=_S(data[1]), parsed=parseSource_(source);
         const q={qid:m.qid, extId:_S(data[0]), source, type:_S(data[2]),
           linkedId:_S(data[3]).trim(), difficulty:_S(data[4]), question:_S(data[5]),
@@ -1654,6 +1657,18 @@ function _loadQuestionsByQids_(qids, omrOnly) {
     });
   });
   return want.map(qid=>found.get(String(qid))).filter(Boolean);
+}
+
+// 문제 시트 한 열(17행 값) → 화면에 보내는 전체 문항 객체
+function _qFull_(qid, data) {
+  const source=_S(data[1]), parsed=parseSource_(source);
+  const q={qid:qid, extId:_S(data[0]), source, type:_S(data[2]),
+    linkedId:_S(data[3]).trim(), difficulty:_S(data[4]), question:_S(data[5]),
+    grade:parsed.grade,year:parsed.year,month:parsed.month,detail:parsed.detail,
+    answer:_S(data[15]).trim()};
+  q.box1=_S(data[6]);q.box2=_S(data[7]);q.box3=_S(data[8]);q.box4=_S(data[9]);
+  q.options=data.slice(10,15).map(_S);q.explanation=_S(data[16]);
+  return _mapOutput(q);
 }
 
 function ensureSheetIn_(fileId, sheetName, headers) {
@@ -1704,6 +1719,7 @@ function updateMasterIndex() {
 }
 function _updateMasterIndex_() {
   _bumpQcacheVer_();   // 문항 기억(1시간 캐시)을 버리고 새로 읽게 합니다.
+  _fsQbBumpVer_();     // Firestore 문항 복사본도 모두 '오래됨' → 학생이 열 때 새로 씀 (시트를 직접 고친 뒤 이 버튼)
   const ss = _contentsSS();
   let indexSheet = ss.getSheetByName('MasterIndex') || ss.insertSheet('MasterIndex');
   indexSheet.clear().appendRow(['QID', 'Grade', 'Year', 'Month', 'Type', 'Difficulty', 'LinkedId', 'ExtId', 'Source', 'SheetName', 'ColIndex', 'Detail']);
@@ -4853,6 +4869,7 @@ function _qbSyncIndex_(sheet) {
     'QBANK_V2_DATA_h1_count', 'QBANK_V2_DATA_h2_count', 'QBANK_V2_DATA_h3_count']); } catch (e) {}
   _bumpQcacheVer_();
   try { PropertiesService.getScriptProperties().setProperty('QBANK_INDEX_VERSION', 'v' + Date.now()); } catch (e) {}
+  _fsQbWriteSheets_([sheet]);   // Firestore 문항 복사본도 새로 (실패해도 저장은 그대로)
 }
 
 
@@ -6351,6 +6368,69 @@ function _fsPrewriteOMR_(pairs, qids) {
     if (data.qs.length !== qids.length) return;
     _fsCommit_(pairs.map(p => _fsOmrWrite_(p.sid, p.aid, data)).filter(Boolean).map(x => x.w));
     _perfLog_('fs:prewrite', Date.now() - t, true);
+  } catch (e) { _fsErr_(e); }
+}
+/* ---------- [Firestore 2단계] 문항 복사본 ----------
+ * 문서: qb/{시트이름 UTF-8 16진수} = { j: {열번호: 전체 문항} JSON, v: 복사본 버전, t: 쓴 시각, n: 시트 이름 }
+ *       너무 크면(900KB 넘음) { big: true } 만 → 화면은 그 시트를 늘 서버로 받습니다.
+ *       qb/_ver = { v } : [문제 목록 인덱스 갱신]을 누르면 바뀜 → 그 전에 쓴 복사본은 모두 '오래됨'.
+ * 쓰는 때: 사이트 문제은행에서 저장·순서 바꾸기·옮기기(_qbSyncIndex_) / 학생 화면이 없거나 오래됐다고 알릴 때(getQuestionsByQids 3번째 인자).
+ * 화면은 쓴 지 6시간 넘은 복사본도 오래된 것으로 봅니다(구글 시트에서 직접 고친 내용이 늦어도 반나절 안에 반영).
+ */
+function _fsQbVer_() { return _pushProp_('FS_QB_VER') || ''; }
+function _fsQbBumpVer_() {
+  try {
+    if (!_fsOn_()) return;
+    const v = String(Date.now());
+    PropertiesService.getScriptProperties().setProperty('FS_QB_VER', v);
+    _fsCommit_([{ update: { name: _fsBase_(_pushSA_()) + '/qb/_ver', fields: { v: { stringValue: v } } } }]);
+  } catch (e) { _fsErr_(e); }
+}
+function _fsQbKey_(name) {
+  return Utilities.newBlob('').setDataFromString(String(name), 'UTF-8').getBytes().map(b => ('0' + (b & 255).toString(16)).slice(-2)).join('');
+}
+// 시트들의 문항 복사본을 씁니다. (분류 시트·양식·인덱스는 건너뜀, 실패해도 조용히)
+function _fsQbWriteSheets_(sheets) {
+  try {
+    if (!_fsOn_() || !sheets || !sheets.length) return;
+    const sa = _pushSA_(), v = _fsQbVer_(), t0 = Date.now();
+    const writes = [];
+    sheets.forEach(sh => {
+      const name = sh.getName();
+      if (['양식', 'MasterIndex'].includes(name) || _qbIsStaging_(name)) return;
+      const lastCol = sh.getLastColumn();
+      const vals = lastCol > 1 ? sh.getRange(1, 1, QB_ROWS, lastCol).getValues() : [];
+      const cols = {};
+      for (let c = 1; c < lastCol; c++) {
+        const data = vals.map(row => row[c]);
+        if (!_S(data[1]).trim() && !_S(data[5]).trim() && !_S(data[0]).trim()) continue;   // 빈 열
+        cols[c] = _qFull_(name + '!' + c, data);
+      }
+      const json = JSON.stringify(cols);
+      const fields = { v: { stringValue: v }, t: { integerValue: String(Date.now()) }, n: { stringValue: name } };
+      if (json.length > 900000) fields.big = { booleanValue: true };
+      else fields.j = { stringValue: json };
+      writes.push({ update: { name: _fsBase_(sa) + '/qb/' + _fsQbKey_(name), fields: fields } });
+    });
+    _fsCommit_(writes);
+    _perfLog_('fs:qb-write', Date.now() - t0, true);
+  } catch (e) { _fsErr_(e); }
+}
+// 학생 화면이 알린 시트들(요청한 문항의 시트, 최대 5개)을 새로 씁니다. 같은 시트는 10분에 한 번만.
+function _fsQbFill_(qids) {
+  try {
+    if (!_fsOn_()) return;
+    const names = [...new Set(qids.map(q => { const m = String(q).match(/^(.+)!([0-9]+)$/); return m ? m[1] : ''; }).filter(Boolean))].slice(0, 5);
+    const cache = CacheService.getScriptCache(), ss = _contentsSS(), todo = [];
+    names.forEach(n => {
+      const k = 'FSQB_FILL_' + _fsMd5_(n);
+      if (cache.get(k)) return;
+      const sh = ss.getSheetByName(n);
+      if (!sh) return;
+      cache.put(k, '1', 600);
+      todo.push(sh);
+    });
+    if (todo.length) _fsQbWriteSheets_(todo);
   } catch (e) { _fsErr_(e); }
 }
 function _fsDeleteOMR_(sid, aid) {
