@@ -2650,6 +2650,7 @@ function qbOpenSheet(name) {
       qbSheetPanel(false);
       qbRenderSheetTree();
       qbRenderList(); qbRenderForm();
+      qbAiApplyPending(name);   // 다른 시트에 있는 동안 끝난 AI 난이도 판정
     }).catch(err => showToast('시트를 열지 못했습니다: ' + qbEsc(err.message || err), 'error'))
       .finally(() => qbBusy(false));
   };
@@ -4088,6 +4089,7 @@ const QB_AI = {
     '대의': '대의(제목·주제·요지·주장)', '기타': '기타(목적·심경·도표·실용문·일치)', '서사': '서사(장문 43-45·지칭)'
   },
   EASY: new Set(['기타', '서사']),
+  pending: {},   // 다른 시트에 있는 동안 끝난 판정: { 시트이름: { st, err, done, total } } → 그 시트를 열면 넣음
   OUT_SPEC: '\n# 출력 형식 (반드시 지킬 것)\n판정 과정은 속으로만 하고, JSON 배열 하나만 출력하십시오.\n[{"n": 1, "level": 8}, {"n": 2, "level": 11}, ...]\n- n 은 문항 번호, level 은 1~15 정수입니다.\n- 입력한 모든 문항이 정확히 한 번씩 들어가야 합니다.\n',
   run: null
 };
@@ -4119,7 +4121,7 @@ function qbAiItem(k) {
   if (!QB_AI.GROUP_FILE[group]) return { key: k, skip: `프롬프트 없는 유형(${type})` };
   const circ = { 1: '①', 2: '②', 3: '③', 4: '④', 5: '⑤' };
   const opts = [10, 11, 12, 13, 14].map((r, i) => String(w.v[r] || '').trim() ? `${circ[i + 1]} ${String(w.v[r]).trim()}` : '').filter(Boolean);
-  return { key: k, grade: Number(gm[1]), type: type, group: group, old: String(w.v[4] || ''),
+  return { key: k, id: String(w.v[0] || '').trim(), grade: Number(gm[1]), type: type, group: group, old: String(w.v[4] || ''),
     body: [q].concat(box, opts).join('\n'), ans: circ[ans] || ans };
 }
 function qbAiPromptFor(grade, group) {
@@ -4197,7 +4199,7 @@ async function qbAiCall(system, user, st) {
   const body = { systemInstruction: { parts: [{ text: system }] }, contents: [{ role: 'user', parts: [{ text: user }] }],
     generationConfig: { temperature: 0.2, responseMimeType: 'application/json' } };
   const gap = 60000 / (Number(qbAiGet('rpm', '5')) || 5);
-  const sleep = ms => new Promise(res => { const t = setTimeout(res, ms); st.wake = () => { clearTimeout(t); res(); }; });
+  const sleep = ms => qbAiSleep(ms, st);
   for (let attempt = 0; attempt < 8; attempt++) {
     if (st.stop) throw new Error('STOP');
     const wait = gap - (Date.now() - (st.last || 0));
@@ -4249,14 +4251,15 @@ function qbAiDiffStart() {
     (skip.length ? `<br>제외 ${skip.length}문항: ${[...new Set(skip.map(x => x.skip))].map(qbEsc).join(', ')}` : '') + '</span>', () => qbAiDiffRun(groups));
 }
 async function qbAiDiffRun(groups) {
-  const st = QB_AI.run = { stop: false, levels: {}, items: {}, last: 0 };
+  // sheet: 판정을 시작한 시트. 결과는 이 시트에만 넣습니다(도중에 다른 시트를 열어도 섞이지 않게).
+  const st = QB_AI.run = { stop: false, levels: {}, items: {}, last: 0, sheet: QB.sheet ? QB.sheet.name : '', logs: [], prog: '', done: 0, total: 0 };
   qbOpenModal(`
     <div class="qb-modal-head"><b>🎯 AI 난이도 판정 중</b><button type="button" class="qb-x" data-qb="close-modal" aria-label="닫기">×</button></div>
     <div class="qb-modal-body"><div id="qbAiProg" class="qb-muted">준비 중…</div><div class="qb-ai-log" id="qbAiLog"></div>
-      <div class="qb-muted" style="margin-top:6px">창을 닫아도 판정은 계속되고, 끝나면 결과를 알려 드립니다.</div></div>
+      <div class="qb-muted" style="margin-top:6px">창을 닫아도 판정은 계속됩니다. 왼쪽 아래 🎯 표시로 진행을 보고, 다른 메뉴·시트로 가도 됩니다. 결과는 이 시트에만 넣습니다.</div></div>
     <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="ai-stop">중지 (지금까지 것만 넣기)</button></div>`);
-  st.log = s => { const el = document.getElementById('qbAiLog'); if (el) { el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; } };
-  const prog = s => { const el = document.getElementById('qbAiProg'); if (el) el.textContent = s; };
+  st.log = s => { st.logs.push(s); if (st.logs.length > 200) st.logs.shift(); const el = document.getElementById('qbAiLog'); if (el) { el.textContent += s + '\n'; el.scrollTop = el.scrollHeight; } qbAiChip(); };
+  const prog = s => { st.prog = s; const el = document.getElementById('qbAiProg'); if (el) el.textContent = s; qbAiChip(); };
   let err = null, done = 0, total = 0;
   const plan = [];
   Object.keys(groups).sort().forEach(gk => {
@@ -4264,7 +4267,8 @@ async function qbAiDiffRun(groups) {
     list.forEach(it => { st.items[it.key] = it; });
     for (let r = 0; r < runs; r++) for (let b = 0; b < list.length; b += QB_AI.BATCH) plan.push({ g: Number(g), grp, r, runs, chunk: list.slice(b, b + QB_AI.BATCH) });
   });
-  total = plan.length;
+  total = st.total = plan.length;
+  qbAiChip();
   try {
     for (const p of plan) {
       if (st.stop) break;
@@ -4276,18 +4280,106 @@ async function qbAiDiffRun(groups) {
       p.chunk.forEach((it, i) => { if (got[i + 1]) (st.levels[it.key] = st.levels[it.key] || []).push(got[i + 1]); });
       const miss = p.chunk.length - p.chunk.filter((_, i) => got[i + 1]).length;
       if (miss) st.log(`  ${miss}문항 응답 빠짐 (다음에 다시 판정하면 채워짐)`);
-      done++;
+      done++; st.done = done; qbAiChip();
     }
   } catch (e) { if (e.message !== 'STOP') err = e; }
   QB_AI.run = null;
-  qbAiApply(st, err, done, total);
+  qbAiFinish(st, err, done, total);
 }
+// 끝났을 때: 그 시트를 보고 있으면 바로 넣고, 다른 시트에 있으면 그 시트를 열 때 넣습니다.
+function qbAiFinish(st, err, done, total) {
+  if (QB.sheet && QB.sheet.name === st.sheet) { qbAiChip(); qbAiApply(st, err, done, total); return; }
+  QB_AI.pending[st.sheet] = { st, err, done, total };
+  qbAiChip();
+  if (document.getElementById('qbAiLog')) qbCloseModal();
+  showToast(`'${st.sheet}' 시트 AI 난이도 판정이 끝났습니다. 그 시트를 열면 난이도를 넣어 드립니다.`, 'success');
+}
+function qbAiApplyPending(name) {
+  const p = QB_AI.pending[name];
+  if (!p) return;
+  delete QB_AI.pending[name];
+  qbAiChip();
+  qbAiApply(p.st, p.err, p.done, p.total);
+}
+/* 기다리기: 사이트 탭이 뒤로 가 있으면 브라우저가 setTimeout을 늦추므로(최대 1분에 한 번) 작은 Worker의 타이머를 씁니다. */
+let QB_AI_TIMER = null;
+function qbAiSleep(ms, st) {
+  return new Promise(res => {
+    let fired = false;
+    const fin = () => { if (fired) return; fired = true; res(); };
+    st.wake = fin;
+    try {
+      if (!QB_AI_TIMER) {
+        const src = 'onmessage=function(e){setTimeout(function(){postMessage(e.data.id)},e.data.ms)}';
+        QB_AI_TIMER = { w: new Worker(URL.createObjectURL(new Blob([src], { type: 'text/javascript' }))), seq: 0, wait: {} };
+        QB_AI_TIMER.w.onmessage = e => { const f = QB_AI_TIMER.wait[e.data]; delete QB_AI_TIMER.wait[e.data]; if (f) f(); };
+      }
+      const id = ++QB_AI_TIMER.seq;
+      QB_AI_TIMER.wait[id] = fin;
+      QB_AI_TIMER.w.postMessage({ id, ms });
+    } catch (e) { setTimeout(fin, ms); }
+  });
+}
+/* 화면 구석 진행 표시(어느 메뉴에서나 보임). 누르면 진행 기록·[중지]가 펼쳐집니다.
+ * 다른 시트에서 끝나 기다리는 결과가 있으면 [시트 열기]를 보여 줍니다. */
+function qbAiChip() {
+  let el = document.getElementById('qbAiChip');
+  const st = QB_AI.run;
+  const waitName = Object.keys(QB_AI.pending)[0];
+  if (!st && !waitName) { if (el) el.remove(); return; }
+  if (!el) {
+    el = document.createElement('div');
+    el.id = 'qbAiChip';
+    el.style.cssText = 'position:fixed;left:16px;bottom:16px;z-index:9000;width:min(360px,calc(100vw - 32px));background:#1f2937;color:#fff;border-radius:12px;box-shadow:0 6px 20px rgba(0,0,0,.25);font-size:13px;line-height:1.4;';
+    el.addEventListener('click', e => {
+      const b = e.target.closest('[data-aichip]'); if (!b) return;
+      const a = b.dataset.aichip;
+      if (a === 'toggle') { el.classList.toggle('open'); qbAiChip(); }
+      else if (a === 'stop') qbAiStop();
+      else if (a === 'open') {
+        const page = document.getElementById('qbankPage');
+        if (page && page.offsetParent === null && typeof showPanel === 'function') { try { showPanel('qbankPage'); } catch (x) {} }
+        qbOpenSheet(b.dataset.sheet);
+      }
+    });
+    document.body.appendChild(el);
+  }
+  const open = el.classList.contains('open');
+  const bar = 'display:flex;align-items:center;gap:8px;padding:9px 12px;';
+  const btn = 'border:0;border-radius:6px;padding:5px 10px;font-weight:700;font-size:12px;cursor:pointer;width:auto;height:auto;margin:0;flex:none;';
+  if (st) {
+    el.innerHTML = `<div data-aichip="toggle" style="${bar}cursor:pointer"><span>🎯</span><b style="white-space:nowrap">AI 난이도 ${st.done}/${st.total || '?'}</b>` +
+      `<span style="opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0">${qbEsc(st.sheet)}</span><span style="margin-left:auto;opacity:.7">${open ? '▾' : '▸'}</span></div>` +
+      (open ? `<div style="padding:0 12px 10px"><div style="opacity:.85;margin-bottom:6px">${qbEsc(st.prog || '준비 중…')}</div>` +
+        `<pre style="margin:0;max-height:160px;overflow:auto;background:#111827;border-radius:8px;padding:8px;font-size:11.5px;white-space:pre-wrap;color:#d1d5db">${qbEsc(st.logs.slice(-40).join('\n'))}</pre>` +
+        `<div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;gap:8px"><span style="opacity:.7;font-size:11.5px">다른 메뉴·시트로 가도 계속됩니다. 사이트 탭만 닫지 마세요.</span>` +
+        `<button type="button" data-aichip="stop" style="${btn}background:#dc2626;color:#fff">${st.stop ? '멈추는 중…' : '중지'}</button></div></div>` : '');
+    const pre = el.querySelector('pre'); if (pre) pre.scrollTop = pre.scrollHeight;
+  } else {
+    el.classList.remove('open');
+    el.innerHTML = `<div style="${bar}"><span>✅</span><span style="min-width:0"><b>${qbEsc(waitName)}</b> 판정 끝<br><span style="opacity:.75;font-size:12px">그 시트를 열면 난이도를 넣어 드립니다.</span></span>` +
+      `<button type="button" data-aichip="open" data-sheet="${qbAttr(waitName)}" style="${btn}background:#7c3aed;color:#fff;margin-left:auto">시트 열기</button></div>`;
+  }
+}
+// 판정 중에 사이트 탭을 닫으려 하면 한 번 묻습니다.
+window.addEventListener('beforeunload', e => { if (QB_AI.run) { e.preventDefault(); e.returnValue = ''; } });
 // 판정 결과 → 표 난이도 칸 (보정값·고3 최저 레벨 적용). 저장은 [모두 저장]으로.
 function qbAiApply(st, err, done, total) {
   const rows = [];
-  Object.keys(st.levels).forEach(k => {
-    const it = st.items[k], v = st.levels[k];
+  let lost = 0;
+  // 판정 도중 열 순서가 바뀌었을 수 있어 문항 ID로 지금 자리를 다시 찾습니다.
+  const findKey = (k0, it) => {
+    if (qbIsDraft(k0)) return QB.drafts.some(d => d.key === k0) ? k0 : null;
+    const idOf = c => String((QB.work[String(c.col)] || c).v[0] || '').trim();
+    if (it.id) { const m = (QB.sheet ? QB.sheet.cols : []).filter(c => idOf(c) === it.id); return m.length === 1 ? String(m[0].col) : null; }
+    const c = QB.sheet && QB.sheet.cols.find(x => x.col === Number(k0));
+    return c && !idOf(c) ? k0 : null;
+  };
+  Object.keys(st.levels).forEach(k0 => {
+    const it = st.items[k0], v = st.levels[k0];
     if (!it || !v.length) return;
+    const k = findKey(k0, it);
+    if (k == null) { lost++; return; }
     const raw = Math.floor(v.reduce((a, b) => a + b, 0) / v.length + 0.5);
     let L = raw + (QB_AI.HARD.has(it.type) ? (QB_AI.OFFSET[it.grade] || 0) : 0);
     if (it.grade === 3) L = Math.max(L, QB_AI.FLOOR3[it.type] || 0);
@@ -4306,10 +4398,10 @@ function qbAiApply(st, err, done, total) {
   const td = 'padding:3px 6px;border-bottom:1px solid #f1f5f9;';
   const tbl = rows.length ? `<div style="max-height:min(300px,45vh);overflow:auto;margin-top:8px;border:1px solid #e2e8f0;border-radius:10px;"><table style="width:100%;border-collapse:collapse;font-size:13px;text-align:center;"><thead><tr>${['문항', '유형', '기존', 'AI', '넣은 값'].map(t => `<th style="${th}">${t}</th>`).join('')}</tr></thead><tbody>` +
     rows.map(x => { const o = Number(x.it.old); const c = o && x.L > o ? 'color:#b91c1c;' : o && x.L < o ? 'color:#1d4ed8;' : ''; return `<tr><td style="${td}">${qbEsc(label(x.k))}</td><td style="${td}">${qbEsc(x.it.type)}</td><td style="${td}">${qbEsc(x.it.old || '–')}</td><td style="${td}">${x.raw}</td><td style="${td}${c}"><b>${x.L}</b></td></tr>`; }).join('') + '</tbody></table></div>' : '';
-  const left = Object.keys(st.items).length - rows.length;
+  const left = Object.keys(st.items).length - rows.length - lost;
   if (document.getElementById('qbAiLog')) qbCloseModal();
   showCustomAlert(`<b>${rows.length}문항에 난이도를 넣었습니다.</b> ${rows.length ? '[모두 저장]을 눌러야 시트에 들어갑니다.' : ''}<br>` +
-    `<span style="font-size:13px;color:#64748b;">요청 ${done}/${total}번 완료${left ? ` · 못 넣은 문항 ${left}개(다시 판정하면 빈 칸만 이어서)` : ''} · 어려운 유형은 보정값(고1 +${QB_AI.OFFSET[1]}, 고2 +${QB_AI.OFFSET[2]}, 고3 +${QB_AI.OFFSET[3]}) 적용</span>` +
+    `<span style="font-size:13px;color:#64748b;">요청 ${done}/${total}번 완료${left ? ` · 못 넣은 문항 ${left}개(다시 판정하면 빈 칸만 이어서)` : ''}${lost ? ` · 판정 중에 지워지거나 ID가 바뀌어 못 찾은 문항 ${lost}개` : ''} · 어려운 유형은 보정값(고1 +${QB_AI.OFFSET[1]}, 고2 +${QB_AI.OFFSET[2]}, 고3 +${QB_AI.OFFSET[3]}) 적용</span>` +
     (err ? `<br><span style="color:#b91c1c">${qbEsc(err.message)}</span>` : '') + tbl);
 }
 function qbAiStop() {
@@ -4319,6 +4411,7 @@ function qbAiStop() {
   if (st.ctl) try { st.ctl.abort(); } catch (e) {}
   if (st.wake) st.wake();
   const el = document.getElementById('qbAiProg'); if (el) el.textContent = '멈추는 중…';
+  qbAiChip();
 }
 
 /* ---------- 분류 시트 → 시험 시트로 옮기기 ---------- */
