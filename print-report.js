@@ -14,13 +14,20 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
   const isWeekly = !!(opts && opts.weekly);
   // 문항 위 작은 줄(출처 · Lv). 주간평가지는 학부모가 보므로 출처를 숨깁니다.
   const idLine = (displayId, q) => isWeekly ? '' : `<div class="exam-q-id"><span>${escapeHTML(displayId)}</span><span style="font-weight: bold;">${q.difficulty ? `Lv. ${q.difficulty}` : ''}</span></div>`;
+  // buildOnly: 화면에 그리지 않고 시험지 HTML·스타일만 돌려줍니다(출제 전 쪽 미리보기 k2PlanPreview가 씀).
+  const buildOnly = !!(opts && opts.buildOnly);
   const printZone = document.getElementById('printSection');
-  printZone.style.cssText = "display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#fff; z-index:9999; overflow-y:auto;";
-  printZone.innerHTML = '';
+  if (!buildOnly) {
+    printZone.style.cssText = "display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#fff; z-index:9999; overflow-y:auto;";
+    printZone.innerHTML = '';
+  }
 
+  // 오답만 출력: 고친 문항(틀렸다가 고쳐서 맞힌 문항) 빼기 체크 (opts.fixedToggle = { count, on, onChange(bool) })
+  const ft = opts && opts.fixedToggle;
+  const fixedBoxHTML = ft ? `<label style="display:inline-flex; align-items:center; gap:6px; margin-left:16px; font-size:14px; font-weight:bold; cursor:pointer; background:#4b5563; padding:5px 10px; border-radius:6px;"><input type="checkbox" class="k2-skip-fixed" ${ft.on ? 'checked' : ''} style="width:16px; height:16px; margin:0;"> 고친 문항 빼기 <span style="font-weight:normal; opacity:.85;">(${ft.count}개)</span></label>` : '';
   const controlsHTML = `
     <div class="print-controls no-print" style="position: fixed; top: 0; left: 0; right: 0; background: #374151; color: white; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 10000; box-shadow: 0 2px 10px rgba(0,0,0,0.2);">
-      <div style="font-size: 16px; font-weight: bold;">🖥️ 리포트 미리보기</div>
+      <div style="font-size: 16px; font-weight: bold; display:flex; align-items:center;">🖥️ 리포트 미리보기${fixedBoxHTML}</div>
       <div style="display:flex; gap:10px;">
         <button id="btnPrintAnswers" style="background: #059669; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px; white-space: nowrap;">📑 정답지 보기</button>
         <button id="btnPrintAction" disabled style="background: #9ca3af; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: not-allowed; font-weight: bold; font-size: 14px; white-space: nowrap;">⏳ 이미지 대기중...</button>
@@ -102,11 +109,11 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
     groups.get(key).items.push({ q, idx: idx + 1 });
   });
 
-  let qNum = 0;
+  let qNum = 0, gNo = 0;   // gNo: 묶음(지문 세트) 순번 → data-g (쪽 미리보기가 문항 목록과 맞춰 봄)
   // 오답만 다시 출력할 때: 원래 과제의 문항 번호(q._printNum)를 그대로 사용합니다. 없으면 1번부터 차례대로.
   const numOf = (q, fallback) => (q && q._printNum) ? q._printNum : fallback;
       groups.forEach((group) => {
-        bodyHTML += `<div class="exam-q-block">`;
+        bodyHTML += `<div class="exam-q-block" data-g="${gNo++}">`;
         
         const p1 = group.passage[0] ? sanitizeInlineHTML(group.passage[0]) : '';
         const p2 = group.passage[1] ? sanitizeInlineHTML(group.passage[1]) : '';
@@ -299,7 +306,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
     </div>
   `;
 
-  printZone.innerHTML = controlsHTML + pageLayoutHTML;
+  if (!buildOnly) printZone.innerHTML = controlsHTML + pageLayoutHTML;
 
   const printStyle = document.createElement('style');
   printStyle.innerHTML = `
@@ -606,7 +613,9 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
     @media screen { #printSection .exam-page + .exam-page { border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 10px; } }
     #printSection .k2-mode .exam-q-id { margin-bottom: 3px !important; }
   `;
+  if (buildOnly) return { html: pageLayoutHTML, css: printStyle.innerHTML };
   printZone.appendChild(printStyle);
+  if (ft) { const cb = printZone.querySelector('.k2-skip-fixed'); if (cb) cb.addEventListener('change', () => ft.onChange(cb.checked)); }
 
   // 정답지 및 이미지 처리 로직 (기존과 동일)
   const answerBtn = document.getElementById('btnPrintAnswers');
@@ -624,6 +633,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
               printBtn.style.cursor = 'pointer';
               printBtn.innerHTML = '🖨️ 인쇄하기';
               printBtn.onclick = () => { setTimeout(() => { window.print(); }, 500); };
+              if (opts && opts.autoPrint) setTimeout(() => { window.print(); }, 600);   // 쪽 미리보기에서 [배부하고 인쇄]로 온 경우
           }
       };
       if (totalImages === 0) checkAllLoaded();
@@ -693,11 +703,13 @@ function _k2MediaMatchesPrint(text) {
   }
   return any;
 }
-function _k2EmulatePrintMedia() {
+function _k2EmulatePrintMedia(doc) {
+  doc = doc || document;
+  const MEDIA = (doc.defaultView && doc.defaultView.CSSRule ? doc.defaultView.CSSRule : CSSRule).MEDIA_RULE;
   const undo = [];
   const walk = (rules) => {
     Array.from(rules || []).forEach(r => {
-      if (r.type === CSSRule.MEDIA_RULE) {
+      if (r.type === MEDIA) {
         const orig = r.media.mediaText;
         const want = _k2MediaMatchesPrint(orig);
         if (want !== null) {
@@ -709,7 +721,7 @@ function _k2EmulatePrintMedia() {
       }
     });
   };
-  Array.from(document.styleSheets).forEach(sh => {
+  Array.from(doc.styleSheets).forEach(sh => {
     const mt = sh.media && sh.media.mediaText;
     if (mt) {
       const want = _k2MediaMatchesPrint(mt);
@@ -756,8 +768,11 @@ function _k2KeepTogether(cols) {
     }
   });
 }
-function k2PaginateExam(printZone) {
+function k2PaginateExam(printZone, o) {
   let restoreMedia = null;
+  // o.keepMedia: 쪽 미리보기 창(iframe)처럼 인쇄 모양을 계속 보여 줄 때 — 인쇄 흉내를 되돌리지 않습니다.
+  const doc = (printZone && printZone.ownerDocument) || document;
+  const keep = !!(o && o.keepMedia);
   try {
     const wrap = printZone && printZone.querySelector('.exam-body-wrap');
     if (!wrap) return;
@@ -773,7 +788,8 @@ function k2PaginateExam(printZone) {
     const sp = spacer ? (spacer.style.getPropertyValue('--sp') || '0mm') : '0mm';
 
     // 인쇄용 스타일을 잠깐 화면에 적용 (같은 동기 실행 안에서 지우므로 화면에는 보이지 않습니다)
-    restoreMedia = _k2EmulatePrintMedia();
+    restoreMedia = _k2EmulatePrintMedia(doc);
+    if (keep) restoreMedia = () => {};
     wrap.classList.add('k2-paged', 'k2-measuring');
 
     // 기존 쪽/단 비우기
@@ -782,10 +798,10 @@ function k2PaginateExam(printZone) {
     const pages = [];
     let page = null, cols = null;
     const newPage = () => {
-      page = document.createElement('div');
+      page = doc.createElement('div');
       page.className = 'exam-page' + (pages.length === 0 ? ' first' : '');
       if (pages.length === 0) page.style.setProperty('--sp', sp);
-      cols = document.createElement('div');
+      cols = doc.createElement('div');
       cols.className = 'exam-columns';
       page.appendChild(cols);
       wrap.appendChild(page);
@@ -796,7 +812,7 @@ function k2PaginateExam(printZone) {
     if (cols.clientWidth < 50) { // 화면에 그릴 수 없는 상태 → 쪽 나누기를 하지 않고 원래 흐름으로
       wrap.classList.remove('k2-paged', 'k2-measuring');
       pages.forEach(p => p.remove());
-      const c = document.createElement('div'); c.className = 'exam-columns';
+      const c = doc.createElement('div'); c.className = 'exam-columns';
       blocks.forEach(b => c.appendChild(b)); wrap.appendChild(c);
       restoreMedia();
       return;
@@ -805,7 +821,7 @@ function k2PaginateExam(printZone) {
     {
       const colH = cols.clientHeight;
       const colW = (cols.clientWidth - 30) / 2; // 단 너비 (단 간격 8mm ≈ 30px)
-      const probe = document.createElement('div');
+      const probe = doc.createElement('div');
       probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + colW + 'px;';
       wrap.appendChild(probe);
       blocks.forEach(b => {
@@ -1456,3 +1472,370 @@ function downloadReportImage(title, studentName, btnEl) {
         btn.disabled = false;
     });
 }
+
+/* ===================== 출제 전 쪽 미리보기 (아직 배부 전) =====================
+ * [출제]를 누르면 과제를 바로 만들지 않고 이 화면을 먼저 띄웁니다.
+ *  - 왼쪽: 실제 인쇄 모양(2단·쪽 나누기)을 iframe 안에 그립니다. 인쇄 흉내(_k2EmulatePrintMedia)를 그 창에만 켜 둡니다.
+ *  - 오른쪽: 쪽별 문항 목록. 끌어서 / ▲▼로 순서를 바꾸면 쪽을 다시 나눕니다. 지문 세트는 한 덩어리로 움직입니다.
+ *  - 빈 단(다음 묶음이 남은 자리에 안 들어가 쪽 끝이 비는 곳)을 노란 빗금으로 표시하고,
+ *    🪄 빈칸 채우기는 뒤쪽의 짧은 단독 문항을 그 자리로 당겨 옵니다(실제로 다시 나눠 보고 줄어들 때만 적용).
+ *  - [배부하고 인쇄]를 누르면 그때 보이는 순서로 h.onConfirm(qids, done)을 부릅니다. 번호·OMR은 이 순서를 따릅니다.
+ * info: { title, name, rule: 'mix' | 'cart' }  h: { onConfirm(qids, done(err)), onCancel() } */
+function k2PlanPreview(qs, info, h) {
+  info = info || {}; h = h || {};
+  const zone = document.getElementById('printSection');
+  zone.style.cssText = 'display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#e5e7eb; z-index:9999; overflow:hidden;';
+  const esc = (s) => escapeHTML(s == null ? '' : String(s));
+  // 묶음(지문 세트) 단위로 나눔 — 인쇄 화면과 같은 규칙(groupHash)
+  const groups = [], gi = new Map();
+  qs.forEach((q, i) => {
+    const k = q.groupHash ? 'G:' + q.groupHash : 'Q:' + (q.qid || i);
+    if (!gi.has(k)) { gi.set(k, groups.length); groups.push({ key: k, qs: [] }); }
+    groups[gi.get(k)].qs.push(q);
+  });
+  const S = { groups, pulled: new Set(), first: {}, pages: [], gh: {}, busy: false, seq: 0, sel: null, zoom: 1 };
+  const total = qs.length;
+
+  zone.innerHTML = `
+  <style>
+    #printSection .pp-bar { display:flex; align-items:center; gap:10px; height:54px; padding:0 18px; background:#374151; color:#fff; font-family:'Malgun Gothic',sans-serif; box-sizing:border-box; }
+    #printSection .pp-h { font-size:16px; white-space:nowrap; }
+    #printSection .pp-pill { background:#fbbf24; color:#78350f; font-size:11.5px; font-weight:700; padding:2px 8px; border-radius:99px; white-space:nowrap; }
+    #printSection .pp-sub { font-size:12.5px; color:#cbd5e1; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+    #printSection .pp-sp { flex:1; }
+    #printSection .pp-lb { font-size:12.5px; color:#cbd5e1; white-space:nowrap; }
+    #printSection .pp-lb select { font-family:inherit; font-size:13px; padding:5px 6px; border-radius:6px; border:0; margin-left:4px; width:auto; height:auto; }
+    #printSection .pp-b { border:0; border-radius:6px; padding:8px 14px; font-weight:700; font-size:13.5px; color:#fff; white-space:nowrap; cursor:pointer; width:auto; height:auto; margin:0; }
+    #printSection .pp-b:disabled { opacity:.55; cursor:wait; }
+    #printSection .pp-b.magic { background:#7c3aed; } #printSection .pp-b.blue { background:#0a7bb0; } #printSection .pp-b.red { background:#dc2626; }
+    #printSection .pp-main { display:grid; grid-template-columns:minmax(0,1fr) 340px; height:calc(100% - 54px); }
+    #printSection .pp-pv { position:relative; min-width:0; }
+    #printSection .pp-pv iframe { width:100%; height:100%; border:0; display:block; background:#e5e7eb; }
+    #printSection .pp-wait { position:absolute; top:12px; left:50%; transform:translateX(-50%); background:#1f2937; color:#fff; font-size:13px; padding:7px 14px; border-radius:8px; display:none; font-family:'Malgun Gothic',sans-serif; }
+    #printSection .pp-pv.busy .pp-wait { display:block; }
+    #printSection .pp-side { background:#fff; border-left:1px solid #d1d5db; display:flex; flex-direction:column; min-height:0; font-family:'Malgun Gothic',sans-serif; color:#1f2937; }
+    #printSection .pp-sh { padding:12px 14px 10px; border-bottom:1px solid #e5e7eb; font-size:14.5px; }
+    #printSection .pp-sh span { font-size:11.5px; color:#64748b; }
+    #printSection .pp-sum { font-size:12px; color:#64748b; margin-top:3px; }
+    #printSection .pp-sum .warn { color:#b45309; font-weight:700; } #printSection .pp-sum .ok { color:#047857; font-weight:700; }
+    #printSection .pp-list { flex:1; overflow:auto; padding:4px 10px 14px; }
+    #printSection .pp-ph { display:flex; align-items:center; gap:6px; margin:12px 2px 5px; font-size:11.5px; font-weight:700; color:#475569; }
+    #printSection .pp-ph::after { content:''; flex:1; border-top:1px solid #e5e7eb; }
+    #printSection .pp-row { display:flex; align-items:center; gap:7px; padding:7px 8px; margin:3px 0; border:1px solid #e5e7eb; border-radius:8px; background:#fff; font-size:12.5px; cursor:grab; user-select:none; }
+    #printSection .pp-row:hover, #printSection .pp-row.hl { border-color:#0a7bb0; background:#f0f9ff; }
+    #printSection .pp-row.drag { opacity:.4; }
+    #printSection .pp-row.pulled { border-color:#c4b5fd; background:#f5f3ff; }
+    #printSection .pp-row.set { flex-wrap:wrap; background:#f8fbfd; border-color:#bcd6e4; }
+    #printSection .pp-hdl { color:#94a3b8; letter-spacing:-2px; }
+    #printSection .pp-no { min-width:38px; font-weight:800; color:#005c82; }
+    #printSection .pp-mid { flex:1; min-width:0; }
+    #printSection .pp-ty { font-weight:700; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #printSection .pp-src { font-size:10.5px; color:#94a3b8; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    #printSection .pp-lv { font-size:10.5px; color:#64748b; white-space:nowrap; }
+    #printSection .pp-tag { font-size:10px; background:#ede9fe; color:#5b21b6; border-radius:99px; padding:1px 6px; font-weight:700; white-space:nowrap; }
+    #printSection .pp-ud { display:flex; flex-direction:column; gap:1px; }
+    #printSection .pp-ud button { border:0; background:#f1f5f9; color:#475569; font-size:9px; line-height:1; padding:2px 5px; border-radius:3px; cursor:pointer; width:auto; height:auto; margin:0; min-width:0; }
+    #printSection .pp-subs { flex-basis:100%; margin:3px 0 0 52px; font-size:11px; color:#64748b; line-height:1.5; }
+    #printSection .pp-line { height:3px; background:#0a7bb0; border-radius:2px; margin:-1px 0; }
+    #printSection .pp-bw { margin:4px 0 2px; padding:7px 9px; border-radius:8px; background:#fffbeb; border:1px dashed #f59e0b; font-size:11.5px; color:#92400e; line-height:1.5; }
+    #printSection .pp-bw button { display:block; margin-top:5px; border:0; background:#7c3aed; color:#fff; border-radius:5px; padding:4px 9px; font-size:11px; font-weight:700; cursor:pointer; width:auto; height:auto; }
+    #printSection .pp-sf { border-top:1px solid #e5e7eb; padding:10px 14px; font-size:11.5px; color:#64748b; line-height:1.6; background:#f8fafc; }
+    #printSection .pp-toast { position:absolute; left:50%; bottom:22px; transform:translateX(-50%); background:#1f2937; color:#fff; padding:9px 16px; border-radius:8px; font-size:13px; opacity:0; transition:opacity .2s; pointer-events:none; font-family:'Malgun Gothic',sans-serif; z-index:5; }
+    #printSection .pp-toast.on { opacity:1; }
+  </style>
+  <div class="pp-bar">
+    <b class="pp-h">📄 쪽 미리보기</b><span class="pp-pill">아직 배부 전</span>
+    <span class="pp-sub">${esc(String(info.name || ''))} · ${esc(String(info.title || '').replace(/<[^>]*>/g, ''))} · ${total}문항</span>
+    <span class="pp-sp"></span>
+    <label class="pp-lb">순서<select data-pp="rule">
+      <option value="">지금 순서</option><option value="mix">섞기 (지문 세트 단위)</option><option value="number">번호순</option><option value="type">유형별</option><option value="diff">쉬운 것부터</option>
+    </select></label>
+    <button type="button" class="pp-b magic" data-pp="fill">🪄 빈칸 채우기</button>
+    <button type="button" class="pp-b blue" data-pp="go">✅ 배부하고 인쇄</button>
+    <button type="button" class="pp-b red" data-pp="close">닫기</button>
+  </div>
+  <div class="pp-main">
+    <div class="pp-pv"><iframe title="쪽 미리보기"></iframe><div class="pp-wait">쪽을 나누는 중…</div><div class="pp-toast"></div></div>
+    <div class="pp-side">
+      <div class="pp-sh"><b>문항 순서</b> <span>끌어서 옮기기 · ▲▼</span><div class="pp-sum"></div></div>
+      <div class="pp-list"></div>
+      <div class="pp-sf">번호는 <b>[배부하고 인쇄]</b>를 누를 때 이 순서로 정해지고, 학생 OMR도 같은 번호가 됩니다.<br>[닫기]를 누르면 배부하지 않고 바구니로 돌아갑니다.</div>
+    </div>
+  </div>`;
+  const $q = (s) => zone.querySelector(s);
+  const frame = $q('.pp-pv iframe'), pv = $q('.pp-pv'), list = $q('.pp-list');
+  // 사이트의 스타일(글꼴 포함)을 모두 그대로 넣어야 실제 인쇄와 같은 높이로 쪽이 나뉩니다.
+  const headCss = () => Array.from(document.querySelectorAll('link[rel="stylesheet"], style'))
+    .filter(el => !zone.contains(el)).map(el => el.tagName === 'LINK' ? '<link rel="stylesheet" href="' + esc(el.href) + '">' : el.outerHTML).join('');
+  const PV_CSS = `
+    html, body { margin:0 !important; background:#e5e7eb !important; }
+    #printSection { position:static !important; display:block !important; background:transparent !important; }
+    #printSection .print-running-header, #printSection .print-running-footer { display:none !important; }
+    #printSection .k2-mode { position:relative !important; }
+    #printSection .exam-body-wrap.k2-paged { display:flex !important; flex-wrap:wrap; gap:24mm 22mm; padding:14mm !important; align-items:flex-start; width:auto !important; box-sizing:border-box !important; }
+    #printSection .exam-header { top:14mm !important; left:14mm !important; right:auto !important; width:190mm !important; }
+    #printSection .exam-page { flex:none; background:#fff; box-shadow:0 0 0 10mm #fff, 0 0 0 calc(10mm + 1px) #cbd5e1; counter-increment:pp; }
+    #printSection .exam-page::before { content:counter(pp) '쪽'; position:absolute; top:-8.5mm; left:-8mm; font:700 12px 'Malgun Gothic',sans-serif; color:#64748b; }
+    #printSection .pp-run { position:absolute; top:3mm; left:0; right:0; text-align:center; font:700 10pt 'Malgun Gothic',sans-serif; color:#6b7280; border-bottom:1px solid #ccc; padding-bottom:2mm; }
+    #printSection .pp-blank { position:absolute; z-index:3; pointer-events:none; border:2px dashed #f59e0b; border-radius:4px; box-sizing:border-box; background:repeating-linear-gradient(-45deg, rgba(255,251,235,.92), rgba(255,251,235,.92) 8px, rgba(254,243,199,.92) 8px, rgba(254,243,199,.92) 16px); display:flex; align-items:center; justify-content:center; text-align:center; font:700 15px/1.6 'Malgun Gothic',sans-serif; color:#92400e; }
+    #printSection .pp-blank small { display:block; font-weight:400; font-size:13px; }
+    #printSection .exam-q-block { cursor:pointer; }
+    #printSection .pp-hl { outline:3px solid #0a7bb0; outline-offset:3px; border-radius:2px; }
+    #printSection .exam-q-block.pp-pulled { background:#f5f3ff; box-shadow:0 0 0 2mm #f5f3ff; }
+  `;
+  const toast = (t) => { const e = $q('.pp-toast'); e.textContent = t; e.classList.add('on'); clearTimeout(toast._t); toast._t = setTimeout(() => e.classList.remove('on'), 2200); };
+  const flat = () => S.groups.flatMap(g => g.qs);
+  const nums = () => { const m = []; let n = 0; S.groups.forEach(g => { m.push(g.qs.length > 1 ? (n + 1) + '~' + (n + g.qs.length) : String(n + 1)); n += g.qs.length; }); return m; };
+  const meta = (q) => {
+    const row = (typeof INVENTORY_DATA !== 'undefined' && Array.isArray(INVENTORY_DATA)) ? INVENTORY_DATA.find(r => r.qid === q.qid) : null;
+    return { type: q.type || (row && row.type) || '', src: q.source || (row && [row.grade, row.year, row.month].filter(Boolean).join(' ')) || q.extId || '',
+             lv: Number(q.difficulty || (row && row.difficulty)) || 0, num: (row && row.number) || q.extId || q.qid || '' };
+  };
+  const setBusy = (b) => { S.busy = b; pv.classList.toggle('busy', b); zone.querySelectorAll('[data-pp="fill"], [data-pp="go"], [data-pp="rule"]').forEach(x => { x.disabled = b; }); };
+
+  // 쪽 그리기: iframe에 인쇄 모양을 그리고, 나누고, 잽니다.
+  async function draw() {
+    const my = ++S.seq;
+    setBusy(true);
+    try {
+      const built = renderQuestionsForPrint(flat(), info.title, null, info.name, null, { buildOnly: true });
+      const doc = frame.contentDocument;
+      const oldY = doc && doc.scrollingElement ? doc.scrollingElement.scrollTop : 0;
+      doc.open();
+      doc.write('<!DOCTYPE html><html><head><meta charset="utf-8"><base href="' + esc(location.href) + '">' +
+        headCss() +
+        '<style>' + built.css + '</style><style>' + PV_CSS + '</style></head><body><div id="printSection">' + built.html + '</div></body></html>');
+      doc.close();
+      // 스타일·그림이 뜰 때까지 (최대 4초)
+      const t0 = Date.now();
+      while (Date.now() - t0 < 4000) {
+        const cssOk = Array.from(doc.querySelectorAll('link[rel="stylesheet"]')).every(l => !!l.sheet);
+        const imgsOk = Array.from(doc.images).every(im => im.complete);
+        if (cssOk && imgsOk) break;
+        await new Promise(r => setTimeout(r, 60));
+      }
+      try { if (doc.fonts && doc.fonts.ready) await Promise.race([doc.fonts.ready, new Promise(r => setTimeout(r, 2500))]); } catch (e) {}
+      if (my !== S.seq) return;
+      const z = doc.getElementById('printSection');
+      k2PaginateExam(z, { keepMedia: true });
+      measure(doc);
+      decorate(doc);
+      fitZoom(doc);
+      bindFrame(doc);
+      renderList();
+      if (doc.scrollingElement) doc.scrollingElement.scrollTop = oldY;
+    } catch (e) {
+      console.warn('쪽 미리보기 실패', e);
+      toast('쪽 미리보기를 그리지 못했습니다. 그래도 배부·인쇄는 할 수 있어요.');
+    } finally {
+      if (my === S.seq) setBusy(false);
+    }
+  }
+  // 묶음별 첫 쪽, 쪽마다 끝에 남는 빈자리(빈 단), 묶음 높이
+  function measure(doc) {
+    const pages = Array.from(doc.querySelectorAll('#printSection .exam-page'));
+    S.first = {}; S.pages = [];
+    pages.forEach((pg, pi) => {
+      const cols = pg.querySelector(':scope > .exam-columns');
+      const cr = cols.getBoundingClientRect(), half = cr.width / 2;
+      const bot = [cr.top, cr.top];
+      cols.querySelectorAll(K2_UNIT_SEL).forEach(u => {
+        Array.from(u.getClientRects()).forEach(r => { if (r.height < 1) return; const c = (r.left - cr.left) < half ? 0 : 1; if (r.bottom > bot[c]) bot[c] = r.bottom; });
+        const b = u.closest('[data-g]'); if (b) { const g = Number(b.dataset.g); if (!(g in S.first)) S.first[g] = pi; }
+      });
+      const info2 = { el: pg, cols, blank: 0 };
+      if (pi < pages.length - 1 && !pg.classList.contains('oversize')) {
+        const rightUsed = bot[1] > cr.top + 1;
+        const free = rightUsed ? (cr.bottom - bot[1]) : (cr.bottom - bot[0]) + cr.height;
+        if (free / cr.height >= 0.2) Object.assign(info2, { blank: free, pct: free / cr.height, rightUsed, from: rightUsed ? bot[1] : cr.top, colH: cr.height, cr });
+      }
+      S.pages.push(info2);
+    });
+    // 묶음 높이 (한 단 너비에서)
+    const wrap = doc.querySelector('#printSection .exam-body-wrap');
+    if (wrap && wrap._k2Pristine && S.pages[0]) {
+      const cr = S.pages[0].cols.getBoundingClientRect();
+      const probe = doc.createElement('div');
+      probe.style.cssText = 'position:absolute;left:-9999px;top:0;width:' + ((cr.width - 30) / 2) + 'px;';
+      wrap.appendChild(probe);
+      S.gh = {};
+      wrap._k2Pristine.forEach(b => { const c = b.cloneNode(true); probe.appendChild(c); S.gh[Number(b.dataset.g)] = c.offsetHeight + 12; probe.removeChild(c); });
+      probe.remove();
+    }
+  }
+  function decorate(doc) {
+    const title = String(info.title || '').replace(/<[^>]*>/g, '');
+    S.pages.forEach((p, pi) => {
+      if (pi > 0) { const r = doc.createElement('div'); r.className = 'pp-run'; r.textContent = title; p.el.appendChild(r); }
+      if (!p.blank) return;
+      const pr = p.el.getBoundingClientRect(), cr = p.cr, colW = (cr.width - 30) / 2;
+      const d = doc.createElement('div'); d.className = 'pp-blank';
+      d.style.left = (cr.left - pr.left + colW + 30) + 'px';
+      d.style.width = colW + 'px';
+      d.style.top = (p.from - pr.top + (p.rightUsed ? 6 : 0)) + 'px';
+      d.style.height = Math.max(40, cr.bottom - p.from - (p.rightUsed ? 6 : 0)) + 'px';
+      d.innerHTML = '<div>' + blankText(p) + '<small>다음 문항(세트)이<br>이 쪽에 다 안 들어가요</small></div>';
+      p.el.appendChild(d);
+    });
+    S.groups.forEach((g, i) => { if (S.pulled.has(g.key)) doc.querySelectorAll('[data-g="' + i + '"]').forEach(x => x.classList.add('pp-pulled')); });
+  }
+  function fitZoom(doc) {
+    const W = pv.clientWidth - 24;
+    const two = W / 1640, one = W / 830;
+    S.zoom = two >= 0.6 ? Math.min(1, two) : Math.min(1, one);
+    doc.documentElement.style.zoom = S.zoom;
+  }
+  function bindFrame(doc) {
+    doc.addEventListener('click', e => {
+      const b = e.target.closest && e.target.closest('[data-g]'); if (!b) return;
+      select(Number(b.dataset.g), 'list');
+    });
+  }
+  function select(i, scrollWhere) {
+    S.sel = i;
+    const doc = frame.contentDocument;
+    doc.querySelectorAll('.pp-hl').forEach(x => x.classList.remove('pp-hl'));
+    const blocks = doc.querySelectorAll('[data-g="' + i + '"]');
+    blocks.forEach(x => x.classList.add('pp-hl'));
+    list.querySelectorAll('.pp-row').forEach(r => r.classList.toggle('hl', Number(r.dataset.i) === i));
+    if (scrollWhere === 'list') { const r = list.querySelector('.pp-row[data-i="' + i + '"]'); if (r) r.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+    if (scrollWhere === 'page' && blocks[0]) blocks[0].scrollIntoView({ block: 'center', behavior: 'smooth' });
+  }
+  function renderList() {
+    const N = nums();
+    let h = '', last = -1, blanks = 0;
+    const warn = (pi) => {
+      const p = S.pages[pi]; if (!p || !p.blank) return '';
+      return '<div class="pp-bw">⚠ ' + (pi + 1) + '쪽: ' + blankText(p) + '. 다음 문항(세트)이 이 쪽에 다 안 들어가요.<button type="button" data-pp="fill">🪄 뒤 문항으로 채우기</button></div>';
+    };
+    S.groups.forEach((g, i) => {
+      const pi = S.first[i] != null ? S.first[i] : last;
+      if (pi !== last) { if (last >= 0) h += warn(last); h += '<div class="pp-ph">' + (pi + 1) + '쪽</div>'; last = pi; }
+      const m = meta(g.qs[0]), set = g.qs.length > 1;
+      const types = set ? g.qs.map(q => meta(q).type).filter(Boolean) : [];
+      h += '<div class="pp-row' + (set ? ' set' : '') + (S.pulled.has(g.key) ? ' pulled' : '') + (S.sel === i ? ' hl' : '') + '" draggable="true" data-i="' + i + '">' +
+        '<span class="pp-hdl">⋮⋮</span><span class="pp-no">' + N[i] + '</span>' +
+        '<div class="pp-mid"><div class="pp-ty">' + (set ? '📚 지문 세트' : esc(m.type || '문항')) + '</div><div class="pp-src">' + esc(m.src) + '</div></div>' +
+        (S.pulled.has(g.key) ? '<span class="pp-tag">🪄 당겨옴</span>' : '') +
+        (m.lv ? '<span class="pp-lv">Lv.' + m.lv + '</span>' : '') +
+        '<div class="pp-ud"><button type="button" data-mv="-1" aria-label="위로">▲</button><button type="button" data-mv="1" aria-label="아래로">▼</button></div>' +
+        (set ? '<div class="pp-subs">' + g.qs.map((q, k) => (Number(N[i].split('~')[0]) + k) + '. ' + esc(meta(q).type || '문항')).join(' · ') + '<br>세트는 함께 움직여요</div>' : '') +
+        '</div>';
+    });
+    if (last >= 0) h += warn(last);
+    list.innerHTML = h;
+    S.pages.forEach(p => { if (p.blank) blanks++; });
+    $q('.pp-sum').innerHTML = S.pages.length + '쪽 · ' + (blanks ? '<span class="warn">빈 단 ' + blanks + '곳</span>' : '<span class="ok">빈 단 없음</span>');
+  }
+  // 빈 단 문구: 오른쪽 단이 통째로 비면 그렇게, 아니면 오른쪽 단의 몇 %가 비는지
+  const blankText = (p) => p.rightUsed ? '오른쪽 단 ' + Math.min(100, Math.round(p.pct * 100)) + '% 비어 있음' : '오른쪽 단 전체가 비어 있음';
+  const blankSum = () => S.pages.reduce((a, p) => a + (p.blank || 0), 0);
+  // 🪄 빈칸 채우기: 빈 단이 있는 쪽마다, 그 쪽에 못 들어간 묶음 뒤에서 짧은 단독 문항을 골라 당겨 옵니다.
+  async function fill(quiet) {
+    if (S.busy) return;
+    let moved = 0, fromPage = 0;
+    for (let guard = 0; guard < 12; guard++) {
+      const pi = S.pages.findIndex((p, k) => k >= fromPage && p.blank);
+      if (pi < 0) break;
+      const p = S.pages[pi];
+      const nextAt = S.groups.findIndex((g, i) => S.first[i] > pi);
+      if (nextAt < 0) { fromPage = pi + 1; continue; }
+      let room = p.blank - 8;
+      const cands = S.groups.map((g, i) => ({ g, i })).filter(x => x.i > nextAt && x.g.qs.length === 1 && S.gh[x.i] && S.gh[x.i] <= room)
+        .sort((a, b) => S.gh[b.i] - S.gh[a.i]);
+      const pick = [];
+      cands.forEach(x => { if (S.gh[x.i] <= room) { pick.push(x); room -= S.gh[x.i]; } });
+      if (!pick.length) { fromPage = pi + 1; continue; }
+      const before = S.groups.slice(), beforeSum = blankSum(), beforePages = S.pages.length;
+      const pickSet = new Set(pick.map(x => x.g));
+      const rest = S.groups.filter(g => !pickSet.has(g));
+      const at = rest.indexOf(S.groups[nextAt]);
+      const ins = pick.sort((a, b) => a.i - b.i).map(x => x.g);
+      S.groups = rest.slice(0, at).concat(ins, rest.slice(at));
+      await draw();
+      if (blankSum() < beforeSum - 4 || S.pages.length < beforePages) {
+        ins.forEach(g => S.pulled.add(g.key)); moved += ins.length; fromPage = pi + 1;
+      } else {
+        S.groups = before; await draw(); fromPage = pi + 1;
+      }
+    }
+    if (moved) { const doc = frame.contentDocument; decorate2(doc); renderList(); }
+    if (!quiet) toast(moved ? '짧은 문항 ' + moved + '개를 빈 단으로 당겼어요. 번호가 다시 매겨졌어요.' : '빈 단을 채울 수 있는 짧은 문항이 없어요. 오른쪽 목록에서 직접 옮겨 보세요.');
+    return moved;
+  }
+  function decorate2(doc) { S.groups.forEach((g, i) => { if (S.pulled.has(g.key)) doc.querySelectorAll('[data-g="' + i + '"]').forEach(x => x.classList.add('pp-pulled')); }); }
+  function sortBy(rule) {
+    const key = (g) => meta(g.qs[0]);
+    if (rule === 'mix') { const a = S.groups.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } S.groups = a; }
+    else if (rule === 'type') S.groups.sort((a, b) => String(key(a).type).localeCompare(String(key(b).type), 'ko'));
+    else if (rule === 'diff') S.groups.sort((a, b) => key(a).lv - key(b).lv);
+    else if (rule === 'number') S.groups.sort((a, b) => String(key(a).src + ' ' + key(a).num).localeCompare(String(key(b).src + ' ' + key(b).num), 'ko', { numeric: true }));
+  }
+  function move(i, j) {
+    if (S.busy || i === j || j < 0 || j >= S.groups.length) return;
+    const g = S.groups.splice(i, 1)[0];
+    S.groups.splice(j, 0, g);
+    S.sel = j;
+    draw();
+  }
+
+  // 오른쪽 목록: 클릭·▲▼·끌기
+  list.addEventListener('click', e => {
+    if (e.target.closest('[data-pp="fill"]')) return;   // 아래 zone 처리
+    const mv = e.target.closest('[data-mv]');
+    const row = e.target.closest('.pp-row');
+    if (!row) return;
+    const i = Number(row.dataset.i);
+    if (mv) { move(i, i + Number(mv.dataset.mv)); return; }
+    select(i, 'page');
+  });
+  let dragI = null; const line = document.createElement('div'); line.className = 'pp-line';
+  list.addEventListener('dragstart', e => { const r = e.target.closest('.pp-row'); if (!r || S.busy) { e.preventDefault(); return; } dragI = Number(r.dataset.i); r.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(dragI)); } catch (x) {} });
+  list.addEventListener('dragend', () => { dragI = null; line.remove(); list.querySelectorAll('.drag').forEach(x => x.classList.remove('drag')); });
+  list.addEventListener('dragover', e => {
+    if (dragI == null) return; e.preventDefault();
+    const rows = Array.from(list.querySelectorAll('.pp-row')); let before = null;
+    for (const r of rows) { const rc = r.getBoundingClientRect(); if (e.clientY < rc.top + rc.height / 2) { before = r; break; } }
+    if (before) before.before(line); else rows[rows.length - 1].after(line);
+    line.dataset.before = before ? before.dataset.i : '';
+  });
+  list.addEventListener('drop', e => {
+    e.preventDefault(); if (dragI == null) return;
+    const b = line.dataset.before === '' ? S.groups.length : Number(line.dataset.before);
+    const from = dragI; line.remove();
+    let to = b > from ? b - 1 : b;
+    move(from, to);
+  });
+  // 위 줄 버튼
+  zone.addEventListener('click', async e => {
+    const b = e.target.closest('[data-pp]'); if (!b || b.tagName === 'SELECT') return;
+    const a = b.dataset.pp;
+    if (a === 'fill') { if (!S.busy) await fill(false); return; }
+    if (a === 'close') { S.seq++; closePrintPreview(); if (h.onCancel) h.onCancel(); return; }
+    if (a === 'go') {
+      if (S.busy) return;
+      setBusy(true); b.textContent = '⏳ 배부하는 중...';
+      const qids = flat().map(q => q.qid);
+      if (h.onConfirm) h.onConfirm(qids, (err) => { setBusy(false); b.textContent = '✅ 배부하고 인쇄'; if (err) toast(String(err)); });
+    }
+  });
+  zone.querySelector('[data-pp="rule"]').addEventListener('change', async e => {
+    const v = e.target.value; if (!v || S.busy) return;
+    sortBy(v); S.pulled = new Set(); S.sel = null;
+    await draw();
+    if (v === 'mix') await fill(true);
+    e.target.value = '';
+    toast(v === 'mix' ? '섞었어요. 빈 단은 짧은 문항으로 자동으로 채웠어요.' : '순서를 다시 정했어요.');
+  });
+  let rz = null;
+  window.addEventListener('resize', function onRz() {
+    if (!document.body.contains(frame)) { window.removeEventListener('resize', onRz); return; }
+    clearTimeout(rz); rz = setTimeout(() => { const d = frame.contentDocument; if (d && d.documentElement) fitZoom(d); }, 150);
+  });
+
+  (async () => {
+    await draw();
+    if (info.rule === 'mix') { const n = await fill(true); if (n) toast('섞은 순서에서 빈 단을 짧은 문항 ' + n + '개로 채웠어요.'); }
+  })();
+}
+window.k2PlanPreview = k2PlanPreview;

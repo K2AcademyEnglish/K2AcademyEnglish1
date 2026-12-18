@@ -2041,19 +2041,8 @@ function doReprintWrongOnly(studentName, qidsStr, originalTitle, originalDate, s
   google.script.run.withSuccessHandler(res => {
      if(loadEl) loadEl.classList.remove('active');
      
-     const qs = res.qs || [];
-     const history = res.history || {};
-
-     // 오답 필터링: 제출 기록이 존재하며, 현재 오답(isCorrect === false)이거나 고쳐서 맞힌 문항(wasWrong === true 또는 wrongCount > 0)
-     const wrongQs = qs.filter(q => {
-        const record = history[q.qid];
-        if (!record || record.empty) return false;
-        
-        const selected = String(record.selected || '').trim();
-        if (!selected || selected === '-') return false; // 미제출(빈칸) 제외
-
-        return (record.isCorrect === false || record.wasWrong === true || (record.wrongCount && record.wrongCount > 0));
-     });
+     // 오답: 지금 틀린 문항 + 고쳐서 맞힌 문항(_fixed). 인쇄 화면의 [고친 문항 빼기]로 뒤의 것을 뺄 수 있습니다.
+     const wrongQs = _wrongOnlyQs(res);
 
      if (wrongQs.length === 0) {
         showCustomAlert('출력할 오답 문항이 없습니다.\n(모두 한 번에 맞혔거나 아직 제출된 답안이 없습니다.)');
@@ -2065,7 +2054,17 @@ function doReprintWrongOnly(studentName, qidsStr, originalTitle, originalDate, s
      const printName = studentId ? `${studentName}(${studentId})` : studentName;
      
      // 원래 과제지의 문항 번호를 그대로 붙여 인쇄 (예: 3번, 7번, 12번)
-     renderQuestionsForPrint(withOriginalNumbers(wrongQs, qids), finalTitle, originalDate, printName, qids, { weekly: !!isWeekly });
+     const fixedN = wrongQs.filter(q => q._fixed).length;
+     const draw = () => {
+        let skip = fixedN > 0 && _skipFixedPref();
+        let list = skip ? wrongQs.filter(q => !q._fixed) : wrongQs;
+        if (!list.length) { list = wrongQs; skip = false; if (typeof showToast === 'function') showToast('고친 문항을 빼면 남는 문항이 없어 모두 출력합니다.', 'info'); }
+        renderQuestionsForPrint(withOriginalNumbers(list, qids), finalTitle, originalDate, printName, qids, {
+           weekly: !!isWeekly,
+           fixedToggle: fixedN ? { count: fixedN, on: skip, onChange: v => { _setSkipFixedPref(v); draw(); } } : null
+        });
+     };
+     draw();
 
   }).withFailureHandler(err => {
      if(loadEl) loadEl.classList.remove('active');
@@ -2077,16 +2076,20 @@ function doReprintWrongOnly(studentName, qidsStr, originalTitle, originalDate, s
  * 배부기록에서 체크한 과제들을 한 미리보기에 이어 붙여 한 번에 인쇄합니다. 과제마다 새 쪽에서 시작합니다.
  * 과제지를 하나씩 기존 인쇄 화면(renderQuestionsForPrint)으로 만들고 쪽 나누기까지 끝난 것을 모아 붙입니다.
  */
+// 오답만: 제출한 문항 중 지금 틀린 것(isCorrect === false) + 고쳐서 맞힌 것(wasWrong / wrongCount > 0 → _fixed 표시)
 function _wrongOnlyQs(res) {
   const qs = (res && res.qs) || [], history = (res && res.history) || {};
   return qs.filter(q => {
     const record = history[q.qid];
     if (!record || record.empty) return false;
     const selected = String(record.selected || '').trim();
-    if (!selected || selected === '-') return false;
+    if (!selected || selected === '-') return false; // 미제출(빈칸) 제외
     return (record.isCorrect === false || record.wasWrong === true || (record.wrongCount && record.wrongCount > 0));
-  });
+  }).map(q => Object.assign({}, q, { _fixed: history[q.qid].isCorrect !== false }));
 }
+// [고친 문항 빼기] 체크: 이 브라우저에 기억
+function _skipFixedPref() { try { return localStorage.getItem('k2_skip_fixed') === '1'; } catch (e) { return false; } }
+function _setSkipFixedPref(v) { try { localStorage.setItem('k2_skip_fixed', v ? '1' : '0'); } catch (e) {} }
 function _waitPrintReady(zone, timeoutMs) {
   return new Promise(resolve => {
     const t0 = Date.now();
@@ -2108,11 +2111,12 @@ async function batchPrintAssignments(ids, wrongOnly) {
   const zone = document.getElementById('printSection');
   const loadEl = document.getElementById('loadingOverlay');
   const setMsg = t => { if (loadEl) { loadEl.querySelector('.loading-text').innerHTML = t; loadEl.classList.add('active'); } };
-  const papers = [], styles = new Set(), skipped = [];
+  // 1) 서버에서 과제지마다 문항을 받아 둡니다(한 번만). 2) 그걸로 과제지를 그립니다 — [고친 문항 빼기]를 바꾸면 2)만 다시.
+  const items = [], skipped = [];
   try {
     for (let k = 0; k < rows.length; k++) {
       const r = rows[k];
-      setMsg(`${wrongOnly ? '오답 ' : ''}과제지 만드는 중... (${k + 1}/${rows.length})`);
+      setMsg(`${wrongOnly ? '오답 ' : ''}과제지 불러오는 중... (${k + 1}/${rows.length})`);
       let qids = r.qids;
       if (typeof qids === 'string') { try { qids = JSON.parse(qids); } catch (e) { qids = []; } }
       if (!Array.isArray(qids) || !qids.length) { skipped.push(r.student + ' (문항 없음)'); continue; }
@@ -2121,52 +2125,81 @@ async function batchPrintAssignments(ids, wrongOnly) {
         if (!r.studentId) { skipped.push(r.student + ' (학생 ID 없음)'); continue; }
         qs = _wrongOnlyQs(await gsCall('loadRetryData', [r.studentId, qids, r.id]));
         if (!qs.length) { skipped.push(r.student + ' (오답 없음)'); continue; }
-        qs = withOriginalNumbers(qs, qids);
       } else {
         qs = await gsCall('getQuestionsByQids', [qids]);
       }
-      const baseTitle = r.title || (r.student + ' 학생의 과제');
-      const printName = r.studentId ? `${r.student}(${r.studentId})` : r.student;
-      renderQuestionsForPrint(qs, wrongOnly ? baseTitle + ' (오답만)' : baseTitle, r.date, printName, qids, { weekly: !!r.isWeekly });
-      zone.style.visibility = 'hidden';            // 만드는 동안은 보이지 않게 (쪽 나누기 측정은 그대로 됨)
-      await _waitPrintReady(zone, 20000);
-      const paper = document.createElement('div');
-      paper.className = 'k2-batch-paper';
-      [...zone.childNodes].forEach(n => {
-        if (n.nodeType === 1 && n.tagName === 'STYLE') { styles.add(n.textContent); return; }
-        if (n.nodeType === 1 && n.classList.contains('print-controls')) return;
-        paper.appendChild(n);
-      });
-      papers.push(paper);
+      items.push({ r, qids, qs });
     }
   } catch (e) {
     if (loadEl) loadEl.classList.remove('active');
-    zone.style.visibility = '';
     closePrintPreview();
     showCustomAlert('인쇄 준비 실패: ' + escapeHTML(String(e && e.message || e)));
     return;
   }
-  if (loadEl) loadEl.classList.remove('active');
-  if (!papers.length) { zone.style.visibility = ''; closePrintPreview(); showCustomAlert('인쇄할 과제지가 없습니다.<br>' + skipped.map(escapeHTML).join('<br>')); return; }
-  zone.innerHTML = `
+  const fixedN = wrongOnly ? items.reduce((a, it) => a + it.qs.filter(q => q._fixed).length, 0) : 0;
+  const build = async () => {
+    const skipFixed = fixedN > 0 && _skipFixedPref();
+    const papers = [], styles = new Set(), skipped2 = skipped.slice();
+    try {
+      for (let k = 0; k < items.length; k++) {
+        const { r, qids } = items[k];
+        setMsg(`${wrongOnly ? '오답 ' : ''}과제지 만드는 중... (${k + 1}/${items.length})`);
+        let qs = items[k].qs;
+        if (wrongOnly) {
+          if (skipFixed) qs = qs.filter(q => !q._fixed);
+          if (!qs.length) { skipped2.push(r.student + ' (고친 문항뿐)'); continue; }
+          qs = withOriginalNumbers(qs, qids);
+        }
+        const baseTitle = r.title || (r.student + ' 학생의 과제');
+        const printName = r.studentId ? `${r.student}(${r.studentId})` : r.student;
+        renderQuestionsForPrint(qs, wrongOnly ? baseTitle + ' (오답만)' : baseTitle, r.date, printName, qids, { weekly: !!r.isWeekly });
+        zone.style.visibility = 'hidden';            // 만드는 동안은 보이지 않게 (쪽 나누기 측정은 그대로 됨)
+        await _waitPrintReady(zone, 20000);
+        const paper = document.createElement('div');
+        paper.className = 'k2-batch-paper';
+        [...zone.childNodes].forEach(n => {
+          if (n.nodeType === 1 && n.tagName === 'STYLE') { styles.add(n.textContent); return; }
+          if (n.nodeType === 1 && n.classList.contains('print-controls')) return;
+          paper.appendChild(n);
+        });
+        papers.push(paper);
+      }
+    } catch (e) {
+      if (loadEl) loadEl.classList.remove('active');
+      zone.style.visibility = '';
+      closePrintPreview();
+      showCustomAlert('인쇄 준비 실패: ' + escapeHTML(String(e && e.message || e)));
+      return;
+    }
+    if (loadEl) loadEl.classList.remove('active');
+    if (!papers.length) {
+      if (skipFixed) { _setSkipFixedPref(false); showToast('고친 문항을 빼면 남는 문항이 없어 모두 출력합니다.', 'info'); return build(); }
+      zone.style.visibility = ''; closePrintPreview(); showCustomAlert('인쇄할 과제지가 없습니다.<br>' + skipped2.map(escapeHTML).join('<br>')); return;
+    }
+    const fixedBox = fixedN ? `<label style="display:inline-flex; align-items:center; gap:6px; margin-left:16px; font-size:14px; cursor:pointer; background:#4b5563; padding:5px 10px; border-radius:6px;"><input type="checkbox" id="chkBatchSkipFixed" ${skipFixed ? 'checked' : ''} style="width:16px; height:16px; margin:0;"> 고친 문항 빼기 <span style="font-weight:normal; opacity:.85;">(${fixedN}개)</span></label>` : '';
+    zone.innerHTML = `
     <div class="print-controls no-print" style="position: fixed; top: 0; left: 0; right: 0; background: #374151; color: white; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 10000; box-shadow: 0 2px 10px rgba(0,0,0,0.2);">
-      <div style="font-size: 16px; font-weight: bold;">🖨️ 과제지 ${papers.length}개 ${wrongOnly ? '(오답만) ' : ''}미리보기${skipped.length ? ` <span style="font-weight:normal; font-size:13px; opacity:.85;">· 빠진 과제 ${skipped.length}개</span>` : ''}</div>
+      <div style="font-size: 16px; font-weight: bold; display:flex; align-items:center;">🖨️ 과제지 ${papers.length}개 ${wrongOnly ? '(오답만) ' : ''}미리보기${skipped2.length ? ` <span style="font-weight:normal; font-size:13px; opacity:.85; margin-left:6px;">· 빠진 과제 ${skipped2.length}개</span>` : ''}${fixedBox}</div>
       <div style="display:flex; gap:10px;">
         <button id="btnBatchPrint" style="white-space:nowrap; background: #0a7bb0; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px;">🖨️ 모두 인쇄</button>
         <button onclick="closePrintPreview()" style="background: #dc2626; color: white; border: none; padding: 8px 16px; border-radius: 6px; cursor: pointer; font-weight: bold; font-size: 14px;">닫기</button>
       </div>
     </div>
     <div class="print-controls no-print" style="height: 60px;"></div>`;
-  styles.forEach(t => { const st = document.createElement('style'); st.textContent = t; zone.appendChild(st); });
-  const extra = document.createElement('style');
-  extra.textContent = `@media print { #printSection .k2-batch-paper + .k2-batch-paper { break-before: page; page-break-before: always; } }
+    styles.forEach(t => { const st = document.createElement('style'); st.textContent = t; zone.appendChild(st); });
+    const extra = document.createElement('style');
+    extra.textContent = `@media print { #printSection .k2-batch-paper + .k2-batch-paper { break-before: page; page-break-before: always; } }
     @media screen { #printSection .k2-batch-paper + .k2-batch-paper { border-top: 4px solid #94a3b8; margin-top: 24px; padding-top: 16px; } }`;
-  zone.appendChild(extra);
-  papers.forEach(p => zone.appendChild(p));
-  zone.style.visibility = '';
-  zone.scrollTop = 0;
-  document.getElementById('btnBatchPrint').onclick = () => setTimeout(() => window.print(), 300);
-  if (skipped.length) showToast('빠진 과제: ' + skipped.join(', '), 'info');
+    zone.appendChild(extra);
+    papers.forEach(p => zone.appendChild(p));
+    zone.style.visibility = '';
+    zone.scrollTop = 0;
+    document.getElementById('btnBatchPrint').onclick = () => setTimeout(() => window.print(), 300);
+    const cb = document.getElementById('chkBatchSkipFixed');
+    if (cb) cb.addEventListener('change', () => { _setSkipFixedPref(cb.checked); build(); });
+    if (skipped2.length) showToast('빠진 과제: ' + skipped2.join(', '), 'info');
+  };
+  await build();
 }
 
 function showAssignmentDetail(studentId, qidsStr, title, assignmentId) {
@@ -2578,33 +2611,44 @@ if (btnPrintChecked) {
         groupKeys.forEach(k => { qids = qids.concat(groups[k]); });
 
         const loadEl = document.getElementById('loadingOverlay');
-        if(loadEl) { loadEl.querySelector('.loading-text').innerText = '과제 생성 및 패키징 중...'; loadEl.classList.add('active'); }
+        const primaryNameWithId = `${targetUsers[0].name}(${targetUsers[0].id})`;
+        const printStudentName = targetUsers.length > 1 ? primaryNameWithId + ' 외 ' + (targetUsers.length - 1) + '명' : primaryNameWithId;
 
-        // [방안 C 최적화] 서버 통신 1회(1-Trip)로 과제 생성과 인쇄용 데이터를 동시에 수신
-        const apiFunc = (targetUsers.length > 1) ? 'createBulkAssignments' : 'createAssignment';
-        const apiArgs = (targetUsers.length > 1) ? [targetUsers, customTitle, qids] : [targetUsers[0], customTitle, qids, false];
+        // 실제 배부: 쪽 미리보기에서 정한 순서(finalQids)로 과제를 만들고 인쇄 창을 엽니다.
+        const createNow = (finalQids, done) => {
+            const apiFunc = (targetUsers.length > 1) ? 'createBulkAssignments' : 'createAssignment';
+            const apiArgs = (targetUsers.length > 1) ? [targetUsers, customTitle, finalQids] : [targetUsers[0], customTitle, finalQids, false];
+            google.script.run.withSuccessHandler(res => {
+                if(res && res.error) { done('출제 실패: ' + res.error); return; }
+                ADMIN_HISTORY_CACHE = []; // 배부기록 캐시 무효화
+                // 서버에서 바로 넘어온 res.qs로 인쇄 창을 열고, 그림이 다 뜨면 인쇄 대화상자를 띄웁니다.
+                renderQuestionsForPrint(res.qs, customTitle, null, printStudentName, finalQids, { autoPrint: true });
+                // 예전처럼 같은 과제를 실수로 또 내지 않도록 기준 학생만 남깁니다.
+                SELECTED_MULTI_STUDENTS = SELECTED_MULTI_STUDENTS.slice(0, 1);
+                updateStudentDisplayUI();
+                resetMakerAfterAssign();
+                if (typeof showToast === "function") showToast(targetUsers.length > 1 ? `${targetUsers.length}명에게 배부했습니다.` : `${targetUsers[0].name} 학생에게 배부했습니다.`, "success");
+            }).withFailureHandler(err => {
+                done('출제 실패: ' + err);
+            })[apiFunc].apply(null, apiArgs);
+        };
 
-        google.script.run.withSuccessHandler(res => {
+        // 배부 전 쪽 미리보기: 문항 본문만 먼저 받아 실제 인쇄 쪽을 보여 주고, 여기서 순서를 정한 뒤 배부합니다.
+        if(loadEl) { loadEl.querySelector('.loading-text').innerText = '쪽 미리보기 준비 중...'; loadEl.classList.add('active'); }
+        google.script.run.withSuccessHandler(qs => {
             if(loadEl) loadEl.classList.remove('active');
-            if(res && res.error) {
-                showCustomAlert('출제 실패: ' + res.error);
+            if (!Array.isArray(qs) || !qs.length) { showCustomAlert('문항을 불러오지 못했습니다.'); return; }
+            if (typeof k2PlanPreview !== 'function') { // 혹시 인쇄 파일이 예전 것이면 예전처럼 바로 배부
+                createNow(qids, err => { if (err) showCustomAlert(err); });
                 return;
             }
-            ADMIN_HISTORY_CACHE = []; // 배부기록 캐시 무효화
-            
-            const primaryNameWithId = `${targetUsers[0].name}(${targetUsers[0].id})`;
-            const printStudentName = targetUsers.length > 1 ? primaryNameWithId + ' 외 ' + (targetUsers.length - 1) + '명' : primaryNameWithId;
-            
-            // 서버에서 바로 넘어온 res.qs를 사용하므로 추가 통신 대기 시간이 0초가 됩니다.
-            renderQuestionsForPrint(res.qs, customTitle, null, printStudentName, qids);
-            // 예전처럼 같은 과제를 실수로 또 내지 않도록 기준 학생만 남깁니다.
-            SELECTED_MULTI_STUDENTS = SELECTED_MULTI_STUDENTS.slice(0, 1);
-            updateStudentDisplayUI();
-            resetMakerAfterAssign();
+            k2PlanPreview(qs, { title: customTitle, name: printStudentName, rule: cartOrder ? 'cart' : 'mix' }, {
+                onConfirm: (finalQids, done) => createNow(finalQids, done)
+            });
         }).withFailureHandler(err => {
             if(loadEl) loadEl.classList.remove('active');
-            showCustomAlert('출제 실패: ' + err);
-        })[apiFunc].apply(null, apiArgs);
+            showCustomAlert('문항을 불러오지 못했습니다: ' + err);
+        }).getQuestionsByQids(qids);
     }
 };
 }
