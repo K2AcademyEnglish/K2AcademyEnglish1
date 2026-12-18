@@ -24,6 +24,9 @@ const selState = {
 /* ===================== 패널/탭 제어 ===================== */
 function showPanel(id){
   if (id !== 'adminMakerPage') document.body.classList.remove('admin-create-mode');
+  // 주간평가·배부기록: 화면 높이에 맞추고 안쪽 목록만 스크롤 (배부기록은 switchAdminTab에서 켬)
+  if (id === 'weeklyMakerPage') document.body.classList.add('admin-fit-mode');
+  else if (id !== 'adminMakerPage') document.body.classList.remove('admin-fit-mode');
   const nextPanel = document.getElementById(id);
   const pageChanged = nextPanel && !nextPanel.classList.contains('active');
   // 1. 화면 패널들의 ID 명단
@@ -283,6 +286,7 @@ function routeTo(mode, isPopState = false){
 /* ✅ 관리자 패널 내부 뷰 전환 (수정된 버전) */
 function switchAdminTab(mode) {
     document.body.classList.toggle('admin-create-mode', mode === 'create');
+    document.body.classList.toggle('admin-fit-mode', mode !== 'create');
     const sidebar = document.getElementById('adminFilterArea');
     const makerHeader = document.querySelector('.maker-header');
     const footer = document.getElementById('createFooter');
