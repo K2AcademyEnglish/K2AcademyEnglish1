@@ -2908,7 +2908,7 @@ function resetWeeklyView(message) {
     renderWeeklyTable();
 }
 
-function loadWeeklyStudentData(silent) {
+function loadWeeklyStudentData(silent, fresh) {
     const selectEl = document.getElementById('weeklyStudentSelect');
     const val = selectEl ? selectEl.value : '';
     if(!val) { resetWeeklyView(); return; }
@@ -2924,8 +2924,13 @@ function loadWeeklyStudentData(silent) {
     }
     if (!silent && statusEl) statusEl.innerHTML = `<span class="wk-loading">⏳ ${escapeHTML(name)} 학생의 풀이 기록을 불러오는 중...</span>`;
 
+    // [다시 불러오기](같은 학생을 다시)와 뒤에서 새로 받기(fresh)는 꼭 서버에서, 학생을 바꿀 때는 기억한 것이 있으면 그것부터.
+    const background = fresh === true && silent === true;
+    const maxAge = (fresh === true || (sameStudent && !silent)) ? 0 : undefined;
+    const remembered = mkStatsHit(val);
+    const rememberedAt = remembered ? remembered.at : 0;
     const seq = ++WK_LOAD_SEQ;
-    fetchWeeklyBundle(val, 35).then(bundle => {
+    fetchWeeklyBundle(val, 35, maxAge).then(bundle => {
         if (seq !== WK_LOAD_SEQ || selectEl.value !== val) return;
         const stats = (bundle && bundle.stats) ? bundle.stats : [];
         const invData = (bundle && bundle.inventory) ? bundle.inventory : [];
@@ -2949,8 +2954,11 @@ function loadWeeklyStudentData(silent) {
         }
         initWeeklyScopeFilters();
         renderWeeklyTable();
+        // 기억해 둔 것을 보여 줬고 오래됐으면, 뒤에서 새로 받아 바꿉니다(고른 문항·유형은 그대로).
+        if (maxAge === undefined && rememberedAt && Date.now() - rememberedAt > MK_STATS_FRESH_MS) loadWeeklyStudentData(true, true);
     }, err => {
         if (seq !== WK_LOAD_SEQ) return;
+        if (background) { console.warn('주간평가 기록 새로 받기 실패', err); return; }   // 보여 주던 것은 그대로 둠
         if (statusEl) statusEl.innerHTML = '<span style="color:#dc2626;">❌ 불러오지 못했습니다. [다시 불러오기]를 눌러 주십시오.</span>';
         renderWeeklyTable('불러오지 못했습니다: ' + escapeHTML(String(err)));
     });
@@ -3635,13 +3643,24 @@ function fetchInventoryRows(studentId, maxAgeMs) {
 }
 
 // 주간평가 '학생 데이터 로드'용
-function fetchWeeklyBundle(studentId, days) {
-  return Promise.all([loadQuestionMeta(), gsCall('loadWeeklyStudentStats', [studentId, days])])
+// 과제출제와 같은 기록(mkFetchStats)을 씁니다 — 한쪽에서 받은 학생은 다른 쪽에서 바로 뜹니다.
+// 취약 유형은 서버가 함께 주는 35일 것(stats35)을 씁니다. 서버가 예전 버전이라 없으면 예전 방식으로 받습니다.
+let WK_NO_STATS35 = false;
+function fetchWeeklyBundle(studentId, days, maxAgeMs) {
+  const legacy = () => Promise.all([loadQuestionMeta(), gsCall('loadWeeklyStudentStats', [studentId, days])])
     .then(([meta, r]) => ({ stats: (r && r.stats) || [], inventory: buildInventoryRows(meta, r && r.qstats, r && r.acounts, r && r.alast) }))
     .catch(err => {
       if (isMissingServerFunction(err)) return gsCall('loadWeeklyStudentBundle', [studentId, days]);
       throw err;
     });
+  if (WK_NO_STATS35) return legacy();
+  return Promise.all([loadQuestionMeta(), mkFetchStats(studentId, maxAgeMs)]).then(([meta, r]) => {
+    if (!r || !Array.isArray(r.stats35)) { WK_NO_STATS35 = true; return legacy(); }
+    return { stats: r.stats35, inventory: buildInventoryRows(meta, r.qstats, r.acounts, r.alast) };
+  }, err => {
+    if (isMissingServerFunction(err)) { WK_NO_STATS35 = true; return legacy(); }
+    throw err;
+  });
 }
 
 

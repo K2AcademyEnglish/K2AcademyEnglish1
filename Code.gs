@@ -3527,101 +3527,366 @@ function _studentQuestionStats_(studentIdInput, days) {
     return v;
   };
   const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd');
-  const r = read('QSTAT2_' + sid + '_' + (Number(days) || 0) + '_' + day + '_' + ver['QS_VER'] + '_' + ver['QS_VER_' + sid],
+  const r = read('QSTAT3_' + sid + '_' + (Number(days) || 0) + '_' + day + '_' + ver['QS_VER'] + '_' + ver['QS_VER_' + sid],
                  () => _studentQuestionStatsRaw_(studentIdInput, days));
   const asg = read('QASG_' + sid + '_' + ver['QS_VER'] + '_' + ver['QA_VER_' + sid],
                    () => { const a = _studentAssignInfo_(studentIdInput); return { counts: a.counts, last: a.last }; });
-  return { qstats: r.qstats, stats: r.stats, stats7: r.stats7, qrecent: r.qrecent, acounts: asg.counts, alast: asg.last };
+  return { qstats: r.qstats, stats: r.stats, stats7: r.stats7, stats35: r.stats35, qrecent: r.qrecent, acounts: asg.counts, alast: asg.last };
 }
 function _studentQuestionStatsRaw_(studentIdInput, days) {
-  const targetId = String(studentIdInput || '').trim().toLowerCase();
-  const minTime = (days && days > 0) ? new Date(Date.now() - days * 24 * 3600 * 1000) : null;
-  const sessionStats = {};
-  const attemptMap = new Map();
+  const sid = String(studentIdInput || '').trim().toLowerCase();
+  let dg = null;
+  if (sid && _pushProp_('QDG_OFF') !== '1') {
+    try { dg = _dgLoad_(sid); } catch (e) { console.warn('[풀이요약] 저장본을 쓰지 못해 전체를 훑습니다: ' + e); dg = null; }
+  }
+  if (!dg) dg = _dgBuildAll_(sid, null);
+  return _dgStats_(dg, Number(days) || 0);
+}
 
-  _logSheets_().forEach(sh => {
-    _studentLogRows_(sh, targetId).forEach(r => {
-      if (String(r[2] || '').trim().toLowerCase() !== targetId) return;
-      const rowTs = new Date(r[0]);
-      const sessionId = String(r[1] || '').trim();
-      const qid = String(r[3] || '').trim();
-      const extId = String(r[5] || '').trim();
-      const type = String(r[7] || '').trim();
-      const selected = String(r[13] || '').trim();
-      const rawCorrect = r[14];
+/* ===================== [속도] 학생별 풀이 요약 (기록부의 '풀이요약' 시트) =====================
+ * 예전에는 학생 기록을 볼 때마다 답안 기록 시트(StudentLogs, Logs_*) 전부에서 그 학생의 줄을 찾아 읽었습니다(기록이 쌓일수록 느려짐).
+ * 이제 한 번 읽은 내용을 학생마다 한 줄로 줄여 '풀이요약' 시트에 저장해 두고, 다음부터는 그 뒤에 새로 쌓인 줄만 읽어 이어 붙입니다.
+ *
+ *  - 요약 내용: (과제, 문항)마다 [첫 시도 시각·정답 여부·유형, 마지막 풀이 시각, 맞힌 적 있는지, 틀린 횟수]. 기간(7·30·35일)은 꺼낼 때 계산합니다.
+ *  - 어디까지 읽었는지: 시트마다 [읽은 마지막 줄 번호, 그 줄의 표식]. 답안은 제출한 때의 분기 시트 맨 아래에만 쌓이므로,
+ *    지난 분기 시트는 다시 열지 않고 이번 분기 시트의 새 줄만 읽습니다.
+ *  - 틀어짐 방지: 읽은 마지막 줄의 표식이 달라졌거나 줄 수가 줄었으면(누가 줄을 지움) 그 학생 것을 처음부터 다시 만듭니다.
+ *    사이트에서 답안 기록을 지우면(학생 삭제·과제 삭제) 모든 학생 것을 다시 만들게 합니다(QDG_EPOCH). 30일마다도 한 번 다시 만듭니다.
+ *  - 어떤 이유로든 저장본을 못 쓰면 예전처럼 전체를 훑습니다. 끄려면 스크립트 속성 QDG_OFF = 1.
+ *  - '풀이요약' 시트는 자동으로 만들어지고 숨겨집니다. 내용은 압축된 글자라 사람이 읽을 수 없습니다. 지워도 다시 만들어집니다.
+ *
+ * 요약 모양: { S:[과제(세션)ID], Q:[[QID, 문제ID]], T:[유형], R:[[S번호, Q번호, 첫시도(초), 첫시도 정답(1/0, 없으면 -1), T번호, 마지막(초), 맞힘(1/0), 틀린 횟수]] }
+ */
+const DG_SHEET = '풀이요약';
+const DG_V = 1;
+const DG_CHUNK = 45000;        // 칸 하나에 넣는 글자 수(구글 시트 한도 50,000)
+const DG_MAX_CHUNKS = 20;      // 이보다 크면 저장하지 않고 매번 전체를 훑습니다
+const DG_W = 3 + DG_MAX_CHUNKS;
+const DG_REBUILD_DAYS = 30;
+const DG_BLOCK_ROWS = 1500;    // 새로 쌓인 줄이 이보다 적으면 찾지 않고 통째로 읽습니다
+const DG_ADVANCE_ROWS = 3000;  // 이 학생의 새 줄이 없어도, 읽을 줄이 이만큼 쌓였으면 '어디까지 읽었는지'를 옮겨 적습니다
 
-      // (1) 인벤토리: 문제ID(없으면 QID)별, 과제(세션)별 상태
-      const key = extId || qid;
-      if (key) {
-        if (!sessionStats[key]) sessionStats[key] = {};
-        if (!sessionStats[key][sessionId]) sessionStats[key][sessionId] = { isSolved: false, wrongCount: 0, lastTs: rowTs };
-        const curr = sessionStats[key][sessionId];
-        if (rowTs > curr.lastTs) curr.lastTs = rowTs;
-        if (rawCorrect === true) curr.isSolved = true;
-        else if (rawCorrect === false && selected !== '') curr.wrongCount++;
-      }
+function _dgEpoch_() { return _pushProp_('QDG_EPOCH') || '0'; }
+// 답안 기록의 줄을 지웠을 때 부릅니다(줄 번호가 밀려 모든 학생의 '어디까지 읽었는지'가 틀어짐).
+function _dgBumpEpoch_() {
+  try { PropertiesService.getScriptProperties().setProperty('QDG_EPOCH', String(Date.now())); } catch (e) {}
+}
+function _dgNew_() { return { S: [], Q: [], T: [], R: [] }; }
 
-      // (2) 취약 유형: 과제별 첫 시도 기준 (기간 제한 적용)
-      if (selected !== '' && qid && type && (!minTime || rowTs >= minTime)) {
-        const attemptKey = sessionId + '_' + qid;
-        const existing = attemptMap.get(attemptKey);
-        if (!existing) attemptMap.set(attemptKey, { ts: rowTs, isCorrect: rawCorrect === true, type: type, qid: qid });
-        else if (rowTs < existing.ts) { existing.ts = rowTs; existing.isCorrect = rawCorrect === true; }
-      }
-    });
-  });
-
-  // 문항별로 가장 최근 과제의 상태만 남깁니다. 값: [푼여부(1/0), 오답횟수, 최근풀이일]
-  const tz = Session.getScriptTimeZone();
-  const qstats = {};
-  Object.keys(sessionStats).forEach(key => {
-    let latest = null, maxTs = -1;
-    Object.keys(sessionStats[key]).forEach(sId => {
-      const st = sessionStats[key][sId];
-      const t = (st.lastTs instanceof Date && !isNaN(st.lastTs.getTime())) ? st.lastTs.getTime() : 0;
-      if (t > maxTs) { maxTs = t; latest = st; }
-    });
-    if (latest) {
-      const d = (latest.lastTs instanceof Date && !isNaN(latest.lastTs.getTime())) ? Utilities.formatDate(latest.lastTs, tz, 'yyyy-MM-dd') : null;
-      qstats[key] = [latest.isSolved ? 1 : 0, latest.wrongCount, d];
+// 답안 기록 한 줄(15칸)을 요약에 더하는 함수를 만듭니다. 더했으면 1, 아니면 0.
+function _dgAdder_(dg) {
+  const sMap = new Map(dg.S.map((v, i) => [v, i]));
+  const qMap = new Map(dg.Q.map((v, i) => [v[0] + '\u0001' + v[1], i]));
+  const tMap = new Map(dg.T.map((v, i) => [v, i]));
+  const rMap = new Map(dg.R.map(rec => [rec[0] + '_' + rec[1], rec]));
+  const idx = (map, list, key, val) => {
+    let i = map.get(key);
+    if (i === undefined) { i = list.length; list.push(val); map.set(key, i); }
+    return i;
+  };
+  return function (r, sid) {
+    if (String(r[2] || '').trim().toLowerCase() !== sid) return 0;
+    const qid = String(r[3] || '').trim();
+    const extId = String(r[5] || '').trim();
+    if (!qid && !extId) return 0;
+    let ts = Math.floor((r[0] instanceof Date ? r[0] : new Date(r[0])).getTime() / 1000);
+    if (!(ts > 0)) ts = 0;
+    const sessionId = String(r[1] || '').trim();
+    const type = String(r[7] || '').trim();
+    const selected = String(r[13] || '').trim();
+    const rawCorrect = r[14];
+    const s = idx(sMap, dg.S, sessionId, sessionId);
+    const q = idx(qMap, dg.Q, qid + '\u0001' + extId, [qid, extId]);
+    let rec = rMap.get(s + '_' + q);
+    if (!rec) { rec = [s, q, 0, -1, 0, ts, 0, 0]; dg.R.push(rec); rMap.set(s + '_' + q, rec); }
+    if (ts > rec[5]) rec[5] = ts;
+    if (rawCorrect === true) rec[6] = 1;
+    else if (rawCorrect === false && selected !== '') rec[7]++;
+    // 첫 시도: 답을 고른 줄 가운데 가장 이른 것
+    if (selected !== '' && qid && type && (rec[3] === -1 || ts < rec[2])) {
+      if (rec[3] === -1) rec[4] = idx(tMap, dg.T, type, type);
+      rec[2] = ts;
+      rec[3] = rawCorrect === true ? 1 : 0;
     }
+    return 1;
+  };
+}
+
+// 요약에서 화면이 쓰는 통계를 꺼냅니다. days: 유형별 정답률·문항별 첫 시도를 볼 기간(0이면 전체).
+// 기간은 '과제별 첫 시도를 한 날'로 따집니다(학생 오답노트와 같은 기준).
+function _dgStats_(dg, days) {
+  const tz = Session.getScriptTimeZone();
+
+  // (1) 문항별 풀이 상태: 문제ID(없으면 QID)별로 가장 최근 과제의 것만. 값: [푼여부(1/0), 오답횟수, 최근풀이일]
+  const bySess = new Map();
+  dg.R.forEach(rec => {
+    const q = dg.Q[rec[1]];
+    const key = q[1] || q[0];
+    if (!key) return;
+    const k = key + '\u0001' + rec[0];
+    const a = bySess.get(k);
+    if (!a) bySess.set(k, [key, rec[5], rec[6], rec[7]]);
+    else { if (rec[5] > a[1]) a[1] = rec[5]; if (rec[6]) a[2] = 1; a[3] += rec[7]; }
+  });
+  const latest = new Map();
+  bySess.forEach(a => { const cur = latest.get(a[0]); if (!cur || a[1] > cur[1]) latest.set(a[0], a); });
+  const dayOf = new Map();   // 시(hour) → 날짜 글자 (formatDate를 문항 수만큼 부르지 않도록)
+  const qstats = {};
+  latest.forEach((a, key) => {
+    let d = null;
+    if (a[1] > 0) {
+      const h = Math.floor(a[1] / 3600);
+      d = dayOf.get(h);
+      if (!d) { d = Utilities.formatDate(new Date(a[1] * 1000), tz, 'yyyy-MM-dd'); dayOf.set(h, d); }
+    }
+    qstats[key] = [a[2], a[3], d];
   });
 
-  // 유형별 정답률. 같은 자료로 최근 7일 것도 함께 계산합니다(과제출제의 7일/30일 전환용 — 서버를 한 번만 부르도록).
-  const since7 = Date.now() - 7 * 24 * 3600 * 1000;
-  const typeStatsOf = (only7) => {
+  // (2) 과제별 첫 시도 (같은 과제에서 다시 풀어도 한 번만 셈)
+  const attempts = new Map();
+  dg.R.forEach(rec => {
+    if (rec[3] === -1) return;
+    const qid = dg.Q[rec[1]][0];
+    if (!qid) return;
+    const k = rec[0] + '_' + qid;
+    const cur = attempts.get(k);
+    if (!cur || rec[2] < cur.ts) attempts.set(k, { ts: rec[2], ok: rec[3] === 1, type: dg.T[rec[4]], qid: qid });
+  });
+  const nowSec = Math.floor(Date.now() / 1000);
+  const since = n => nowSec - n * 86400;
+  const minTs = days > 0 ? since(days) : null;
+  const typeStatsOf = from => {
     const typeStats = new Map();
-    attemptMap.forEach(val => {
-      if (only7 && !(val.ts instanceof Date && val.ts.getTime() >= since7)) return;
+    attempts.forEach(val => {
+      if (from !== null && !(val.ts >= from)) return;
       if (!typeStats.has(val.type)) typeStats.set(val.type, { type: val.type, total: 0, correct: 0 });
       const st = typeStats.get(val.type);
       st.total += 1;
-      if (val.isCorrect) st.correct += 1;
+      if (val.ok) st.correct += 1;
     });
     return Array.from(typeStats.values()).map(r => {
       r.rate = r.total > 0 ? Math.round((r.correct / r.total) * 100) : 0;
       r.wrong = r.total - r.correct;
       return r;
-    }).sort((a, b) => (a.rate !== b.rate) ? a.rate - b.rate : b.total - a.total).slice(0, 10);
+    }).sort((a, b) => (a.rate !== b.rate) ? a.rate - b.rate : (b.total !== a.total) ? b.total - a.total : (a.type < b.type ? -1 : a.type > b.type ? 1 : 0)).slice(0, 10);
   };
-  const stats = typeStatsOf(false);
-  const stats7 = typeStatsOf(true);
 
   // 기간 안 문항별 첫 시도 결과 [시도 수, 정답 수, 7일 시도 수, 7일 정답 수] → 브라우저에서 난이도별·문항별 정답률 계산용
+  const since7 = since(7);
   const qrecent = {};
-  attemptMap.forEach(val => {
-    if (!val.qid) return;
+  attempts.forEach(val => {
+    if (minTs !== null && !(val.ts >= minTs)) return;
     const q = qrecent[val.qid] || (qrecent[val.qid] = [0, 0, 0, 0]);
     q[0] += 1;
-    if (val.isCorrect) q[1] += 1;
-    if (val.ts instanceof Date && val.ts.getTime() >= since7) {
-      q[2] += 1;
-      if (val.isCorrect) q[3] += 1;
-    }
+    if (val.ok) q[1] += 1;
+    if (val.ts >= since7) { q[2] += 1; if (val.ok) q[3] += 1; }
   });
 
-  // 배부 기록(acounts·alast)은 _studentQuestionStats_에서 따로 기억해 붙입니다.
-  return { qstats: qstats, stats: stats, stats7: stats7, qrecent: qrecent };
+  // stats7(과제출제의 7일 보기)·stats35(주간평가의 취약 유형)도 함께 — 두 화면이 서버를 한 번만 부르고 같은 기억을 쓰도록.
+  return { qstats: qstats, stats: typeStatsOf(minTs), stats7: typeStatsOf(since7), stats35: typeStatsOf(since(35)), qrecent: qrecent };
+}
+
+// 시트의 fromRow~toRow 줄 가운데 이 학생의 줄(15칸)만 돌려줍니다.
+function _dgScanRows_(sheet, sid, fromRow, toRow) {
+  fromRow = Math.max(2, fromRow);
+  const n = toRow - fromRow + 1;
+  if (n <= 0) return [];
+  if (n <= DG_BLOCK_ROWS) {
+    return sheet.getRange(fromRow, 1, n, 15).getValues().filter(r => String(r[2] || '').trim().toLowerCase() === sid);
+  }
+  const escaped = sid.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const numbers = sheet.getRange(fromRow, 3, n, 1)
+    .createTextFinder('^\\s*' + escaped + '\\s*$').useRegularExpression(true)
+    .matchEntireCell(true).matchCase(false).findAll()
+    .map(cell => cell.getRow()).sort((a, b) => a - b);
+  return _readRowNumbers_(sheet, numbers, 15).map(item => item.values);
+}
+// 줄의 표식(시각·과제·문항). 줄이 지워져 번호가 밀렸는지 알아보는 데 씁니다.
+function _dgFp_(v) {
+  return (v[0] instanceof Date ? v[0].getTime() : String(v[0])) + '|' + String(v[1]) + '|' + String(v[3]);
+}
+function _dgFpAt_(sheet, row) {
+  return row < 2 ? 'H' : _dgFp_(sheet.getRange(row, 1, 1, 4).getValues()[0]);
+}
+
+// 모든 답안 기록 시트를 훑어 요약을 새로 만듭니다. marks를 주면 시트마다 어디까지 읽었는지 적어 줍니다.
+function _dgBuildAll_(sid, marks) {
+  const dg = _dgNew_(), add = _dgAdder_(dg);
+  _logSheets_().forEach(sh => {
+    const last = sh.getLastRow();   // 줄 수를 먼저 정하고 거기까지만 읽습니다(읽는 사이 쌓인 줄을 두 번 세지 않도록)
+    _dgScanRows_(sh, sid, 2, last).forEach(r => add(r, sid));
+    if (marks) marks[sh.getName()] = [last, _dgFpAt_(sh, last)];
+  });
+  return dg;
+}
+
+// 분기 번호(년×4 + 분기-1). 시각(ms) 또는 시트 이름(Logs_2026_4Q)에서.
+function _dgQuarterOfTime_(ms) {
+  const tz = Session.getScriptTimeZone(), d = new Date(ms);
+  return Number(Utilities.formatDate(d, tz, 'yyyy')) * 4 + Math.ceil(Number(Utilities.formatDate(d, tz, 'M')) / 3) - 1;
+}
+
+// 저장본 뒤에 새로 쌓인 줄만 읽어 이어 붙입니다. 반환: true(바뀜 → 저장), false(그대로), null(틀어짐 → 처음부터 다시)
+function _dgCatchUp_(dg, meta, sid) {
+  const add = _dgAdder_(dg);
+  // 마지막으로 저장한 때보다 앞 분기의 시트에는 더 쌓이지 않습니다(분기가 바뀌는 순간을 생각해 하루 여유).
+  const openFrom = _dgQuarterOfTime_((Number(meta.upd) || 0) - 86400000);
+  let dirty = false;
+  const sheets = _logSheets_();
+  for (let i = 0; i < sheets.length; i++) {
+    const sh = sheets[i], name = sh.getName();
+    const mark = meta.marks[name];
+    const m = name.match(/^Logs_(\d{4})_([1-4])Q$/);
+    if (mark && m && Number(m[1]) * 4 + Number(m[2]) - 1 < openFrom) continue;
+    const last = sh.getLastRow();
+    if (!mark) {   // 새로 생긴 시트
+      _dgScanRows_(sh, sid, 2, last).forEach(r => add(r, sid));
+      meta.marks[name] = [last, _dgFpAt_(sh, last)];
+      dirty = true;
+      continue;
+    }
+    const from = Number(mark[0]) || 0;
+    if (last < from) return null;
+    if (last === from) {
+      if (_dgFpAt_(sh, from) !== mark[1]) return null;
+      continue;
+    }
+    const n = last - from;   // 새로 쌓인 줄 수
+    let rows, fpLast = null;
+    if (from >= 2 && n < DG_BLOCK_ROWS) {
+      const block = sh.getRange(from, 1, n + 1, 15).getValues();   // 표식 줄부터 한 번에
+      if (_dgFp_(block[0]) !== mark[1]) return null;
+      fpLast = _dgFp_(block[n]);
+      rows = block.slice(1);
+    } else {
+      if (_dgFpAt_(sh, from) !== mark[1]) return null;
+      rows = _dgScanRows_(sh, sid, from + 1, last);
+    }
+    let got = 0;
+    rows.forEach(r => { got += add(r, sid); });
+    if (got || n >= DG_ADVANCE_ROWS) {
+      meta.marks[name] = [last, fpLast !== null ? fpLast : _dgFpAt_(sh, last)];
+      dirty = true;
+    }
+  }
+  return dirty;
+}
+
+function _dgSheet_(create) {
+  const ss = _logSS();
+  let sh = ss.getSheetByName(DG_SHEET);
+  if (!sh && create) {
+    sh = ss.insertSheet(DG_SHEET);
+    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).setNumberFormat('@');   // 모두 글자로(학생 ID 0123, '='로 시작하는 조각 보호)
+    sh.getRange(1, 1, 1, 4).setValues([['학생ID', '갱신시각', '정보', '요약 (자동으로 만들어집니다. 고치지 마십시오. 지워도 다시 만들어집니다.)']]);
+    sh.setFrozenRows(1);
+    try { sh.hideSheet(); } catch (e) {}
+  }
+  return sh;
+}
+function _dgFindRow_(sh, sid) {
+  const rows = _findRowNumbers_(sh, 1, sid, false);
+  return rows.length ? rows[0] : 0;
+}
+
+// 저장본 읽기 → { meta, dg } 또는 null
+function _dgRead_(sid) {
+  const sh = _dgSheet_(false);
+  if (!sh) return null;
+  const cache = CacheService.getScriptCache(), rowKey = 'QDG_ROW_' + sid;
+  let vals = null;
+  const row0 = rowKey.length <= 200 ? Number(cache.get(rowKey)) || 0 : 0;
+  if (row0 >= 2) {
+    try {
+      vals = sh.getRange(row0, 1, 1, DG_W).getValues()[0];
+      if (String(vals[0] || '').trim().toLowerCase() !== sid) vals = null;
+    } catch (e) { vals = null; }
+  }
+  if (!vals) {
+    const row = _dgFindRow_(sh, sid);
+    if (!row) return null;
+    vals = sh.getRange(row, 1, 1, DG_W).getValues()[0];
+    if (rowKey.length <= 200) { try { cache.put(rowKey, String(row), 21600); } catch (e) {} }
+  }
+  const meta = JSON.parse(String(vals[2] || 'null'));
+  if (!meta || !meta.marks) return null;
+  let b64 = '';
+  for (let i = 3; i < vals.length; i++) {
+    const c = String(vals[i] || '');
+    if (!c) break;
+    b64 += c.slice(2);   // 조각 앞의 'z:' 떼기
+  }
+  if (!b64) return null;
+  const json = Utilities.ungzip(Utilities.newBlob(Utilities.base64Decode(b64), 'application/x-gzip')).getDataAsString();
+  const dg = JSON.parse(json);
+  if (!dg || !Array.isArray(dg.S) || !Array.isArray(dg.Q) || !Array.isArray(dg.T) || !Array.isArray(dg.R)) return null;
+  return { meta: meta, dg: dg };
+}
+
+// 저장 (너무 크면 저장하지 않음 → false)
+function _dgWrite_(sid, meta, dg) {
+  const b64 = Utilities.base64Encode(Utilities.gzip(Utilities.newBlob(JSON.stringify(dg), 'text/plain')).getBytes());
+  const n = Math.ceil(b64.length / DG_CHUNK);
+  if (n > DG_MAX_CHUNKS) return false;
+  const vals = [sid, _nowIso(), JSON.stringify(meta)];
+  for (let i = 0; i < n; i++) vals.push('z:' + b64.substring(i * DG_CHUNK, (i + 1) * DG_CHUNK));
+  while (vals.length < DG_W) vals.push('');
+  _withLock_(() => {
+    const sh = _dgSheet_(true);
+    const row = _dgFindRow_(sh, sid) || (sh.getLastRow() + 1);
+    sh.getRange(row, 1, 1, DG_W).setNumberFormat('@').setValues([vals]);
+    try { CacheService.getScriptCache().put('QDG_ROW_' + sid, String(row), 21600); } catch (e) {}
+  }, 5000);
+  return true;
+}
+
+// 이 학생의 최신 요약. 저장본이 있으면 새 줄만 이어 붙이고, 없거나 틀어졌으면 처음부터 만들어 저장합니다.
+function _dgLoad_(sid) {
+  const epoch = _dgEpoch_(), now = Date.now();   // epoch는 읽기 전에 정합니다(읽는 사이 줄이 지워지면 다음에 다시 만들게)
+  let saved = null;
+  try { saved = _dgRead_(sid); } catch (e) { console.warn('[풀이요약] 저장본 읽기 실패(' + sid + '): ' + e); saved = null; }
+  let dg = null, meta = null, dirty = false;
+  if (saved && saved.meta.v === DG_V && saved.meta.epoch === epoch && now - (Number(saved.meta.built) || 0) < DG_REBUILD_DAYS * 86400000) {
+    const r = _dgCatchUp_(saved.dg, saved.meta, sid);
+    if (r !== null) { dg = saved.dg; meta = saved.meta; dirty = r; }
+  }
+  if (!dg) {
+    meta = { v: DG_V, epoch: epoch, built: now, upd: now, marks: {} };
+    dg = _dgBuildAll_(sid, meta.marks);
+    dirty = true;
+  }
+  if (dirty) {
+    meta.upd = now;
+    try { _dgWrite_(sid, meta, dg); } catch (e) { console.warn('[풀이요약] 저장 실패(' + sid + '): ' + e); }
+  }
+  return dg;
+}
+
+/* ---- 편집기에서 직접 실행하는 점검용 ----
+ * checkStudentDigest('학생ID'): 저장한 요약으로 낸 통계와 전체를 훑어 낸 통계가 같은지 봅니다(실행 기록에 결과).
+ * resetStudentDigests(): 모든 학생의 요약을 다음에 볼 때 처음부터 다시 만들게 합니다(기록 시트를 손으로 고친 뒤 등). */
+function checkStudentDigest(studentId) {
+  _guardDirect_();
+  const sid = String(studentId || '').trim().toLowerCase();
+  if (!sid) return '학생 ID를 넣어 주십시오. 예: checkStudentDigest("hong1")';
+  const norm = o => JSON.stringify(Object.keys(o).sort().map(k => [k, o[k]]));
+  const t0 = Date.now();
+  const a = _dgStats_(_dgLoad_(sid), 30);
+  const t1 = Date.now();
+  const b = _dgStats_(_dgBuildAll_(sid, null), 30);
+  const t2 = Date.now();
+  const same = norm(a.qstats) === norm(b.qstats) && norm(a.qrecent) === norm(b.qrecent) &&
+    JSON.stringify([a.stats, a.stats7, a.stats35]) === JSON.stringify([b.stats, b.stats7, b.stats35]);
+  const msg = (same ? '✅ 같습니다' : '❌ 다릅니다 → resetStudentDigests()를 실행해 주십시오') +
+    ' · 문항 ' + Object.keys(b.qstats).length + '개 · 요약 ' + (t1 - t0) + 'ms / 전체 훑기 ' + (t2 - t1) + 'ms';
+  Logger.log(msg);
+  return msg;
+}
+function resetStudentDigests() {
+  _guardDirect_();
+  _dgBumpEpoch_();
+  _qsTouch_();
+  return '모든 학생의 풀이 요약을 다음에 볼 때 새로 만듭니다.';
 }
 
 // 학생에게 배부된 횟수와 마지막 배부 시각 (문항 QID별).
@@ -3655,7 +3920,7 @@ function _studentAssignInfo_(studentIdInput) {
 function getStudentQuestionStats(studentIdInput, days) {
   _guardDirect_();
   const r = _studentQuestionStats_(studentIdInput, Number(days) || 0);
-  return { qstats: r.qstats, acounts: r.acounts, alast: r.alast, stats: r.stats, stats7: r.stats7, qrecent: r.qrecent };
+  return { qstats: r.qstats, acounts: r.acounts, alast: r.alast, stats: r.stats, stats7: r.stats7, stats35: r.stats35, qrecent: r.qrecent };
 }
 
 // 주간평가 '학생 데이터 로드': 취약 유형 Top10 + 문항별 풀이 상태 (문항 목록은 브라우저 저장본 사용)
@@ -5205,6 +5470,7 @@ function adminDeleteStudent(auth, id, opts) {
       done.notices = _stDeleteRows_(nt.sheet, nt.only, false) + nt.shared.length;
     }, 30000);
     _ptsTouch_(); _npTouch_();
+    _dgBumpEpoch_(); _qsTouch_();   // 답안 기록의 줄을 지웠으므로 풀이 요약·통계 기억을 모두 새로 만들게 함
     const vs = _stVocabSheets_(id);
     done.vocabWords = 0;
     vs.forEach(v => { done.vocabWords += Math.max(0, v.getLastRow() - 1); v.getParent().deleteSheet(v); });
@@ -5271,6 +5537,7 @@ function deleteAssignments(ids, opts) {
     });
   }
   try { const c = CacheService.getScriptCache(); c.removeAll(ids.map(aId => 'ASGN_ROW_v1_' + aId).filter(k => k.length <= 250)); } catch (e) {}
+  if (opts.withLogs) _dgBumpEpoch_();   // 답안 기록의 줄을 지웠으면 풀이 요약을 모두 새로 만들게 함(줄 번호가 밀림)
   _qsTouch_();
   return done;
 }
