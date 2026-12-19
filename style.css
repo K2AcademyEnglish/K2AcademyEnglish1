@@ -2929,6 +2929,17 @@ html body .hs-qv-hd button:disabled { opacity: .35; cursor: default; }
 .hs-qv-exp > b { color: #005c82; }
 .hs-qv-bd .hs-muted { color: #64748b; font-size: 13px; }
 @media screen and (max-width: 600px) { .hs-qv-ov { padding: 0; align-items: flex-end; } .hs-qv { border-radius: 14px 14px 0 0; max-height: 88vh; } }
+/* 배부기록: 주간평가 보기 */
+#adminHistoryView .hs-av.hw-av { border-radius: 9px; font-size: 12px; background: #003755; color: #fff; }
+#adminHistoryView .hs-av.big.hw-av { font-size: 15px; }
+#adminHistoryView .hw-now { font-style: normal; font-size: 10.5px; font-weight: 800; color: #b45309; background: #fef3c7; border-radius: 4px; padding: 1px 5px; margin-left: 3px; }
+#adminHistoryView .hw-item { display: block; }
+#adminHistoryView .hw-item .hs-av { width: 26px; height: 26px; font-size: 12px; }
+#adminHistoryView .hw-score { color: #15803d; }
+#adminHistoryView .hw-score.low { color: #b91c1c; }
+#adminHistoryView .hw-delta { font-size: 11.5px; font-weight: 800; color: #64748b; }
+#adminHistoryView .hw-delta.up { color: #15803d; }
+#adminHistoryView .hw-delta.down { color: #b91c1c; }
 #adminHistoryView .q-o { background: #dcfce7; color: #15803d; }
 #adminHistoryView .q-x { background: #fee2e2; color: #b91c1c; }
 #adminHistoryView .q-f { background: #fef3c7; color: #b45309; }

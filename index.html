@@ -27,7 +27,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261218a">
+  <link rel="stylesheet" href="style.css?v=20261219a">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -516,10 +516,14 @@
 
     <!-- 2. [추가] 배부 기록 섹션 (여기가 없어서 사라졌던 것입니다) -->
     <div id="adminHistoryView" style="display:none; padding:20px; flex-direction:column; gap:15px; width:100%; box-sizing:border-box;">
-        <div class="hs-viewbar"><div class="hs-seg" role="tablist" aria-label="보기 방식"><button type="button" data-hv="student" onclick="setHistView('student')">👤 학생별</button><button type="button" data-hv="table" onclick="setHistView('table')">📃 전체 표</button></div><span class="hs-period" id="hsPeriod"></span></div>
+        <div class="hs-viewbar"><div class="hs-seg" role="tablist" aria-label="보기 방식"><button type="button" data-hv="student" onclick="setHistView('student')">👤 학생별</button><button type="button" data-hv="weekly" onclick="setHistView('weekly')">📝 주간평가</button><button type="button" data-hv="table" onclick="setHistView('table')">📃 전체 표</button></div><span class="hs-period" id="hsPeriod"></span></div>
         <div id="histStudentView" class="hs-lay">
           <aside class="hs-list"><input type="text" id="hsSearch" placeholder="🔍 학생 찾기" oninput="renderHistStudentList()"><div class="hs-seg hs-sort"><button type="button" data-hs-sort="due" onclick="setHsSort('due')">밀린 것 많은 순</button><button type="button" data-hs-sort="name" onclick="setHsSort('name')">이름순</button></div><div id="hsList"></div></aside>
           <section id="hsMain" class="hs-main"></section>
+        </div>
+        <div id="histWeeklyView" class="hs-lay" style="display:none;">
+          <aside class="hs-list"><div id="hwList"></div></aside>
+          <section id="hwMain" class="hs-main"></section>
         </div>
         <div id="histTableView" style="display:flex; flex-direction:column; gap:15px;">
         <div style="display:flex; gap:10px; align-items:center; flex-wrap:wrap; background:#f9fafb; padding:12px; border-radius:8px; border:1px solid #e5e7eb;">
@@ -756,7 +760,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261219e", "qbank.js": "20261218a", "students.js": "20261212a", "print-report.js": "20261219a"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261219f", "qbank.js": "20261218a", "students.js": "20261212a", "print-report.js": "20261219a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261212b"></script>
   <script src="pwa.js?v=20261210a"></script>
