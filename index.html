@@ -395,6 +395,7 @@
         <input type="text" id="weeklyTitleInput" placeholder="시험 제목 (비우면 '이름 주간평가(Lv.N) - N월 N주차')">
         <div class="wk-paper-order">순서
           <button type="button" class="wk-ord" data-ord="source" onclick="setWkOrder('source')">출처 순</button>
+          <button type="button" class="wk-ord" data-ord="type" onclick="setWkOrder('type')" title="모의고사 유형 순서 (목적 → 심경 → … → 순서 → 삽입 → 요약 → 장문)">유형 순</button>
           <button type="button" class="wk-ord" data-ord="level" onclick="setWkOrder('level')">쉬운 것부터</button>
         </div>
       </div>
@@ -591,8 +592,8 @@
             <option value="">정렬 방식 선택</option>
             <option value="number_asc">번호 오름차순</option>
             <option value="number_desc">번호 내림차순</option>
-            <option value="type_asc">유형 가나다순</option>
-            <option value="type_desc">유형 역순</option>
+            <option value="type_asc">유형 순 (모의고사 순서)</option>
+            <option value="type_desc">유형 역순 (모의고사 순서 거꾸로)</option>
             <option value="difficulty_asc">난이도 낮은 순</option>
             <option value="difficulty_desc">난이도 높은 순</option>
             <option value="source_asc">출처 오름차순</option>
@@ -755,7 +756,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261219c", "qbank.js": "20261218a", "students.js": "20261212a", "print-report.js": "20261218b"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261219e", "qbank.js": "20261218a", "students.js": "20261212a", "print-report.js": "20261219a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261212b"></script>
   <script src="pwa.js?v=20261210a"></script>

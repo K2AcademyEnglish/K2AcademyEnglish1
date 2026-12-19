@@ -1480,7 +1480,9 @@ function downloadReportImage(title, studentName, btnEl) {
  *  - 빈 단(다음 묶음이 남은 자리에 안 들어가 쪽 끝이 비는 곳)을 노란 빗금으로 표시하고,
  *    🪄 빈칸 채우기는 뒤쪽의 짧은 단독 문항을 그 자리로 당겨 옵니다(실제로 다시 나눠 보고 줄어들 때만 적용).
  *  - [배부하고 인쇄]를 누르면 그때 보이는 순서로 h.onConfirm(qids, done)을 부릅니다. 번호·OMR은 이 순서를 따릅니다.
- * info: { title, name, rule: 'mix' | 'cart' }  h: { onConfirm(qids, done(err)), onCancel() } */
+ *  - 주간평가(info.weekly)는 주간평가 시험지 모양으로 쪽을 나누고, 빈칸 채우기는 버튼을 눌렀을 때만 합니다(섞기를 골라도 자동으로 안 함).
+ *  - '유형별'은 모의고사 유형 순서(admin-maker.js mkCompareType)를 따릅니다.
+ * info: { title, name, rule: 'mix' | 'cart', weekly }  h: { onConfirm(qids, done(err)), onCancel() } */
 function k2PlanPreview(qs, info, h) {
   info = info || {}; h = h || {};
   const zone = document.getElementById('printSection');
@@ -1495,6 +1497,7 @@ function k2PlanPreview(qs, info, h) {
   });
   const S = { groups, pulled: new Set(), first: {}, pages: [], gh: {}, busy: false, seq: 0, sel: null, zoom: 1 };
   const total = qs.length;
+  const weekly = !!info.weekly;
 
   zone.innerHTML = `
   <style>
@@ -1544,11 +1547,11 @@ function k2PlanPreview(qs, info, h) {
     #printSection .pp-toast.on { opacity:1; }
   </style>
   <div class="pp-bar">
-    <b class="pp-h">📄 쪽 미리보기</b><span class="pp-pill">아직 배부 전</span>
+    <b class="pp-h">📄 쪽 미리보기${weekly ? ' · 주간평가' : ''}</b><span class="pp-pill">아직 배부 전</span>
     <span class="pp-sub">${esc(String(info.name || ''))} · ${esc(String(info.title || '').replace(/<[^>]*>/g, ''))} · ${total}문항</span>
     <span class="pp-sp"></span>
     <label class="pp-lb">순서<select data-pp="rule">
-      <option value="">지금 순서</option><option value="mix">섞기 (지문 세트 단위)</option><option value="number">번호순</option><option value="type">유형별</option><option value="diff">쉬운 것부터</option>
+      <option value="">지금 순서</option><option value="mix">섞기 (지문 세트 단위)</option><option value="number">번호순</option><option value="type">유형별 (모의고사 순서)</option><option value="diff">쉬운 것부터</option>
     </select></label>
     <button type="button" class="pp-b magic" data-pp="fill">🪄 빈칸 채우기</button>
     <button type="button" class="pp-b blue" data-pp="go">✅ 배부하고 인쇄</button>
@@ -1559,7 +1562,7 @@ function k2PlanPreview(qs, info, h) {
     <div class="pp-side">
       <div class="pp-sh"><b>문항 순서</b> <span>끌어서 옮기기 · ▲▼</span><div class="pp-sum"></div></div>
       <div class="pp-list"></div>
-      <div class="pp-sf">번호는 <b>[배부하고 인쇄]</b>를 누를 때 이 순서로 정해지고, 학생 OMR도 같은 번호가 됩니다.<br>[닫기]를 누르면 배부하지 않고 바구니로 돌아갑니다.</div>
+      <div class="pp-sf">번호는 <b>[배부하고 인쇄]</b>를 누를 때 이 순서로 정해지고, 학생 OMR도 같은 번호가 됩니다.<br>[닫기]를 누르면 배부하지 않고 ${weekly ? '주간평가 화면' : '바구니'}로 돌아갑니다.</div>
     </div>
   </div>`;
   const $q = (s) => zone.querySelector(s);
@@ -1598,7 +1601,7 @@ function k2PlanPreview(qs, info, h) {
     const my = ++S.seq;
     setBusy(true);
     try {
-      const built = renderQuestionsForPrint(flat(), info.title, null, info.name, null, { buildOnly: true });
+      const built = renderQuestionsForPrint(flat(), info.title, null, info.name, null, { buildOnly: true, weekly: weekly });
       const doc = frame.contentDocument;
       const oldY = doc && doc.scrollingElement ? doc.scrollingElement.scrollTop : 0;
       doc.open();
@@ -1767,7 +1770,7 @@ function k2PlanPreview(qs, info, h) {
   function sortBy(rule) {
     const key = (g) => meta(g.qs[0]);
     if (rule === 'mix') { const a = S.groups.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } S.groups = a; }
-    else if (rule === 'type') S.groups.sort((a, b) => String(key(a).type).localeCompare(String(key(b).type), 'ko'));
+    else if (rule === 'type') S.groups.sort((a, b) => typeof mkCompareType === 'function' ? mkCompareType(key(a).type, key(b).type) : String(key(a).type).localeCompare(String(key(b).type), 'ko'));
     else if (rule === 'diff') S.groups.sort((a, b) => key(a).lv - key(b).lv);
     else if (rule === 'number') S.groups.sort((a, b) => String(key(a).src + ' ' + key(a).num).localeCompare(String(key(b).src + ' ' + key(b).num), 'ko', { numeric: true }));
   }
@@ -1823,9 +1826,10 @@ function k2PlanPreview(qs, info, h) {
     const v = e.target.value; if (!v || S.busy) return;
     sortBy(v); S.pulled = new Set(); S.sel = null;
     await draw();
-    if (v === 'mix') await fill(true);
+    const auto = v === 'mix' && !weekly;   // 주간평가는 빈칸 채우기를 버튼으로만
+    if (auto) await fill(true);
     e.target.value = '';
-    toast(v === 'mix' ? '섞었어요. 빈 단은 짧은 문항으로 자동으로 채웠어요.' : '순서를 다시 정했어요.');
+    toast(auto ? '섞었어요. 빈 단은 짧은 문항으로 자동으로 채웠어요.' : '순서를 다시 정했어요.');
   });
   let rz = null;
   window.addEventListener('resize', function onRz() {
@@ -1835,7 +1839,7 @@ function k2PlanPreview(qs, info, h) {
 
   (async () => {
     await draw();
-    if (info.rule === 'mix') { const n = await fill(true); if (n) toast('섞은 순서에서 빈 단을 짧은 문항 ' + n + '개로 채웠어요.'); }
+    if (info.rule === 'mix' && !weekly) { const n = await fill(true); if (n) toast('섞은 순서에서 빈 단을 짧은 문항 ' + n + '개로 채웠어요.'); }
   })();
 }
 window.k2PlanPreview = k2PlanPreview;

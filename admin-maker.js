@@ -462,8 +462,10 @@ function sortCartList(type) {
     const isAsc = parts[1] === 'asc';
     
     arr.sort((a, b) => {
+        // 유형: 모의고사 순서(목적 → 심경 → … → 장문). 쪽 미리보기 '유형별'·주간평가 '유형 순'과 같음
+        if (col === 'type') return isAsc ? mkCompareType(a.type, b.type) : mkCompareType(b.type, a.type);
         let valA = '', valB = '';
-        
+
         if (col === 'wrong') {
             valA = a.wrongCount || 0;
             valB = b.wrongCount || 0;
@@ -653,11 +655,9 @@ function switchInvGradeTab(gradeId) {
     if(targetPanel) targetPanel.classList.add('active');
 }
 
-// 2. 필터 버튼 생성 (탭 대응)
-function initInventoryFilters() {
-  
-  // 1. 모의고사 문제 유형 정렬 순서 정의 (원하시는 순서대로 배치)
-  const TYPE_ORDER = [
+// 모의고사 문제 유형 순서 (유형 거르기 목록 · 주간평가 '유형 순' · 쪽 미리보기 '유형별'이 함께 씀)
+// 유형 이름에 들어 있는 첫 키워드의 자리로 순서를 정합니다. 예: "빈칸 추론"은 "빈칸" 자리.
+const MK_TYPE_ORDER = [
       "목적", 
       "심경", "분위기", "심경, 분위기", "심경/분위기",
       "주장", 
@@ -678,23 +678,15 @@ function initInventoryFilters() {
       "장문(41~42)", "장문1", "41~42",
       "장문(43~45)", "장문2", "43~45","복합문단",
       "서술형"
-  ];
+];
+// 목록에 없는 유형은 맨 뒤(999)
+function mkTypeRank(t) { const i = MK_TYPE_ORDER.findIndex(key => String(t || '').includes(key)); return i === -1 ? 999 : i; }
+// 유형 순서대로, 같으면(혹은 둘 다 없으면) 가나다순
+function mkCompareType(a, b) { return (mkTypeRank(a) - mkTypeRank(b)) || String(a || '').localeCompare(String(b || '')); }
 
-  // 2. 정렬 헬퍼 함수
-  const sortByType = (a, b) => {
-      // 입력된 유형(a, b)이 정렬 목록의 어느 키워드를 포함하는지 찾아서 인덱스 반환
-      // 예: "빈칸 추론" 데이터는 "빈칸" 키워드 순서를 따라감
-      let idxA = TYPE_ORDER.findIndex(key => String(a).includes(key));
-      let idxB = TYPE_ORDER.findIndex(key => String(b).includes(key));
-
-      // 목록에 없는 유형은 맨 뒤(999)로 보냄
-      if (idxA === -1) idxA = 999;
-      if (idxB === -1) idxB = 999;
-
-      // 순서가 다르면 순서대로, 같으면(혹은 둘 다 없으면) 가나다순
-      if (idxA !== idxB) return idxA - idxB;
-      return String(a).localeCompare(String(b));
-  };
+// 2. 필터 버튼 생성 (탭 대응)
+function initInventoryFilters() {
+  const sortByType = mkCompareType;
 
   // 3. 데이터 추출 및 정렬
   const distinct = (key) => [...new Set(INVENTORY_DATA.map(x => x[key]).filter(Boolean))].sort();
@@ -2836,7 +2828,8 @@ let WK_LOAD_SEQ = 0;
 let WK_SORT = { key: 'source', dir: 1 };
 let WK_GROUP_SIZE = new Map(); // 지문 세트 키 → 문항 수 (2 이상이면 세트)
 let WK_SWAP = null;            // 시험지에서 [↻ 바꾸기]를 펼친 문항 QID
-let WK_ORDER = (function () { try { return localStorage.getItem('k2_wk_order') === 'level' ? 'level' : 'source'; } catch (e) { return 'source'; } })();  // 시험지 순서
+const WK_ORDERS = ['source', 'type', 'level'];   // 시험지 순서: 출처 순 / 유형 순(모의고사 순서) / 쉬운 것부터
+let WK_ORDER = (function () { try { const o = localStorage.getItem('k2_wk_order'); return WK_ORDERS.includes(o) ? o : 'source'; } catch (e) { return 'source'; } })();
 
 function _wkGradeId(name) {
     const g = WK_GRADES.find(x => x.name === name);
@@ -3341,13 +3334,23 @@ function renderWkScopeSummary() {
 }
 
 function setWkOrder(o) {
-    WK_ORDER = o === 'level' ? 'level' : 'source';
+    WK_ORDER = WK_ORDERS.includes(o) ? o : 'source';
     try { localStorage.setItem('k2_wk_order', WK_ORDER); } catch (e) {}
     renderWkPaper();
 }
 // 시험지(인쇄) 순서
 function _wkOrderedRows() {
     const rows = _wkSelectedRows();
+    if (WK_ORDER === 'type') {
+        // 지문 세트는 세트의 첫 유형 자리에 함께 (세트 안은 출처·번호 순)
+        const gk = r => String(r.groupHash || r.qid), gfirst = new Map();
+        rows.slice().sort(_wkCompareSource).forEach(r => {
+            const g = gk(r), cur = gfirst.get(g);
+            if (!cur || mkCompareType(r.type, cur.type) < 0) gfirst.set(g, r);
+        });
+        const gcmp = (x, y) => mkCompareType(x.type, y.type) || _wkCompareSource(x, y);
+        return rows.sort((a, b) => (gk(a) === gk(b) ? 0 : gcmp(gfirst.get(gk(a)), gfirst.get(gk(b)))) || _wkCompareSource(a, b));
+    }
     if (WK_ORDER !== 'level') return rows.sort(_wkCompareSource);
     const gsum = new Map();
     rows.forEach(r => { const g = String(r.groupHash || r.qid); const x = gsum.get(g) || [0, 0]; x[0] += _wkDiff(r); x[1]++; gsum.set(g, x); });
@@ -3583,21 +3586,23 @@ function submitWeeklyFinal() {
     const customTitle = (titleInput && titleInput.value.trim()) || `${name} 주간평가(Lv.${level}) - ${nowD.getMonth() + 1}월 ${weekStr}`;
     const warn = rows.length !== WK_TARGET ? `\n(권장 20문항과 다릅니다: ${rows.length}문항)` : '';
 
-    showCustomConfirm(`${name} 학생에게 주간평가 ${rows.length}문항을 배부하고 시험지를 엽니다.\n제목: ${customTitle}${warn}`, function() {
-        const loadEl = document.getElementById('loadingOverlay');
-        if (loadEl) {
-            loadEl.querySelector('.loading-text').innerHTML = '주간평가를 배부하고 시험지를 만드는 중...';
-            loadEl.classList.add('active');
-        }
-        const done = () => { if (loadEl) loadEl.classList.remove('active'); };
+    const loadEl = document.getElementById('loadingOverlay');
+    const busy = text => { if (loadEl) { loadEl.querySelector('.loading-text').innerHTML = text; loadEl.classList.add('active'); } };
+    const idle = () => { if (loadEl) loadEl.classList.remove('active'); };
+
+    // 실제 배부: finalQids(쪽 미리보기에서 정한 순서) 그대로 과제를 만들고 그 순서로 시험지를 엽니다.
+    // 번호·OMR·배부기록 재출력 모두 이 순서를 따릅니다. bodies = 이미 받아 둔 문항 본문(없으면 다시 받음)
+    const createNow = (finalQids, bodies, cb) => {
         google.script.run.withSuccessHandler(res => {
-            if (res && res.error) { done(); showCustomAlert('배부 실패: ' + res.error); return; }
+            if (res && res.error) { cb('배부 실패: ' + res.error); return; }
             ADMIN_HISTORY_CACHE = [];
             mkForgetStats([tId]);
             const printName = `${name}(${tId})`;
             const finish = realQs => {
-                done();
-                renderQuestionsForPrint(realQs, customTitle, null, printName, qids, { weekly: true });
+                cb();
+                const byId = new Map(realQs.map(q => [String(q.qid), q]));
+                const ordered = finalQids.map(q => byId.get(String(q))).filter(Boolean);
+                renderQuestionsForPrint(ordered.length === realQs.length ? ordered : realQs, customTitle, null, printName, finalQids, { weekly: true });
                 // 같은 시험을 두 번 내지 않도록 선택·제목을 비우고, 배부 횟수를 다시 받아 옵니다.
                 WK_SEL.clear();
                 if (titleInput) titleInput.value = '';
@@ -3605,13 +3610,37 @@ function submitWeeklyFinal() {
                 loadWeeklyStudentData(true);
             };
             if (res && Array.isArray(res.qs)) { finish(res.qs); return; }
-            mkQBodies(qids).then(finish, err => {
-                done(); showCustomAlert('문항을 불러오지 못했습니다: ' + err);
-            });
+            if (bodies) { finish(bodies); return; }
+            mkQBodies(finalQids).then(finish, err => cb('문항을 불러오지 못했습니다: ' + err));
         }).withFailureHandler(err => {
-            done(); showCustomAlert('배부 실패: ' + err);
-        }).createAssignment(userObj, customTitle, qids, true);
-    });
+            cb('배부 실패: ' + err);
+        }).createAssignment(userObj, customTitle, finalQids, true);
+    };
+
+    // 배부 전 쪽 미리보기: 실제 시험지 모양으로 쪽을 보며 순서를 정한 뒤 배부합니다. (과제출제와 같은 화면)
+    // 처음 순서는 오른쪽 시험지의 순서(출처 순 / 유형 순 / 쉬운 것부터)이고, 🪄 빈칸 채우기는 눌렀을 때만 합니다.
+    const go = () => {
+        busy('쪽 미리보기 준비 중...');
+        mkQBodies(qids).then(qs => {
+            idle();
+            if (!Array.isArray(qs) || !qs.length) { showCustomAlert('문항을 불러오지 못했습니다.'); return; }
+            const byId = new Map(qs.map(q => [String(q.qid), q]));
+            const ordered = qids.map(q => byId.get(q)).filter(Boolean);
+            if (typeof k2PlanPreview !== 'function') {   // 혹시 인쇄 파일이 예전 것이면 예전처럼 바로 배부
+                busy('주간평가를 배부하고 시험지를 만드는 중...');
+                createNow(qids, ordered, err => { idle(); if (err) showCustomAlert(err); });
+                return;
+            }
+            k2PlanPreview(ordered, { title: customTitle, name: `${name}(${tId})`, rule: 'cart', weekly: true }, {
+                onConfirm: (finalQids, done) => createNow(finalQids, ordered, done)
+            });
+        }, err => {
+            idle();
+            showCustomAlert('문항을 불러오지 못했습니다: ' + err);
+        });
+    };
+    if (warn) showCustomConfirm(`주간평가 문항 수를 확인해 주십시오.${warn}\n그래도 쪽 미리보기로 넘어갈까요?`, go);
+    else go();
 }
 
 // [추가] 배부 기록 조회 버튼 자동 바인딩 (이 파일은 관리자 로그인 뒤에 받으므로 이미 화면이 준비돼 있을 수 있음)
