@@ -49,6 +49,32 @@ function mkForgetStats(ids) {
     ids.forEach(id => { MK_STATS.delete(id); MK_STATS_PENDING.delete(id); MK_EXTRA_ALAST.delete(id); });
 }
 
+/* [속도] 문항 본문(쪽 미리보기·인쇄·재출력·문항 보기): Firestore의 문제은행 복사본에서 먼저 읽고, 없는 것만 서버에서 받습니다.
+ * 복사본이 없거나 오래됐으면 서버에 '그 시트 복사본을 새로 써 달라'(3번째 인자 true)고 함께 알립니다.
+ * Firestore가 꺼져 있거나 실패하면 예전처럼 서버(getQuestionsByQids)로 받습니다. 돌려주는 순서·모양은 서버와 같습니다.
+ */
+function mkQBodies(qids) {
+    const want = (qids || []).map(String);
+    if (!want.length) return Promise.resolve([]);
+    const server = (ids, fill) => gsCall('getQuestionsByQids', fill ? [ids, false, true] : [ids]);
+    const fs = window.K2FS;
+    if (!fs || !fs.questions) return server(want);
+    return fs.questions(want).catch(() => ({ got: new Map(), fill: false })).then(r => {
+        const miss = want.filter(id => !r.got.has(id));
+        // 문항마다 새 복사본을 돌려줍니다(같은 문항이 두 번 들어 있어도 서로 영향이 없도록 — 서버와 같게).
+        const copy = q => JSON.parse(JSON.stringify(q));
+        if (!miss.length) return want.map(id => copy(r.got.get(id)));
+        return server([...new Set(miss)], r.fill).then(rows => {
+            if (r.fill && fs.forgetSheets) fs.forgetSheets(miss);
+            const m = new Map(r.got);
+            (rows || []).forEach(q => { if (q && q.qid) m.set(String(q.qid), q); });
+            return want.map(id => m.get(id)).filter(Boolean).map(copy);
+        });
+    });
+}
+// 이 파일은 선생님 로그인 뒤에 받으므로, 받자마자 Firestore 읽기 표를 미리 받아 둡니다.
+try { if (window.K2FS && window.K2FS.warm) window.K2FS.warm(); } catch (e) {}
+
 function _mkFetchExtraAlast(id) {
     const fresh = mkStatsHit(id);
     if (!id || (MK_EXTRA_ALAST.has(id) && fresh && Date.now() - fresh.at < MK_STATS_EXTRA_MS)) return Promise.resolve(MK_EXTRA_ALAST.get(id));
@@ -1847,7 +1873,7 @@ function _hsQBodies(r) {
   const need = [...new Set(cells.map(c => c.qid).filter(q => q && !HS_QBODY.has(q)))];
   if (!need.length) return Promise.resolve();
   if (HS_QBODY_REQ.has(r.id)) return HS_QBODY_REQ.get(r.id);
-  const p = gsCall('getQuestionsByQids', [need]).then(list => {
+  const p = mkQBodies(need).then(list => {
     (list || []).forEach(q => { if (q && q.qid) HS_QBODY.set(String(q.qid), q); });
   }).finally(() => HS_QBODY_REQ.delete(r.id));
   HS_QBODY_REQ.set(r.id, p);
@@ -2042,19 +2068,19 @@ function doReprintAssignment(studentName, qidsStr, originalTitle, originalDate, 
      loadEl.classList.add('active');
   }
 
-  google.script.run.withSuccessHandler(qs => {
+  mkQBodies(qids).then(qs => {
      if(loadEl) loadEl.classList.remove('active');
-     
+
      const finalTitle = originalTitle || (studentName + ' 학생의 과제');
-     
+
      // ★ [여기가 중요] 넘겨받은 originalDate를 인쇄 함수에 전달
      const printName = studentId ? `${studentName}(${studentId})` : studentName;
      renderQuestionsForPrint(qs, finalTitle, originalDate, printName, qids, { weekly: !!isWeekly });
 
-  }).withFailureHandler(err => {
+  }, err => {
      if(loadEl) loadEl.classList.remove('active');
      showCustomAlert('문제 로드 실패: ' + err);
-  }).getQuestionsByQids(qids);
+  });
 }
 
 // 원래 과제의 문항 번호(qids 순서)를 각 문항에 붙입니다. 인쇄 화면이 이 번호를 그대로 씁니다.
@@ -2174,7 +2200,7 @@ async function batchPrintAssignments(ids, wrongOnly) {
         qs = _wrongOnlyQs(await gsCall('loadRetryData', [r.studentId, qids, r.id]));
         if (!qs.length) { skipped.push(r.student + ' (오답 없음)'); continue; }
       } else {
-        qs = await gsCall('getQuestionsByQids', [qids]);
+        qs = await mkQBodies(qids);
       }
       items.push({ r, qids, qs });
     }
@@ -2684,7 +2710,7 @@ if (btnPrintChecked) {
 
         // 배부 전 쪽 미리보기: 문항 본문만 먼저 받아 실제 인쇄 쪽을 보여 주고, 여기서 순서를 정한 뒤 배부합니다.
         if(loadEl) { loadEl.querySelector('.loading-text').innerText = '쪽 미리보기 준비 중...'; loadEl.classList.add('active'); }
-        google.script.run.withSuccessHandler(qs => {
+        mkQBodies(qids).then(qs => {
             if(loadEl) loadEl.classList.remove('active');
             if (!Array.isArray(qs) || !qs.length) { showCustomAlert('문항을 불러오지 못했습니다.'); return; }
             if (typeof k2PlanPreview !== 'function') { // 혹시 인쇄 파일이 예전 것이면 예전처럼 바로 배부
@@ -2694,10 +2720,10 @@ if (btnPrintChecked) {
             k2PlanPreview(qs, { title: customTitle, name: printStudentName, rule: cartOrder ? 'cart' : 'mix' }, {
                 onConfirm: (finalQids, done) => createNow(finalQids, done)
             });
-        }).withFailureHandler(err => {
+        }, err => {
             if(loadEl) loadEl.classList.remove('active');
             showCustomAlert('문항을 불러오지 못했습니다: ' + err);
-        }).getQuestionsByQids(qids);
+        });
     }
 };
 }
@@ -3579,9 +3605,9 @@ function submitWeeklyFinal() {
                 loadWeeklyStudentData(true);
             };
             if (res && Array.isArray(res.qs)) { finish(res.qs); return; }
-            google.script.run.withSuccessHandler(finish).withFailureHandler(err => {
+            mkQBodies(qids).then(finish, err => {
                 done(); showCustomAlert('문항을 불러오지 못했습니다: ' + err);
-            }).getQuestionsByQids(qids);
+            });
         }).withFailureHandler(err => {
             done(); showCustomAlert('배부 실패: ' + err);
         }).createAssignment(userObj, customTitle, qids, true);
@@ -3966,7 +3992,7 @@ function _mkTogglePreview(qid) {
     if (tr) tr.insertAdjacentHTML('afterend', _mkPvRowHtml(qid));
     if (MK_PV_CACHE.has(qid)) return;
     const paint = () => { const r = document.querySelector(`#invTbody tr.mk-pv-row[data-pv-of="${CSS.escape(qid)}"]`); if (r) r.outerHTML = _mkPvRowHtml(qid); };
-    gsCall('getQuestionsByQids', [[qid]]).then(list => {
+    mkQBodies([qid]).then(list => {
         const q = (list || []).find(x => String(x.qid) === String(qid)) || (list || [])[0];
         MK_PV_CACHE.set(qid, q || { err: '문제를 찾지 못했습니다.' });
         paint();

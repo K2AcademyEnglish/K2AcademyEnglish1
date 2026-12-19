@@ -15,6 +15,8 @@
   // CURRENT_USER는 app-core.js의 let 변수라 window에 붙어 있지 않습니다. 이름으로 직접 읽습니다.
   const cur = () => (typeof CURRENT_USER !== 'undefined' ? CURRENT_USER : null);
   const student = () => { const u = cur(); return u && u.id && u.role === 'student' ? u : null; };
+  // 문항 복사본(qb/…)을 읽을 수 있는 사람: 학생 + 선생님(관리자). 과제 OMR(k2s/…)은 학생만.
+  const reader = () => { const u = cur(); return u && u.id && (u.role === 'student' || u.role === 'manager') ? u : null; };
 
   function fetchT(url, opts) {
     const ctl = typeof AbortController === 'function' ? new AbortController() : null;
@@ -23,14 +25,14 @@
       .finally(() => { if (timer) clearTimeout(timer); });
   }
 
-  async function exchange(r, uid) {
+  async function exchange(r, uid, role) {
     const res = await fetchT('https://identitytoolkit.googleapis.com/v1/accounts:signInWithCustomToken?key=' + encodeURIComponent(r.apiKey), {
       method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ token: r.token, returnSecureToken: true })
     });
     if (!res.ok) throw new Error('fs sign-in ' + res.status);
     const j = await res.json();
-    return { uid, sid: r.sid, pid: r.projectId, key: r.apiKey, idt: j.idToken, rt: j.refreshToken, exp: Date.now() + (Number(j.expiresIn) || 3600) * 1000 };
+    return { uid, role, sid: r.sid, pid: r.projectId, key: r.apiKey, idt: j.idToken, rt: j.refreshToken, exp: Date.now() + (Number(j.expiresIn) || 3600) * 1000 };
   }
   async function refresh(a) {
     const res = await fetchT('https://securetoken.googleapis.com/v1/token?key=' + encodeURIComponent(a.key), {
@@ -42,25 +44,28 @@
     return Object.assign({}, a, { idt: j.id_token, rt: j.refresh_token || a.rt, exp: Date.now() + (Number(j.expires_in) || 3600) * 1000 });
   }
 
-  // 지금 학생의 읽기 표. 없거나 꺼져 있으면 null.
+  // 저장해 둔 표가 이 사람 것인지 (예전에 저장한 것은 role이 없고 학생 것)
+  const mine = (a, u) => !!a && a.uid === u.id && (a.role || 'student') === u.role;
+  // 지금 로그인한 사람(학생·선생님)의 읽기 표. 없거나 꺼져 있으면 null.
   function auth() {
-    const u = student();
+    const u = reader();
     if (!u) return Promise.resolve(null);
     if (authP) return authP;
     authP = (async () => {
       let a = load();
-      if (a && a.uid !== u.id) { a = null; save(null); }
+      if (a && !mine(a, u)) { a = null; save(null); }
       if (a && a.off) { if (Date.now() - a.off < 3600e3) return null; a = null; }
       if (a && a.idt && a.exp - Date.now() > 120e3) return a;
       if (a && a.rt) {
         try { a = await refresh(a); save(a); return a; } catch (e) { a = null; }
       }
       if (typeof gsCall !== 'function') return null;
-      const r = await gsCall('getFsToken', [u]).catch(() => null);
+      // 선생님은 문항 복사본만 읽는 표(getFsTokenAdmin)를 받습니다. 서버가 예전 버전이면 실패 → 1시간 뒤 다시.
+      const r = await (u.role === 'manager' ? gsCall('getFsTokenAdmin', []) : gsCall('getFsToken', [u])).catch(() => null);
       if (cur() !== u) return null;
-      if (!r || !r.token) { save({ uid: u.id, off: Date.now() }); return null; }
+      if (!r || !r.token) { save({ uid: u.id, role: u.role, off: Date.now() }); return null; }
       // 표 바꾸기가 실패하면(Firebase Authentication 미설정 등) 1시간 동안 다시 시도하지 않습니다.
-      try { a = await exchange(r, u.id); } catch (e) { if (cur() === u) save({ uid: u.id, off: Date.now() }); return null; }
+      try { a = await exchange(r, u.id, u.role); } catch (e) { if (cur() === u) save({ uid: u.id, role: u.role, off: Date.now() }); return null; }
       if (cur() !== u) return null;
       save(a);
       return a;
@@ -71,7 +76,7 @@
   // 바로 쓸 수 있는 표가 있는지(없으면 서버에 표를 받으러 가야 해서 느림)
   function ready(u) {
     const a = load();
-    return !!(a && a.uid === u.id && !a.off && (a.rt || (a.idt && a.exp - Date.now() > 120e3)));
+    return !!(mine(a, u) && !a.off && (a.rt || (a.idt && a.exp - Date.now() > 120e3)));
   }
   // 문서 하나 읽기 → { d: 내용(JSON), h: 표식 } 또는 null
   // 표가 아직 없으면 기다리지 않고 null(뒤에서 표를 받아 둠) — 화면은 예전 방식으로 받습니다.
@@ -99,12 +104,14 @@
    * 복사본이 없거나, 버전이 다르거나, 쓴 지 6시간이 넘으면 '채워 달라'(fill)고 알려 줍니다 → 서버가 새로 써 둠. */
   const QB_MEM = new Map();          // 시트 이름 → { at, v, t, big, cols }
   const QB_MEM_MS = 10 * 60e3, QB_MAX_AGE = 6 * 3600e3;
+  // 선생님은 문제은행에서 고친 문항을 바로 다시 보는 일이 많아 15초만 기억합니다(연속으로 누를 때만 묶임). 학생은 10분.
+  const memMs = () => { const u = cur(); return u && u.role === 'manager' ? 15e3 : QB_MEM_MS; };
   let qbVer = { at: 0, v: '' }, qbOffAt = 0;
   const hex = s => Array.from(new TextEncoder().encode(String(s)), b => ('0' + b.toString(16)).slice(-2)).join('');
   const sheetOf = qid => { const m = String(qid).match(/^(.+)!([0-9]+)$/); return m ? { n: m[1], c: m[2] } : null; };
   async function qbRead(names, a) {
     const base = 'projects/' + a.pid + '/databases/(default)/documents/qb/';
-    const needVer = Date.now() - qbVer.at > QB_MEM_MS;
+    const needVer = Date.now() - qbVer.at > memMs();
     const docs = names.map(n => base + hex(n));
     if (needVer) docs.push(base + '_ver');
     const res = await fetchT('https://firestore.googleapis.com/v1/projects/' + encodeURIComponent(a.pid) + '/databases/(default)/documents:batchGet', {
@@ -135,7 +142,7 @@
      * 학생이 아니거나 표가 아직 없으면 got이 비어 있습니다(화면은 서버로 받음). */
     async questions(qids) {
       const got = new Map();
-      const u = student();
+      const u = reader();
       if (!u || !ready(u) || typeof TextEncoder !== 'function') { if (u) auth(); return { got, fill: false }; }
       if (Date.now() - qbOffAt < 3600e3) return { got, fill: false };
       const ids = [...new Set((qids || []).map(String))];
@@ -144,8 +151,8 @@
       try {
         const a = await auth();
         if (!a || a.uid !== u.id) return { got, fill: false };
-        const need = names.filter(n => { const d = QB_MEM.get(n); return !d || Date.now() - d.at > QB_MEM_MS; });
-        if (need.length || Date.now() - qbVer.at > QB_MEM_MS) { if (!(await qbRead(need, a))) return { got, fill: false }; }
+        const need = names.filter(n => { const d = QB_MEM.get(n); return !d || Date.now() - d.at > memMs(); });
+        if (need.length || Date.now() - qbVer.at > memMs()) { if (!(await qbRead(need, a))) return { got, fill: false }; }
         if (cur() !== u) return { got: new Map(), fill: false };
       } catch (e) { return { got, fill: false }; }
       let fill = false;
@@ -168,7 +175,7 @@
       return getDoc('omr/' + id).then(r => (r && r.d && Array.isArray(r.d.qs) && r.d.qs.length && r.d.history) ? r : null);
     },
     // 로그인 직후 미리 표를 받아 둡니다(첫 OMR을 열 때 기다리지 않도록).
-    warm() { if (student()) auth(); },
+    warm() { if (reader()) auth(); },
     clear() { save(null); }
   };
 })();

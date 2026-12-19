@@ -10,9 +10,10 @@ service cloud.firestore {
       allow read: if request.auth != null && request.auth.token.sid == sid;
       allow write: if false;
     }
-    // 문제은행 문항 복사본: 로그인한 학생(서버가 발급한 표, sid 있음)이면 읽기. (서버 getQuestionsByQids와 같은 범위)
+    // 문제은행 문항 복사본: 로그인한 학생(서버가 발급한 표, sid 있음)이나 선생님(getFsTokenAdmin의 표, adm 표시)이면 읽기.
+    // (서버 getQuestionsByQids와 같은 범위)
     match /qb/{doc} {
-      allow read: if request.auth != null && request.auth.token.sid is string;
+      allow read: if request.auth != null && (request.auth.token.sid is string || request.auth.token.adm == true);
       allow write: if false;
     }
     match /{document=**} {

@@ -58,7 +58,7 @@ const PUBLIC_API_ = new Set([
   // 휴대폰 알림(푸시): 설정값(공개) · 이 기기 등록/해제 (학생)
   'getPushConfig', 'pushRegister', 'pushUnregister',
   // [속도] Firestore 읽기용 복사본: 학생 읽기 권한(1시간짜리 표) 받기
-  'getFsToken',
+  'getFsToken', 'getFsTokenAdmin',
   // 설정: 내 PIN 바꾸기 (학생)
   'changeMyPin',
   // 단어장: 사진에서 글자 읽기 (구글 드라이브 글자 인식)
@@ -96,7 +96,8 @@ const ADMIN_API_ = new Set([
   'deleteWord', 'getVocabOverview',
   'qbListSheets', 'qbLoadSheet', 'qbWriteQuestions', 'qbCreateSheet', 'qbSetHidden', 'qbMoveColumns', 'qbMoveQuestions', 'qbDeleteStagingCols',
   'qbGetBooks', 'qbSaveBooks',
-  'deleteAssignments', 'adminCompleteAssignments'
+  'deleteAssignments', 'adminCompleteAssignments',
+  'getFsTokenAdmin'
 ]);
 
 // 학생 기능: 로그인 토큰이 있어야 하고, 학생이면 요청 속 학생 ID(아래 함수로 꺼냄)가 로그인한 ID와 같아야 합니다.
@@ -6743,14 +6744,28 @@ function getFsToken(user) {
   if (!user || !user.id || !_fsOn_()) return null;
   const sa = _pushSA_(), web = _pushWebConfig_();
   if (!sa || !web || !web.apiKey) return null;
-  const sid = _fsSidKey_(user.id), now = Math.floor(Date.now() / 1000);
+  const sid = _fsSidKey_(user.id);
+  return { token: _fsCustomToken_(sa, 'k2_' + sid, { sid: sid }), sid: sid, apiKey: web.apiKey, projectId: sa.project_id };
+}
+// [관리자] Firestore 읽기 표 받기: 문제은행 문항 복사본(qb/…)만 읽을 수 있습니다(adm 표시, 학생키 없음 → k2s/… 는 못 읽음).
+// 과제출제·배부기록이 문항 본문(쪽 미리보기·인쇄·문항 보기)을 복사본에서 먼저 읽는 데 씁니다.
+function getFsTokenAdmin() {
+  _guardDirect_();
+  if (!_REQ_MGR_ || !_REQ_MGR_.id || !_fsOn_()) return null;
+  const sa = _pushSA_(), web = _pushWebConfig_();
+  if (!sa || !web || !web.apiKey) return null;
+  return { token: _fsCustomToken_(sa, 'k2a_' + _fsSidKey_(_REQ_MGR_.id), { adm: true }), apiKey: web.apiKey, projectId: sa.project_id };
+}
+// Firebase 사용자 지정 토큰(1시간). 화면이 이것을 Firebase 표로 바꿔 씁니다.
+function _fsCustomToken_(sa, uid, claims) {
+  const now = Math.floor(Date.now() / 1000);
   const b64 = v => Utilities.base64EncodeWebSafe(v).replace(/=+$/, '');
   const head = b64(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
   const claim = b64(JSON.stringify({ iss: sa.client_email, sub: sa.client_email,
     aud: 'https://identitytoolkit.googleapis.com/google.identity.identitytoolkit.v1.IdentityToolkit',
-    iat: now, exp: now + 3600, uid: 'k2_' + sid, claims: { sid: sid } }));
+    iat: now, exp: now + 3600, uid: uid, claims: claims }));
   const sig = b64(Utilities.computeRsaSha256Signature(head + '.' + claim, sa.private_key));
-  return { token: head + '.' + claim + '.' + sig, sid: sid, apiKey: web.apiKey, projectId: sa.project_id };
+  return head + '.' + claim + '.' + sig;
 }
 
 // [편집기에서 실행] Firestore 설정 점검. 결과를 실행 로그에 보여 줍니다.
