@@ -2417,7 +2417,7 @@ function createAssignment(targetUserObj, filterSummary, qids, isWeekly) {
     _fsPrewriteOMR_([{ sid: targetUserObj && targetUserObj.id, aid: assignmentId }], qids);
     // 인쇄용 문항 본문은 잠금을 푼 뒤 읽어 함께 전달 (1-Trip 유지)
     const qs = getQuestionsByQids(qids);
-    _qsTouch_();
+    _qaTouch_([targetUserObj && targetUserObj.id]);   // 이 학생의 배부 기록만 새로 읽게 함 (다른 학생·풀이 통계는 그대로)
     return { success: true, assignmentId: assignmentId, qs: qs, title: title };
   } catch (e) {
     return { error: String(e && e.message ? e.message : e) };
@@ -2458,7 +2458,7 @@ function createBulkAssignments(userList, title, qids) {
     }
 
     const qs = getQuestionsByQids(qids);
-    _qsTouch_();
+    _qaTouch_(userList.map(u => u && u.id));
     return { success: true, count: userList.length, qs: qs };
   } catch (e) {
     return { error: String(e && e.message ? e.message : e) };
@@ -3480,8 +3480,11 @@ function getQuestionMetaIndex(knownVersion) {
 }
 
 // 학생 로그를 한 번만 훑어 (1) 문항별 최근 과제 기준 풀이 상태 (2) 유형별 정답률을 함께 계산합니다.
-/* [속도] 학생 풀이 통계 기억: 그 학생이 새로 답을 내거나(학생별 버전) 과제가 새로 나가거나 지워질 때(전체 버전),
- * 또는 날짜가 바뀔 때(7일·30일 기준이 달라짐)만 다시 계산합니다. 과제출제에서 학생을 다시 고를 때 바로 뜹니다. */
+/* [속도] 학생 풀이 통계 기억 — 두 부분을 따로 기억합니다.
+ *  (1) 풀이 통계(답안 기록을 훑는 무거운 부분): 그 학생이 새로 답을 내거나(QS_VER_학생), 과제를 지우거나(QS_VER 전체),
+ *      날짜가 바뀔 때(7일·30일 기준이 달라짐)만 다시 계산합니다.
+ *  (2) 배부 기록(과제 시트만 보는 가벼운 부분): 그 학생에게 과제를 새로 낼 때(QA_VER_학생), 과제를 지울 때(QS_VER 전체)만 다시 읽습니다.
+ * 과제를 낼 때 다른 학생의 기억과 그 학생의 풀이 통계는 버리지 않습니다(예전에는 한 번 낼 때마다 모든 학생을 처음부터 다시 계산). */
 function _qsTouch_(studentId) {
   try {
     const c = CacheService.getScriptCache();
@@ -3489,19 +3492,46 @@ function _qsTouch_(studentId) {
     else c.put('QS_VER', Utilities.getUuid(), 21600);
   } catch (e) {}
 }
+// 배부 기록만 새로 읽게 합니다(학생 ID 목록). 누구 것인지 모르면 전체를 버립니다.
+function _qaTouch_(studentIds) {
+  try {
+    const put = {};
+    (Array.isArray(studentIds) ? studentIds : [studentIds]).forEach(id => {
+      const sid = String(id || '').trim().toLowerCase();
+      if (sid) put['QA_VER_' + sid] = Utilities.getUuid();
+    });
+    if (Object.keys(put).length) CacheService.getScriptCache().putAll(put, 21600);
+    else _qsTouch_();
+  } catch (e) { _qsTouch_(); }
+}
 function _studentQuestionStats_(studentIdInput, days) {
   const sid = String(studentIdInput || '').trim().toLowerCase();
-  let key = '';
-  try {
-    key = 'QSTAT_' + sid + '_' + (Number(days) || 0) + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd') +
-          '_' + _cacheVer_('QS_VER') + '_' + _cacheVer_('QS_VER_' + sid);
-    if (key.length > 200) key = '';
-    const hit = key ? _getLargeCache(key) : null;
-    if (hit) return JSON.parse(hit);
-  } catch (e) { key = ''; }
-  const r = _studentQuestionStatsRaw_(studentIdInput, days);
-  if (key) { try { _putLargeCache(key, JSON.stringify(r)); } catch (e) {} }
-  return r;
+  // 버전 3개를 한 번에 읽습니다(없는 것은 새로 만듦).
+  const ver = {};
+  let cacheOk = !!sid;
+  if (cacheOk) {
+    try {
+      const c = CacheService.getScriptCache();
+      const names = ['QS_VER', 'QS_VER_' + sid, 'QA_VER_' + sid];
+      const got = c.getAll(names) || {};
+      const made = {};
+      names.forEach(n => { ver[n] = got[n] || (made[n] = Utilities.getUuid()); });
+      if (Object.keys(made).length) c.putAll(made, 21600);
+    } catch (e) { cacheOk = false; }
+  }
+  const read = (key, make) => {
+    if (!cacheOk || key.length > 200) return make();
+    try { const hit = _getLargeCache(key); if (hit) return JSON.parse(hit); } catch (e) {}
+    const v = make();
+    try { _putLargeCache(key, JSON.stringify(v)); } catch (e) {}
+    return v;
+  };
+  const day = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyyMMdd');
+  const r = read('QSTAT2_' + sid + '_' + (Number(days) || 0) + '_' + day + '_' + ver['QS_VER'] + '_' + ver['QS_VER_' + sid],
+                 () => _studentQuestionStatsRaw_(studentIdInput, days));
+  const asg = read('QASG_' + sid + '_' + ver['QS_VER'] + '_' + ver['QA_VER_' + sid],
+                   () => { const a = _studentAssignInfo_(studentIdInput); return { counts: a.counts, last: a.last }; });
+  return { qstats: r.qstats, stats: r.stats, stats7: r.stats7, qrecent: r.qrecent, acounts: asg.counts, alast: asg.last };
 }
 function _studentQuestionStatsRaw_(studentIdInput, days) {
   const targetId = String(studentIdInput || '').trim().toLowerCase();
@@ -3590,8 +3620,8 @@ function _studentQuestionStatsRaw_(studentIdInput, days) {
     }
   });
 
-  const asg = _studentAssignInfo_(studentIdInput);
-  return { qstats: qstats, stats: stats, stats7: stats7, qrecent: qrecent, acounts: asg.counts, alast: asg.last };
+  // 배부 기록(acounts·alast)은 _studentQuestionStats_에서 따로 기억해 붙입니다.
+  return { qstats: qstats, stats: stats, stats7: stats7, qrecent: qrecent };
 }
 
 // 학생에게 배부된 횟수와 마지막 배부 시각 (문항 QID별).

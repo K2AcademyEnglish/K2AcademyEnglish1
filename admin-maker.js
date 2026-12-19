@@ -12,10 +12,48 @@ function _mkStudentName(id) {
     return f ? f.name : id;
 }
 
+/* [속도] 학생 풀이 통계를 이 화면에 기억합니다.
+ * - 한 번 받은 학생은 다시 고를 때 서버를 기다리지 않고 바로 보여 주고, 오래됐으면 뒤에서 새로 받아 바꿉니다.
+ * - 기준 학생·함께 고른 학생이 같은 것을 씁니다(함께 고른 학생을 기준으로 바꿔도 바로 뜸).
+ * - 과제를 내거나 지우면 그 학생 것을 버립니다(mkForgetStats).
+ */
+const MK_STATS = new Map();          // 학생ID → { at, user, data }
+const MK_STATS_PENDING = new Map();  // 학생ID → { user, p }
+const MK_STATS_FRESH_MS = 20000;     // 이보다 오래된 것을 보여 줬으면 뒤에서 새로 받음
+const MK_STATS_EXTRA_MS = 5 * 60000; // 함께 고른 학생의 배부 기록을 그대로 믿는 시간
+
+function mkStatsHit(id) {
+    const h = MK_STATS.get(id);
+    return (h && h.user === CURRENT_USER) ? h : null;
+}
+// maxAgeMs: 생략 = 기억한 것이 있으면 그대로 / 0 = 꼭 새로 받기 / 그 밖 = 그 시간 안의 것만 그대로
+function mkFetchStats(id, maxAgeMs) {
+    const hit = mkStatsHit(id);
+    if (hit && (maxAgeMs == null || Date.now() - hit.at < maxAgeMs)) return Promise.resolve(hit.data);
+    const pend = MK_STATS_PENDING.get(id);
+    if (pend && pend.user === CURRENT_USER) return pend.p;
+    const entry = { user: CURRENT_USER, p: null };
+    entry.p = gsCall('getStudentQuestionStats', [id, MAKER_INSIGHT_DAYS]).then(r => {
+        // 받는 사이에 과제를 냈거나(버림) 다른 사람이 로그인했으면 기억하지 않습니다.
+        if (MK_STATS_PENDING.get(id) === entry && CURRENT_USER === entry.user) MK_STATS.set(id, { at: Date.now(), user: entry.user, data: r || {} });
+        return r;
+    });
+    const clear = () => { if (MK_STATS_PENDING.get(id) === entry) MK_STATS_PENDING.delete(id); };
+    entry.p.then(clear, clear);
+    MK_STATS_PENDING.set(id, entry);
+    return entry.p;
+}
+// ids를 주지 않으면 모두 버립니다.
+function mkForgetStats(ids) {
+    if (!ids) { MK_STATS.clear(); MK_STATS_PENDING.clear(); MK_EXTRA_ALAST.clear(); return; }
+    ids.forEach(id => { MK_STATS.delete(id); MK_STATS_PENDING.delete(id); MK_EXTRA_ALAST.delete(id); });
+}
+
 function _mkFetchExtraAlast(id) {
-    if (!id || MK_EXTRA_ALAST.has(id)) return Promise.resolve(MK_EXTRA_ALAST.get(id));
+    const fresh = mkStatsHit(id);
+    if (!id || (MK_EXTRA_ALAST.has(id) && fresh && Date.now() - fresh.at < MK_STATS_EXTRA_MS)) return Promise.resolve(MK_EXTRA_ALAST.get(id));
     if (MK_EXTRA_PENDING.has(id)) return MK_EXTRA_PENDING.get(id);
-    const pr = gsCall('getStudentQuestionStats', [id, 0]).then(r => {
+    const pr = mkFetchStats(id, MK_STATS_EXTRA_MS).then(r => {
         MK_EXTRA_ALAST.set(id, (r && r.alast) || {});
         return MK_EXTRA_ALAST.get(id);
     }).catch(err => {
@@ -76,7 +114,12 @@ function openStudentSelectModal() {
     const search = document.getElementById('studentSelectSearch');
     if (search) search.value = '';
     _mkPickCount();
-    listDiv.onchange = _mkPickCount;
+    // 체크하는 순간 그 학생의 기록을 미리 받기 시작합니다([선택 완료]를 누를 때쯤이면 와 있음).
+    listDiv.onchange = e => {
+        _mkPickCount();
+        const t = e && e.target;
+        if (t && t.checked && t.value) mkFetchStats(t.value).catch(() => {});
+    };
     document.getElementById('adminStudentSelectModal').style.display = 'flex';
     if (search) setTimeout(() => { try { search.focus(); } catch (e) {} }, 30);
 }
@@ -544,12 +587,15 @@ function loadInventoryData(opts) {
   RECENT_LOADED_FOR = '';
   if (MC_TAB === 'recent') switchCartTab('recent');
 
+  // 이 화면에서 이미 받은 학생이면 기억한 것을 바로 보여 주고, 오래됐으면 뒤에서 새로 받아 바꿉니다.
+  const remembered = mkStatsHit(val);
+  const rememberedAt = remembered ? remembered.at : 0;
   fetchInventoryRows(val).then(data => {
     if (requestSequence !== INVENTORY_REQUEST_SEQUENCE || CURRENT_USER !== requestUser || (selectEl && selectEl.value !== val)) return;
     if(loadEl) loadEl.classList.remove('active');
-    
+
     INVENTORY_DATA = (data || []).filter(q => q && q.qid);
-    
+
     if(INVENTORY_DATA.length === 0) { showCustomAlert('등록된 문제가 없습니다.'); return; }
 
     document.getElementById('inventorySection').style.display = 'flex';
@@ -557,7 +603,8 @@ function loadInventoryData(opts) {
     renderMakerInsight();
     renderInventoryTable();
     renderCartTable();
-      
+    if (rememberedAt && Date.now() - rememberedAt > MK_STATS_FRESH_MS) refreshInventoryStats();
+
   }, err => {
     if (requestSequence !== INVENTORY_REQUEST_SEQUENCE || CURRENT_USER !== requestUser) return;
     if(loadEl) loadEl.classList.remove('active');
@@ -1971,6 +2018,7 @@ function runDeleteAssignments(ids, withLogs) {
   gsCall('deleteAssignments', [ids, { withLogs: withLogs }]).then(res => {
     if (CURRENT_USER !== user) return;
     const gone = new Set(ids);
+    mkForgetStats(); // 과제를 지우면 배부 횟수(답안도 지웠으면 풀이 통계)가 달라짐
     ADMIN_HISTORY_CACHE = ADMIN_HISTORY_CACHE.filter(r => !gone.has(r.id));
     ids.forEach(id => HISTORY_SELECTED.delete(id));
     ['adminHist2:3m', 'adminHist2:all'].forEach(k => swrInvalidate(k, user.id));
@@ -2621,6 +2669,7 @@ if (btnPrintChecked) {
             google.script.run.withSuccessHandler(res => {
                 if(res && res.error) { done('출제 실패: ' + res.error); return; }
                 ADMIN_HISTORY_CACHE = []; // 배부기록 캐시 무효화
+                mkForgetStats(targetUsers.map(u => u.id)); // 방금 낸 학생들의 배부 기록은 새로 받아야 함
                 // 서버에서 바로 넘어온 res.qs로 인쇄 창을 열고, 그림이 다 뜨면 인쇄 대화상자를 띄웁니다.
                 renderQuestionsForPrint(res.qs, customTitle, null, printStudentName, finalQids, { autoPrint: true });
                 // 예전처럼 같은 과제를 실수로 또 내지 않도록 기준 학생만 남깁니다.
@@ -3510,6 +3559,7 @@ function submitWeeklyFinal() {
         google.script.run.withSuccessHandler(res => {
             if (res && res.error) { done(); showCustomAlert('배부 실패: ' + res.error); return; }
             ADMIN_HISTORY_CACHE = [];
+            mkForgetStats([tId]);
             const printName = `${name}(${tId})`;
             const finish = realQs => {
                 done();
@@ -3572,8 +3622,8 @@ function buildInventoryRows(metaRows, qstats, acounts, alast) {
 const MAKER_INSIGHT_DAYS = 30;
 let MAKER_INSIGHT = null; // { studentId, stats, qrecent }
 
-function fetchInventoryRows(studentId) {
-  return Promise.all([loadQuestionMeta(), gsCall('getStudentQuestionStats', [studentId, MAKER_INSIGHT_DAYS])])
+function fetchInventoryRows(studentId, maxAgeMs) {
+  return Promise.all([loadQuestionMeta(), mkFetchStats(studentId, maxAgeMs)])
     .then(([meta, st]) => {
       MAKER_INSIGHT = { studentId: studentId, stats: (st && st.stats) || null, stats7: (st && Array.isArray(st.stats7)) ? st.stats7 : null, qrecent: (st && st.qrecent) || null };
       return buildInventoryRows(meta, st && st.qstats, st && st.acounts, st && st.alast);
@@ -3615,12 +3665,13 @@ function refreshInventoryStats() {
   if (!val || !INVENTORY_DATA.length) return;
   const seq = ++INVENTORY_REQUEST_SEQUENCE;
   const user = CURRENT_USER;
-  fetchInventoryRows(val).then(data => {
+  fetchInventoryRows(val, 0).then(data => {
     if (seq !== INVENTORY_REQUEST_SEQUENCE || CURRENT_USER !== user || selectEl.value !== val) return;
     const rows = (data || []).filter(q => q && q.qid);
     if (!rows.length) return;
     INVENTORY_DATA = rows;
     renderInventoryTable();
+    renderCartTable();
     renderMakerInsight();
   }).catch(err => console.error('출제 후 상태 갱신 실패', err));
 }
