@@ -185,7 +185,7 @@ function avRenderHead() {
   const stk = lg && lg.byDay ? _svStreak(lg).n : (o && typeof o.streak === 'number' ? o.streak : null);
   const tests = lg && lg.tests ? lg.tests.filter(x => x.date >= since) : null;
   const tq = tests ? tests.reduce((n, x) => n + x.total, 0) : 0, tok = tests ? tests.reduce((n, x) => n + x.correct, 0) : 0;
-  const MODE = { choice: '객관식', write: '주관식', card: '카드' };
+  const MODE = { choice: '객관식', write: '주관식', card: '카드', quiz: '단어퀴즈' };
   const testHtml = !tests ? '' : `<div class="av-tests"><b>최근 7일 시험</b>${tests.length ? tests.slice(0, 6).map(x =>
       `<span class="av-test" title="${_escAttr(x.wrong.length ? '틀린 단어: ' + x.wrong.join(', ') : '모두 맞힘')}">${x.date.slice(5).replace('-', '/')} <b>${x.correct}/${x.total}</b> ${MODE[x.mode] || ''}${x.wrong.length ? ` <small>틀림 ${x.wrong.length}</small>` : ''}</span>`).join('') + (tests.length > 6 ? `<span class="av-muted">외 ${tests.length - 6}번</span>` : '')
       : '<span class="av-muted">시험 기록 없음</span>'}</div>`;

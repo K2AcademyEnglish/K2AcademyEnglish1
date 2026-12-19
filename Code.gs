@@ -53,8 +53,8 @@ const PUBLIC_API_ = new Set([
   'getQuestionMetaIndex', 'getStudentQuestionStats', 'loadWeeklyStudentStats',
   // 알림 · 포인트 · 교환권 (학생)
   'getStudentHome', 'markNoticesRead', 'getMyPoints', 'requestPointExchange', 'cancelPointExchange',
-  // 미니게임: 오늘의 타로 (학생)
-  'getTarotStatus', 'drawTarot',
+  // 미니게임: 오늘의 타로 · 단어 퀴즈 (학생)
+  'getTarotStatus', 'drawTarot', 'getWordQuizStatus', 'startWordQuiz', 'finishWordQuiz',
   // 휴대폰 알림(푸시): 설정값(공개) · 이 기기 등록/해제 (학생)
   'getPushConfig', 'pushRegister', 'pushUnregister',
   // [속도] Firestore 읽기용 복사본: 학생 읽기 권한(1시간짜리 표) 받기
@@ -108,7 +108,7 @@ const STUDENT_API_ = {
   getDailyLogs: _ARG0_, logVocabTest: _ARG0_,
   logAttempt: a => (a[0] && a[0].user), getWrongStats: _ARG0_, getWrongNote: _ARG0_, getAllMyAssignments: _ARG0_, loadRetryData: _ARG0_,
   getStudentHome: _ARG0_, markNoticesRead: _ARG0_, getMyPoints: _ARG0_, requestPointExchange: _ARG0_, cancelPointExchange: _ARG0_,
-  getTarotStatus: _ARG0_, drawTarot: _ARG0_,
+  getTarotStatus: _ARG0_, drawTarot: _ARG0_, getWordQuizStatus: _ARG0_, startWordQuiz: _ARG0_, finishWordQuiz: _ARG0_,
   pushRegister: _ARG0_, pushUnregister: _ARG0_, getFsToken: _ARG0_,
   changeMyPin: _ARG0_,
   ocrImage: _ARG0_
@@ -400,6 +400,7 @@ function adminDiagnoseVocabPoints(auth, who) {
     const ref = _npStr_(r[10]).split('|');
     if (ref[0] === 'AUTO' && ref[1] >= week && PTS_CAPPED[ref[2]] && _npStr_(r[6]) === '자동') earned += _npNum_(r[4]);
     if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[1]).slice(0, 10) >= week) earned += _npNum_(r[4]);
+    earned += _wqCapNet_(r, week);
     if ((ref[0] === 'AUTO' && (ref[2] === '단어' || ref[2] === '단어차감') && ref[1] >= since7) || (ref[0] === 'FIX' && ref[1] === 'vocab'))
       recent.push({ time: _npStr_(r[1]), delta: _npNum_(r[4]), reason: _npStr_(r[7]) });
   });
@@ -4371,6 +4372,7 @@ function _ptsSummary_() {
       else if (ref[2] === '주간평가') weekly[sid] = (weekly[sid] || 0) + d;
     }
     if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[1]).slice(0, 10) >= week) earned[sid] = (earned[sid] || 0) + d;
+    if (ref[0] === 'wqr') earned[sid] = (earned[sid] || 0) + _wqCapNet_(r, week);   // 단어 퀴즈 순이익
   });
   _npRows_(_npSheet_(NP_EXCHANGE_SHEET, NP_EXCHANGE_HEADERS), NP_EXCHANGE_HEADERS.length).forEach(r => {
     const sid = _npStr_(r[2]);
@@ -4466,7 +4468,8 @@ function getStudentHome(user) {
     unread: notices.filter(n => !n.read).length,
     points: { balance: sum.bal[me.id] || 0, pending: sum.pending[me.id] || 0, unit: POINT_EXCHANGE_UNIT },
     week: _ptsWeekInfo_(me.id),
-    tarot: { on: TAROT_ON, cost: TAROT_COST }
+    tarot: { on: TAROT_ON, cost: TAROT_COST },
+    wordQuiz: { on: WQ_ON, cost: WQ_COST }
   };
   return home;
 }
@@ -4591,6 +4594,170 @@ function drawTarot(user, topic) {
     return { ok: true, result: res, left: Math.max(0, TAROT_DAILY - used.length - 1),
              points: { balance: bal, pending: pending, unit: POINT_EXCHANGE_UNIT } };
   });
+}
+
+/* ================= 미니게임: 단어 퀴즈 =================
+ * 학생 단어장의 단어 하나를 뜻만 보고 철자로 맞힙니다. 기회 6번, 글자마다 '자리까지 맞음 / 글자는 있음 / 없음'을 보여 줍니다.
+ * - 입장료(WQ_COST)를 내고 시작, 맞힌 횟수에 따라 WQ_REWARD만큼 돌려받습니다. 하루 WQ_DAILY판.
+ * - 게임 기록은 기록부 '단어퀴즈' 시트에 한 판 한 줄(시작 때 '진행중', 끝나면 성공/실패/중단).
+ * - 포인트내역에는 구분 '단어퀴즈'로 입장료(-) · 보상(+) 줄을 따로 남깁니다. (관리자 화면에서 취소하면 그 줄만 되돌림)
+ * - 보상에서 입장료를 뺀 '순이익'만 온라인 학습 주간 한도(POINT_WEEKLY_CAP)에 들어갑니다. (관련ID 'wqr|게임ID|순이익')
+ * - 실패했거나 4번 이상 걸린 단어는 단어장 '다시 볼 단어'에 들어가도록 단어장 기록에 시험 1문제(방식 quiz)로 남깁니다.
+ * - 채점은 화면이 하고(그래야 바로 색이 바뀜), 끝날 때 보낸 입력들을 서버가 다시 확인해 보상을 정합니다.
+ */
+const WQ_ON = true;                         // false면 학생 화면에서 단어 퀴즈 버튼이 사라집니다
+const WQ_COST = 10;                         // 한 판 입장료
+const WQ_DAILY = 5;                         // 하루 판 수
+const WQ_REWARD = [12, 10, 8, 5, 3, 1];     // 1~6번째에 맞혔을 때 받는 포인트 (실패 0)
+const WQ_MIN_LEN = 3, WQ_MAX_LEN = 10;      // 출제할 단어 길이 (영문자만, 띄어쓰기·기호 있는 단어는 제외)
+const WQ_MIN_WORDS = 5;                     // 단어장에 출제할 수 있는 단어가 이만큼은 있어야 시작
+const WQ_REVIEW_FROM = 4;                   // 이 횟수 이상 걸렸거나 실패하면 '다시 볼 단어'로
+const WQ_SHEET = '단어퀴즈';
+const WQ_HEADERS = ['게임ID','시작시각','학생ID','학생이름','단어','뜻','상태','시도수','보상','입력','끝난시각'];
+const WQ_SCAN_ROWS = 3000;                  // 오늘 판 수·최근 단어 확인은 시트 끝 이만큼만 읽음
+
+function _wqRecent_(sh) {
+  const last = sh.getLastRow();
+  if (last < 2) return { start: 2, rows: [] };
+  const start = Math.max(2, last - WQ_SCAN_ROWS + 1);
+  return { start: start, rows: sh.getRange(start, 1, last - start + 1, WQ_HEADERS.length).getValues() };
+}
+function _wqToday_(rows, sid) {
+  const today = _npDay_(0);
+  return rows.filter(r => _npStr_(r[2]) === sid && _npStr_(r[1]).indexOf(today) === 0);
+}
+// 포인트내역 한 줄이 단어 퀴즈 보상이면 그 순이익(주간 한도에 들어가는 양), 아니면 0
+function _wqCapNet_(r, week) {
+  const ref = _npStr_(r[10]).split('|');
+  if (ref[0] !== 'wqr' || _npStr_(r[11]) === 'Y' || _npStr_(r[1]).slice(0, 10) < week) return 0;
+  return Math.max(0, Number(ref[2]) || 0);
+}
+function _wqStatus_(me, rows) {
+  const st = _pointState_();
+  const used = _wqToday_(rows, me.id).length;
+  return {
+    on: WQ_ON, cost: WQ_COST, daily: WQ_DAILY, reward: WQ_REWARD, left: Math.max(0, WQ_DAILY - used),
+    points: { balance: st.balances[me.id] || 0, pending: st.pending[me.id] || 0, unit: POINT_EXCHANGE_UNIT }
+  };
+}
+
+// 단어 퀴즈 창을 열 때: 입장료·보상표·오늘 남은 판·내 포인트
+function getWordQuizStatus(user) {
+  const me = _npStudent_(_npMembers_().list, _npUserId_(user));
+  return _wqStatus_(me, _wqRecent_(_npSheet_(WQ_SHEET, WQ_HEADERS)).rows);
+}
+
+// 시작: 단어 고르기 → 잠금 안에서 횟수·잔액 확인, 입장료 차감, 게임 줄 쓰기 (연타·새로고침으로 공짜 판 방지)
+function startWordQuiz(user) {
+  if (!WQ_ON) throw new Error('지금은 단어 퀴즈를 할 수 없어요.');
+  const me = _npStudent_(_npMembers_().list, _npUserId_(user));
+  const re = new RegExp('^[a-z]{' + WQ_MIN_LEN + ',' + WQ_MAX_LEN + '}$');
+  const vocab = getVocabulary({ id: me.id, name: me.name });
+  if (!Array.isArray(vocab)) throw new Error('단어장을 아직 만들지 않았어요. 단어를 먼저 추가해 주세요.');
+  const seenW = {};
+  const pool = vocab.map(v => ({ word: String(v.word || '').trim().toLowerCase(), meaning: String(v.meaning || '').trim(), memorized: !!v.memorized }))
+    .filter(v => re.test(v.word) && v.meaning && !seenW[v.word] && (seenW[v.word] = true));
+  if (pool.length < WQ_MIN_WORDS) {
+    throw new Error('단어장에 ' + WQ_MIN_LEN + '~' + WQ_MAX_LEN + '글자 영어 단어가 ' + WQ_MIN_WORDS + '개 이상 있어야 해요. (지금 ' + pool.length + '개)');
+  }
+  return _withLock_(function () {
+    const sh = _npSheet_(WQ_SHEET, WQ_HEADERS);
+    const recent = _wqRecent_(sh);
+    const today = _wqToday_(recent.rows, me.id);
+    if (today.length >= WQ_DAILY) throw new Error('오늘 ' + WQ_DAILY + '판을 모두 했어요. 내일 다시 만나요!');
+    const psh = _npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS);
+    const st = _pointState_();
+    const balance = st.balances[me.id] || 0, pending = st.pending[me.id] || 0;
+    if (balance - pending < WQ_COST) throw new Error('포인트가 부족해요. (필요 ' + WQ_COST + 'pt · 사용 가능 ' + Math.max(0, balance - pending) + 'pt)');
+
+    // 끝내지 않고 나간 판은 '중단'(실패, 보상 없음)으로 정리
+    recent.rows.forEach((r, i) => {
+      if (_npStr_(r[2]) === me.id && _npStr_(r[6]) === '진행중') {
+        sh.getRange(recent.start + i, 7, 1, 5).setNumberFormat('@').setValues([['중단', '', '0', '', _nowIso()]]);
+      }
+    });
+
+    // 최근 7일에 나온 단어는 되도록 빼고, 아직 못 외운 단어를 더 자주 냅니다.
+    const since = _npDay_(-6), recentW = {};
+    recent.rows.forEach(r => { if (_npStr_(r[2]) === me.id && _npStr_(r[1]).slice(0, 10) >= since) recentW[_npStr_(r[4]).toLowerCase()] = true; });
+    let cand = pool.filter(v => !recentW[v.word]);
+    if (!cand.length) cand = pool;
+    const notMemo = cand.filter(v => !v.memorized);
+    if (notMemo.length && Math.random() < 0.7) cand = notMemo;
+    const pick = cand[Math.floor(Math.random() * cand.length)];
+
+    const gid = _npId_('WQ'), now = _nowIso(), bal = balance - WQ_COST;
+    _npAppend_(sh, [[gid, now, me.id, me.name, pick.word, pick.meaning, '진행중', '', '', '', '']]);
+    _npAppend_(psh, [[_npId_('P'), now, me.id, me.name, -WQ_COST, bal, '단어퀴즈', '단어 퀴즈 입장', me.id, me.name, 'wq|' + gid, '']]);
+    return { ok: true, game: { id: gid, word: pick.word, meaning: pick.meaning, len: pick.word.length },
+             left: Math.max(0, WQ_DAILY - today.length - 1), points: { balance: bal, pending: pending, unit: POINT_EXCHANGE_UNIT } };
+  });
+}
+
+// 끝: 입력한 단어들(guesses)을 받아 몇 번째에 맞혔는지 서버가 다시 확인하고 보상을 줍니다. 한 판에 한 번만.
+// 다 못 풀고 창을 닫을 때도 지금까지의 입력으로 부릅니다(맞힌 게 없으면 실패).
+function finishWordQuiz(user, gameId, guesses) {
+  const me = _npStudent_(_npMembers_().list, _npUserId_(user));
+  gameId = String(gameId || '').trim();
+  const res = _withLock_(function () {
+    const sh = _npSheet_(WQ_SHEET, WQ_HEADERS);
+    const recent = _wqRecent_(sh);
+    const idx = recent.rows.findIndex(r => _npStr_(r[0]) === gameId && _npStr_(r[2]) === me.id);
+    if (idx < 0) throw new Error('게임 기록을 찾을 수 없어요.');
+    const row = recent.rows[idx];
+    const word = _npStr_(row[4]).toLowerCase(), meaning = _npStr_(row[5]);
+    const psh = _npSheet_(NP_POINT_SHEET, NP_POINT_HEADERS);
+    const st = _pointState_();
+    const points = () => ({ balance: st.balances[me.id] || 0, pending: st.pending[me.id] || 0, unit: POINT_EXCHANGE_UNIT });
+    const status = _npStr_(row[6]);
+    if (status !== '진행중') {
+      // 이미 끝난 판(응답을 못 받아 다시 보낸 경우): 저장된 결과를 그대로 돌려줌
+      const t = Number(_npStr_(row[7])) || 0, rw = Number(_npStr_(row[8])) || 0;
+      return { ok: true, again: true, win: status === '성공', tries: t, reward: rw, word: word, meaning: meaning, points: points(),
+               review: status !== '성공' || t >= WQ_REVIEW_FROM };
+    }
+    const list = (Array.isArray(guesses) ? guesses : []).slice(0, WQ_REWARD.length)
+      .map(g => String(g || '').trim().toLowerCase()).filter(g => g.length === word.length && /^[a-z]+$/.test(g));
+    const hit = list.indexOf(word);
+    const win = hit >= 0, tries = win ? hit + 1 : list.length;
+    let reward = win ? WQ_REWARD[hit] : 0, capped = false;
+    if (reward > WQ_COST) {
+      // 순이익은 온라인 학습 주간 한도 안에서만
+      const week = _ptsWeekStart_();
+      let earned = 0;
+      _npRows_(psh, NP_POINT_HEADERS.length).forEach(r => {
+        if (_npStr_(r[2]) !== me.id || _npStr_(r[11]) === 'Y') return;
+        const ref = _npStr_(r[10]).split('|');
+        if (ref[0] === 'AUTO' && ref[1] >= week && PTS_CAPPED[ref[2]] && _npStr_(r[6]) === '자동') earned += _npNum_(r[4]);
+        if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[1]).slice(0, 10) >= week) earned += _npNum_(r[4]);
+        earned += _wqCapNet_(r, week);
+      });
+      const left = Math.max(0, POINT_WEEKLY_CAP - earned);
+      if (reward - WQ_COST > left) { reward = WQ_COST + left; capped = true; }
+    }
+    const now = _nowIso();
+    sh.getRange(recent.start + idx, 7, 1, 5).setNumberFormat('@')
+      .setValues([[win ? '성공' : '실패', String(tries), String(reward), list.join(' '), now]]);
+    if (reward > 0) {
+      const bal = (st.balances[me.id] || 0) + reward;
+      _npAppend_(psh, [[_npId_('P'), now, me.id, me.name, reward, bal, '단어퀴즈',
+                        '단어 퀴즈 보상 (' + tries + '번 만에)' + (capped ? ' · 주간 한도' : ''), me.id, me.name,
+                        'wqr|' + gameId + '|' + Math.max(0, reward - WQ_COST), '']]);
+      st.balances[me.id] = bal;
+    }
+    return { ok: true, win: win, tries: tries, reward: reward, capped: capped, word: word, meaning: meaning, points: points(),
+             review: !win || tries >= WQ_REVIEW_FROM };
+  });
+  // 단어장 기록에 '시험 1문제(quiz)'로 남김 → 연속 공부 일수, 틀렸으면 '다시 볼 단어'
+  if (!res.again) {
+    try {
+      const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
+      const wrong = res.review ? res.word : '';
+      _withLock_(() => _vocabLogAppend_(ss, { id: me.id, name: me.name }, [[new Date(), me.name, wrong, (res.review ? 0 : 1) + '/1 quiz', 'test']]));
+    } catch (e) { console.error(e); }
+  }
+  res.left = Math.max(0, WQ_DAILY - _wqToday_(_wqRecent_(_npSheet_(WQ_SHEET, WQ_HEADERS)).rows, me.id).length);
+  return res;
 }
 
 /* ================= 관리자용 API (첫 인자 auth = {id, token}) ================= */
@@ -5923,6 +6090,7 @@ function _ptsWriteLedger_(items, members) {
       if (ref[0] === 'FIX' && ref[1] === 'vocab' && _npStr_(r[11]) !== 'Y' && _npStr_(r[1]).slice(0, 10) >= week) {
         earned[sid] = (earned[sid] || 0) + _npNum_(r[4]);
       }
+      if (ref[0] === 'wqr') earned[sid] = (earned[sid] || 0) + _wqCapNet_(r, week);   // 단어 퀴즈 순이익도 한도에 포함
     });
     const updates = [], appends = [], notices = [];
     items.forEach(it => {

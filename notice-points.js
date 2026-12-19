@@ -272,7 +272,7 @@
   }
   document.addEventListener('vocab:changed', () => setTimeout(renderHomeTiles, 0));
 
-  /* [⭐ 포인트 쓰기] 작은 창: 포인트 교환 · 오늘의 타로 */
+  /* [⭐ 포인트 쓰기] 작은 창: 포인트 교환 · 오늘의 타로 · 단어 퀴즈 */
   function openSpend() {
     const h = S.home, p = h && h.points;
     let o = $('hmSpendOverlay');
@@ -287,16 +287,19 @@
         o.classList.remove('active');
         if (b.dataset.hmGo === 'points') openModal('points');
         else if (b.dataset.hmGo === 'tarot' && window.K2Tarot) window.K2Tarot.open();
+        else if (b.dataset.hmGo === 'wordquiz' && window.K2WordQuiz) window.K2WordQuiz.open();
       });
       document.body.appendChild(o);
     }
     const tarotOn = !!(h && h.tarot && h.tarot.on && window.K2Tarot);
+    const wqOn = !!(h && h.wordQuiz && h.wordQuiz.on && window.K2WordQuiz);
     const unit = p && p.unit ? p.unit : 0;
     o.innerHTML = `<div class="hm-spend-box" role="dialog" aria-label="포인트 쓰기">
         <div class="hm-spend-head"><b>⭐ 포인트 쓰기</b><button type="button" class="hm-spend-x" data-hm-close aria-label="닫기">×</button></div>
         <div class="hm-spend-bal">내 포인트 <b>${p ? num(p.balance) : '…'}</b>pt${p && p.pending ? ` <small>(교환 신청 중 ${num(p.pending)}pt)</small>` : ''}</div>
         <button type="button" class="hm-spend-it" data-hm-go="points"><span class="i">🎁</span><span class="t"><b>포인트 교환</b><small>교환권 신청 · 포인트 내역${unit ? ` · ${num(unit)}pt = 1장` : ''}</small></span><span class="r">›</span></button>
         ${tarotOn ? `<button type="button" class="hm-spend-it" data-hm-go="tarot"><span class="i">🔮</span><span class="t"><b>오늘의 타로</b><small>${num(h.tarot.cost)}pt로 카드 1장 뽑기</small></span><span class="r">›</span></button>` : ''}
+        ${wqOn ? `<button type="button" class="hm-spend-it" data-hm-go="wordquiz"><span class="i">🔤</span><span class="t"><b>단어 퀴즈</b><small>${num(h.wordQuiz.cost)}pt · 뜻 보고 철자 맞히기 · 빨리 맞히면 포인트 돌려받기</small></span><span class="r">›</span></button>` : ''}
       </div>`;
     o.classList.add('active');
   }
