@@ -1700,6 +1700,7 @@ function changeOnlineFont(card, box, action) {
         saveOnlineFont(null);
         applyOnlineFont(box, null);
         fitOnlineViewToScreen(card, box, false);
+        if (window.OMRL && OMRL.active()) OMRL.fitPaper();
         return;
     }
     const target = box.querySelector('.op-passage') || box.querySelector('.op-question');
@@ -1708,6 +1709,7 @@ function changeOnlineFont(card, box, action) {
     next = Math.min(ONLINE_FONT_LIMIT_MAX, Math.max(ONLINE_FONT_LIMIT_MIN, Math.round(next * 2) / 2));
     saveOnlineFont(next);
     applyOnlineFont(box, next);
+    if (window.OMRL && OMRL.active()) OMRL.fitPaper();   // 태블릿: 선택지도 같은 크기로
 }
 
 function fitOnlineViewToScreen(card, box, scrollToTop) {
@@ -3191,7 +3193,7 @@ window.OMRL = (function () {
       d = document.createElement('div');
       d.id = 'omrDock';
       // 위: 온라인 시험지(지문·질문·선택지, 스크롤) / 아래: 번호·OMR 버튼
-      // 태블릿: 선택지는 시험지 밖 OMR 바로 위 칸(.od-choices)으로 옮깁니다(placeOpts).
+      // 태블릿: 선택지는 시험지 밖 OMR 바로 위 칸(.od-choices)으로 옮길 수 있습니다(fitPaper).
       d.innerHTML = '<div class="od-paper" id="omrPaper"></div><div class="od-choices" id="omrOpts"></div><div class="od-ctrl"></div>';
       d.querySelector('.od-paper').addEventListener('click', e => {
         // 시험지 안 [기본] 글자 크기: 패널 안에서는 휴대폰 자동 맞춤 대신 기본 크기로
@@ -3199,7 +3201,7 @@ window.OMRL = (function () {
         if (!fb) return;
         e.stopPropagation();
         const box = d.querySelector('.od-paper .online-box');
-        if (box && typeof saveOnlineFont === 'function') { saveOnlineFont(null); applyOnlineFont(box, null); }
+        if (box && typeof saveOnlineFont === 'function') { saveOnlineFont(null); applyOnlineFont(box, null); fitPaper(); }
       }, true);
       d.addEventListener('click', onDockClick);
       d.addEventListener('input', onDockInput);
@@ -3446,28 +3448,74 @@ window.OMRL = (function () {
       bindOnlinePaper(c, box, idx);
       const saved = typeof getSavedOnlineFont === 'function' ? getSavedOnlineFont() : null;
       if (typeof applyOnlineFont === 'function') applyOnlineFont(box, saved);
-      placeOpts();
       paper.scrollTop = 0;
       syncPaperExp(false);
     } catch (err) {
       if (seq === S.paperSeq) paper.innerHTML = '<div class="od-paper-loading">문항을 불러오지 못했습니다. 다시 눌러 주세요.</div>';
     }
     fitBody();
+    fitPaper();
   }
-  /* 태블릿(넓은 배치인데 시험지 칸이 760px 이하): 선택지를 시험지 밖 OMR 바로 위 칸으로 옮깁니다.
-   * 지문은 시험지 칸 너비를 다 쓰고, 선택지는 지문을 스크롤해도 OMR 위에 그대로 보입니다. 넓은 PC·휴대폰은 그대로. */
-  function placeOpts() {
+  /* 선택지 칸을 시험지 밖(OMR 바로 위 .od-choices)으로 옮기거나(out) 시험지 안으로 돌려놓습니다. */
+  function moveOpts(slot, box, right, out) {
+    if (out && right.parentNode !== slot) { slot.innerHTML = ''; slot.appendChild(right); }
+    else if (!out && right && right.parentNode === slot) box.appendChild(right);
+    if (!out) slot.innerHTML = '';
+    slot.scrollTop = 0;
+  }
+  /* 태블릿 문제 칸 맞춤 (넓은 PC·휴대폰은 그대로)
+   * ① 선택지 자리: 세 칸 배치(가로 1100px 이상)에서는 지문 아래에 함께 들어가면 가운데 칸에, 길어서 안 들어가면 OMR 위 칸에 둡니다.
+   *    그보다 좁은 화면(세로 등)은 늘 OMR 위 칸 → 지문을 스크롤해도 선택지가 보입니다.
+   * ② 글자 크기: 남는 높이를 채우도록 지문·질문·선택지를 함께 키웁니다(15px → 최대 22px). 학생이 A−/A+로 정한 크기가 있으면 그 크기 그대로.
+   * 한 번 정한 크기는 문항마다 기억해 다시 열어도 같습니다(펜으로 쓴 필기가 글자와 어긋나지 않도록). 화면을 돌리면 다시 맞춥니다. */
+  const FIT_MAX_W = 900, FIT_BASE = 15, FIT_MAX = 22, FIT_SIDE_MAX = 17;
+  function fitPaper(force) {
     const dk = document.getElementById('omrDock');
-    const slot = dk && dk.querySelector('.od-choices');
+    if (!dk) return;
+    dk.classList.add('od-fitting');   // 재는 동안 선택지 버튼의 움직임 효과를 끔(크기가 서서히 바뀌면 잘못 잼)
+    try { _fitPaper(dk, force); void dk.offsetHeight; } finally { dk.classList.remove('od-fitting'); }
+  }
+  function _fitPaper(dk, force) {
+    const slot = dk.querySelector('.od-choices');
     const paper = dk && dk.querySelector('.od-paper');
     const box = paper && paper.querySelector('.online-box');
-    if (!slot) return;
-    const right = box && (box._opRight || (box._opRight = box.querySelector(':scope > .op-right')));
-    const want = !!(right && S.paper && document.body.classList.contains('omr-wide') && paper.clientWidth <= 760);
-    if (want && right.parentNode !== slot) { slot.innerHTML = ''; slot.appendChild(right); }
-    else if (!want && right && right.parentNode === slot) box.appendChild(right);
-    if (!want) slot.innerHTML = '';
-    slot.scrollTop = 0;
+    if (!slot || !box || !S.paper) { if (slot) slot.innerHTML = ''; return; }
+    const right = box._opRight || (box._opRight = box.querySelector(':scope > .op-right'));
+    const saved = getSavedOnlineFont();
+    const wide = document.body.classList.contains('omr-wide'), w = paper.clientWidth;
+    let out = !!right && wide && w <= 760;
+    let size = null;
+    const set = v => {
+      size = v;
+      applyOnlineFont(box, v);
+      const o = v == null ? FIT_BASE : v;
+      dk.style.setProperty('--od-opt-font', (out && threeCol ? Math.min(o, FIT_SIDE_MAX) : o) + 'px');
+    };
+    const threeCol = wide && window.innerWidth >= 1100;
+    if (!wide || w > FIT_MAX_W) {
+      if (right) moveOpts(slot, box, right, out);
+      applyOnlineFont(box, saved);
+      dk.style.removeProperty('--od-opt-font');
+      return;
+    }
+    const memo = box._fit, same = memo && memo.w === w && memo.saved === saved && Math.abs(memo.h - window.innerHeight) < 120;
+    if (same && !force) { out = memo.out; if (right) moveOpts(slot, box, right, out); set(memo.size); return; }
+    // 해설은 빼고 잽니다(해설을 열어도 문제 크기가 바뀌지 않도록).
+    const exps = [...dk.querySelectorAll('.op-exp')].map(x => [x, x.style.display]);
+    exps.forEach(x => { x[0].style.display = 'none'; });
+    const fits = () => paper.scrollHeight <= paper.clientHeight + 1 && slot.scrollHeight <= slot.clientHeight + 1;
+    const stacked = w - 28 <= 760;   // 28 = 시험지 칸 안쪽 여백(style.css의 @container 760px과 같은 기준)
+    if (right && threeCol && stacked) {
+      out = false; moveOpts(slot, box, right, false); set(saved);
+      if (!fits()) out = true;
+    }
+    if (right) moveOpts(slot, box, right, out);
+    set(saved);
+    if (saved == null) {
+      for (let v = FIT_MAX; v > FIT_BASE; v -= ONLINE_FONT_STEP) { set(v); if (fits()) break; set(null); }
+    }
+    exps.forEach(x => { x[0].style.display = x[1]; });
+    box._fit = { w, h: window.innerHeight, saved, out, size };
   }
   /* 해설을 온라인 시험지 안에도 보여 줍니다(온라인 풀이 화면처럼 선택지 아래).
    * 카드의 해설 상자가 열려 있으면 같은 내용을 시험지 오른쪽(선택지 칸) 맨 아래에 붙이고, 닫히면 뗍니다. */
@@ -3564,9 +3612,14 @@ window.OMRL = (function () {
     if (wrong > 0 || blank > 0) select(t); else { S.cur = -1; paintRows(); paintDock(false); window.scrollTo({ top: 0, behavior: 'smooth' }); }
   }
   document.addEventListener('keydown', onKey);
-  window.addEventListener('resize', () => { if (active()) { applyWide(); placeOpts(); } });
+  window.addEventListener('resize', () => { if (active()) { applyWide(); fitPaper(); } });
+  // 도표 그림이 늦게 뜨면 높이가 달라지므로 다시 맞춥니다.
+  ['load', 'error'].forEach(ev => document.addEventListener(ev, e => {
+    const t = e.target;
+    if (t && t.tagName === 'IMG' && active() && t.closest('#omrDock .od-paper, #omrDock .od-choices')) setTimeout(() => fitPaper(true), 0);
+  }, true));
   // 머리줄이 화면과 함께 올라가면 오른쪽 칸도 그만큼 위로 붙입니다.
   window.addEventListener('scroll', () => { if (document.body.classList.contains('omr-wide')) fitBody(); }, { passive: true });
   if (window.visualViewport) window.visualViewport.addEventListener('resize', () => { if (active()) fitBody(); });
-  return { init, off, active, afterGrade, select };
+  return { init, off, active, afterGrade, select, fitPaper };
 })();

@@ -3456,7 +3456,7 @@ body.omr-wide #omrDock .od-paper { container-type: inline-size; }
   #omrDock .od-paper .op-right { position: static; margin-top: 12px; }
 }
 body.omr-wide #omrDock .od-paper:empty::before { content: '오른쪽(아래)의 [온라인] 버튼을 누르면 여기에 문제가 나옵니다.'; display: block; text-align: center; color: #94a3b8; font-size: 14px; padding: 40px 10px; }
-/* 태블릿: 선택지 칸(시험지에서 옮겨 옴, student-quiz.js placeOpts) — OMR 바로 위 */
+/* 태블릿: 선택지 칸(시험지에서 옮겨 옴, student-quiz.js fitPaper) — OMR 바로 위 */
 #omrDock .od-choices { display: none; }
 body.omr-wide #omrDock .od-choices:not(:empty) {
   display: block; grid-row: 2; grid-column: 1; max-height: 42vh; overflow-y: auto; overscroll-behavior: contain;
@@ -3482,6 +3482,9 @@ body.omr-wide #omrDock .od-choices > .op-right { margin: 0 !important; position:
 #omrDock .od-choices .op-opt.locked:hover { border-color: #d1d5db; }
 #omrDock .od-choices .op-opt.locked.selected:hover { border-color: #005c82; }
 #omrDock .od-choices .op-note { color: #64748b; font-size: 13px; text-align: center; padding: 8px; }
+/* 선택지 글자: 지문과 함께 커집니다(fitPaper가 --od-opt-font를 정함) */
+body.omr-wide #omrDock .op-right .op-opt { font-size: var(--od-opt-font, 15px); }
+#omrDock.od-fitting .op-opt { transition: none !important; }
 body.omr-wide #omrDock .od-ctrl { grid-row: 3; grid-column: 1; max-width: none; width: 100%; margin: 0; background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px 4px; box-sizing: border-box; }
 body.omr-wide #omrBtnContainer { grid-row: 4; grid-column: 1; max-width: none !important; margin: 0 !important; }
 body.omr-wide #omrDock .od-head { flex-wrap: wrap; row-gap: 6px; }
