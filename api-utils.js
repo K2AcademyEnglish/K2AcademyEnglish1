@@ -195,6 +195,7 @@ if (typeof google === 'undefined' || !google.script) {
  *   <image:파일이름.png>    → 확장자를 적으면 그 파일 그대로 (jpg·jpeg·png·gif·webp)
  *   <image:h1/24/chart1>     → 폴더 경로를 적으면 그 파일 (img/h1/24/chart1.jpg)
  *   문항 ID로 찾을 때는 학년/연도 세부 폴더(img/h1/24/)를 먼저 보고, 없으면 img 바로 아래를 봅니다.
+ *   EBS 등 교재 문항(h3_26_ST_8-4)은 교재 폴더(img/h3/26/ST/)를 가장 먼저 봅니다.
  * 태그를 적지 않은 문항은 아무것도 바뀌지 않습니다. 파일이 없으면 그림 자리는 비어 보입니다.
  */
 const QIMG_DIR = 'img/';
@@ -227,6 +228,8 @@ function qimgTagHtml(name) {
     cands = [];
     ids.forEach(id => {
       const p = id.split('_');
+      // EBS 등 교재 문항(h3_26_ST_8-4)은 교재 이름 폴더(img/h3/26/ST/)를 먼저 봅니다.
+      if (p.length >= 4 && /^[A-Za-z]+$/.test(p[2])) cands.push(QIMG_DIR + p[0] + '/' + p[1] + '/' + p[2] + '/' + id + '.jpg');
       if (p.length >= 2) cands.push(QIMG_DIR + p[0] + '/' + p[1] + '/' + id + '.jpg');
       cands.push(QIMG_DIR + id + '.jpg');
     });
