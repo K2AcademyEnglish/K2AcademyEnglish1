@@ -95,7 +95,7 @@
       const f = (j && j.fields) || {};
       if (!f.j || typeof f.j.stringValue !== 'string') return null;
       if (cur() !== u) return null;
-      return { d: JSON.parse(f.j.stringValue), h: (f.h && f.h.stringValue) || '' };
+      return { d: bindImg(JSON.parse(f.j.stringValue)), h: (f.h && f.h.stringValue) || '' };
     } catch (e) { return null; }
   }
 
@@ -137,6 +137,9 @@
   }
   const fresh = d => d && !d.missing && d.v === qbVer.v && Date.now() - d.t < QB_MAX_AGE;
 
+  // 서버 응답(api-utils.js gsCall)과 똑같이 <image> 태그를 그 문항 ID로 묶습니다. 안 하면 도표 그림이 빠집니다.
+  function bindImg(data) { try { attachQuestionImages(data); } catch (e) {} return data; }
+
   window.K2FS = {
     /* 문항 본문 → { got: Map(qid → 문항 복사본), fill: 서버에 '이 시트 복사본을 새로 써 달라'고 할지 }
      * 학생이 아니거나 표가 아직 없으면 got이 비어 있습니다(화면은 서버로 받음). */
@@ -161,7 +164,7 @@
         if (!d || d.big) return;
         if (!fresh(d) || !d.cols) { fill = true; return; }
         const q = d.cols[s.c];
-        if (q) got.set(id, JSON.parse(JSON.stringify(q)));   // 화면이 고쳐도 기억한 것은 그대로
+        if (q) got.set(id, bindImg(JSON.parse(JSON.stringify(q))));   // 화면이 고쳐도 기억한 것은 그대로
         else fill = true;
       });
       return { got, fill };
