@@ -1243,6 +1243,21 @@ function loadOnlineData(id, qids) {
     return { qs: qs, history: res.history };
   }).catch(fresh);
 }
+// [끝낸 과제] 탭을 누르면 맨 위(가장 최근) 과제 2개의 결과를 하나씩 받아 둡니다. → [결과]가 바로 열림
+function prefetchTopDone() {
+  const list = document.getElementById('completedAssignmentList');
+  if (!list) return;
+  const uid = CURRENT_USER && CURRENT_USER.id;
+  let chain = Promise.resolve();
+  Array.from(list.querySelectorAll('.asg-it')).slice(0, 2).map(it => it.dataset.asgId).forEach(id => {
+    chain = chain.then(() => {
+      if (!CURRENT_USER || CURRENT_USER.id !== uid || ASG_TAB !== 'done') return;
+      prefetchOMR(id);
+      const hit = OMR_PREFETCH.get(id);
+      return hit && hit.promise;
+    });
+  });
+}
 let OMR_PREFETCH_TIMER = null;
 let OMR_PREFETCH_RUN = 0;
 const OMR_PREFETCH_TOP = 3;   // 위에서부터 몇 개 과제를 미리 받을지
@@ -1397,7 +1412,7 @@ function asgSetTab(tab) {
 }
 document.addEventListener('click', e => {
   const tab = e.target.closest && e.target.closest('#assignmentPage [data-asg-tab]');
-  if (tab) { asgSetTab(tab.dataset.asgTab); return; }
+  if (tab) { asgSetTab(tab.dataset.asgTab); if (ASG_TAB === 'done') prefetchTopDone(); return; }
   const more = e.target.closest && e.target.closest('#assignmentPage [data-asg-more]');
   if (more) {
     const box = more.closest('.asg-pane');
@@ -1486,12 +1501,10 @@ function renderAssignmentList(container, data, isCompleted) {
   container.innerHTML = html;
 
   // [속도] 손가락이 버튼에 닿는 순간(누르기 전) 그 과제를 미리 받기 시작합니다.
-  if (!isCompleted) {
-    container.querySelectorAll('.asg-it').forEach(it => {
-      const ob = it.querySelector('.asgn-open-btn');
-      if (ob) ob.addEventListener('pointerdown', () => prefetchOMR(it.dataset.asgId), { once: true, passive: true });
-    });
-  }
+  container.querySelectorAll('.asg-it').forEach(it => {
+    const ob = it.querySelector('.asg-go');
+    if (ob) ob.addEventListener('pointerdown', () => prefetchOMR(it.dataset.asgId), { once: true, passive: true });
+  });
 }
 
 // 과제지 QR로 들어온 경우: 내 과제 중 같은 문항 목록인 과제를 찾아 OMR을 엽니다.
