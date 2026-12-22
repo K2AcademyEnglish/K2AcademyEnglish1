@@ -110,6 +110,7 @@ function renderQuestions(qs){
 
     const isSingle = (items.length === 1);
     const passages = (passage || []).map(raw => sanitizeInlineHTML(raw || ''))
+        .map((h, i) => (i === 0 && isSingle) ? k2GivenHtml(items[0].q, h) : h)   // 순서·삽입의 제시문 테두리
         .filter(h => h.replace(/<br\s*\/?>/gi, '').trim() !== '');
 
     // 번호 미리 계산
@@ -138,7 +139,7 @@ function renderQuestions(qs){
       leftHtml += `<div class="op-question">[${escapeHTML(range)}] 다음 글을 읽고 물음에 답하시오.</div>`;
     }
     if (passages.length) {
-      leftHtml += `<div class="passage-wrap op-passage">${passages.map(h => `<p class="passage-p">${h}</p>`).join('')}</div>`;
+      leftHtml += `<div class="passage-wrap op-passage">${passages.map(h => h.startsWith('<div class="k2-given"') ? `<div class="passage-p">${h}</div>` : `<p class="passage-p">${h}</p>`).join('')}</div>`;
     }
     left.innerHTML = leftHtml;
     box.appendChild(left);
@@ -1616,6 +1617,7 @@ function renderOMRSkeleton(asgn, n) {
 function generateOnlineViewHtml(q) {
     const passages = [q.box1, q.box2, q.box3, q.box4]
         .map(x => x ? sanitizeInlineHTML(x) : '')
+        .map((h, i) => i === 0 ? k2GivenHtml(q, h) : h)   // 순서·삽입의 제시문 테두리
         .filter(x => x.replace(/<br\s*\/?>/gi, '').trim() !== '');
 
     let stem = sanitizeInlineHTML(q.question || '').trim().replace(/^\d+[\.．]\s*/, '');

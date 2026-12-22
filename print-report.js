@@ -115,7 +115,8 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
       groups.forEach((group) => {
         bodyHTML += `<div class="exam-q-block" data-g="${gNo++}">`;
         
-        const p1 = group.passage[0] ? sanitizeInlineHTML(group.passage[0]) : '';
+        let p1 = group.passage[0] ? sanitizeInlineHTML(group.passage[0]) : '';
+        if (group.items.length === 1) p1 = k2GivenHtml(group.items[0].q, p1);   // 순서·삽입의 제시문 테두리
         const p2 = group.passage[1] ? sanitizeInlineHTML(group.passage[1]) : '';
         const p3 = group.passage[2] ? sanitizeInlineHTML(group.passage[2]) : '';
         const p4 = group.passage[3] ? sanitizeInlineHTML(group.passage[3]) : '';
@@ -323,6 +324,9 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
         text-align: justify !important;
         background: transparent !important;
     }
+
+    /* 순서·삽입 유형의 제시문(Box1) */
+    .k2-given { border: 1px solid #000 !important; border-radius: 0 !important; padding: 5px 7px !important; margin: 0 !important; background: transparent !important; break-inside: avoid; }
 
     .exam-q-box {
         border: 1px solid #000 !important;

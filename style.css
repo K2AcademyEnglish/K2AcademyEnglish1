@@ -194,6 +194,8 @@
         color: #374151 !important;
     }
     .passage-wrap{background:#fff; padding:10px; border-radius:8px; border:1px solid #e5e7eb}
+    /* 순서·삽입 유형의 제시문(Box1) 테두리 — api-utils.js k2GivenHtml */
+    .k2-given{border:1px solid #64748b; border-radius:4px; padding:8px 10px}
     .passage-p{margin:8px 0; line-height:1.6; word-break:break-word}
     .passage-p img{max-width:100%; max-height: 50vh; width: auto; height: auto; object-fit: contain; margin: 8px auto; display: block;}
     .question-title{margin:0 0 10px; font-size:18px; font-weight:700}

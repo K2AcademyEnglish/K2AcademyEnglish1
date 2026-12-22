@@ -148,6 +148,7 @@ html body #qbankPage button.qb-seg-btn.active { background: #004b6d !important; 
   font-family: "Times New Roman", serif; font-size: 13px; line-height: 1.4; text-align: justify; box-sizing: border-box; width: 100%;
 }
 #qbankPage .qb-print .exam-passage { margin: 6px 0; padding: 6px; border: 1px solid #000; }
+#qbankPage .qb-print .k2-given { border: 1px solid #000; border-radius: 0; padding: 5px 7px; }
 #qbankPage .qb-print .exam-passage.boxed { border-color: #333; }
 #qbankPage .qb-print .exam-q-box { border: 1px solid #000; padding: 10px; margin: 10px 0; display: block; }
 #qbankPage .qb-print .exam-options { display: grid; gap: 4px 10px; margin-top: 8px; }

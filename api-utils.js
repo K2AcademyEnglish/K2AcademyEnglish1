@@ -261,6 +261,17 @@ function attachQuestionImages(data) {
   return Promise.resolve();
 }
 
+/* ===================== 순서·삽입 유형의 제시문 테두리 =====================
+ * 유형이 순서·삽입이면 Box1(제시문)에 테두리(.k2-given)를 둘러 줍니다. html1 = sanitizeInlineHTML을 거친 Box1.
+ * 과제 온라인 보기 · 온라인 문제 · 인쇄 · 문제은행 미리보기가 같이 씁니다.
+ * Box1에 <box>를 직접 넣어 둔 문항은 이미 테두리가 있으므로 그대로 둡니다(두 겹 방지).
+ */
+function k2GivenHtml(q, html1) {
+  if (!/순서|삽입/.test(String((q && q.type) || ''))) return html1;
+  if (!String(html1 || '').replace(/<br\s*\/?>/gi, '').trim() || html1.indexOf('exam-q-box') !== -1) return html1;
+  return '<div class="k2-given">' + html1 + '</div>';
+}
+
 /* ===================== 공통 유틸 ===================== */
 function syncLoginUI() { refreshHeaderAuth(); }
 function escapeHTML(str){ return String(str).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }

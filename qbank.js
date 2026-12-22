@@ -3341,7 +3341,9 @@ function qbPrintHtml(key) {
     if (qbox) h += qbox;
     return { head: h, opts: opts.some(o => String(o || '').trim()) ? `<div class="exam-options${gridOf(opts)}">` + opts.map((o, i) => String(o || '').trim() ? `<div class="exam-opt-row"><span class="exam-opt-num">${symbols[i]}</span><span class="exam-opt-text">${sanitizeInlineHTML(o)}</span></div>` : '').join('') + '</div>' : '' };
   };
-  const passageOf = k => [6, 7, 8, 9].map(r => valOf(k, r)).filter(x => String(x || '').trim()).map(sanitizeInlineHTML).filter(x => x.trim()).join('<div style="height:6px;"></div>');
+  const passageOf = k => [6, 7, 8, 9].map(r => String(valOf(k, r) || '').trim() ? sanitizeInlineHTML(valOf(k, r)) : '')
+    .map((h, i) => (i === 0 && members.length === 1) ? k2GivenHtml({ type: valOf(k, 2) }, h) : h)   // 순서·삽입의 제시문 테두리
+    .filter(x => x.trim()).join('<div style="height:6px;"></div>');
   const nums = members.map((k, i) => qbNumOf(valOf(k, 0)) || (i + 1));
   if (members.length > 1) {
     const headKey = members.find(k => valOf(k, 0) === head) || members[0];
