@@ -122,7 +122,12 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
         const p4 = group.passage[3] ? sanitizeInlineHTML(group.passage[3]) : '';
         
         // 지문 통합 로직 추가
-        const combinedPassage = [p1, p2, p3, p4].filter(p => p.trim() !== '').join('<div style="height:6px;"></div>');
+        // Box1~4를 각각 한 덩어리(.k2-box)로 두어 상자 사이에서만 단이 나뉘게 합니다. 태그가 여러 Box에 걸쳐 있으면 나누지 않고 한 덩어리로 둡니다.
+        const pieces = [p1, p2, p3, p4].filter(p => p.trim() !== '');
+        const tagsClosed = (h) => (h.match(/<(?!br\b|img\b|hr\b|wbr\b)[a-z][^>]*>/gi) || []).length === (h.match(/<\/[a-z][^>]*>/gi) || []).length;
+        const combinedPassage = !pieces.length ? '' : pieces.every(tagsClosed)
+          ? pieces.map(p => `<div class="k2-box">${p}</div>`).join('')
+          : `<div class="k2-box">${pieces.join('<div style="height:6px;"></div>')}</div>`;
 
         const isMulti = group.items.length > 1;
         const makePBox = (html) => html ? `<div class="exam-passage ${isMulti ? 'boxed' : ''}">${html}</div>` : '';
@@ -327,6 +332,8 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
 
     /* 순서·삽입 유형의 제시문(Box1) */
     .k2-given { border: 1px solid #000 !important; border-radius: 0 !important; padding: 5px 7px !important; margin: 0 !important; background: transparent !important; break-inside: avoid; }
+
+    .k2-box + .k2-box { margin-top: 6px; }
 
     .exam-q-box {
         border: 1px solid #000 !important;
@@ -610,8 +617,11 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
       #printSection .exam-page.oversize { height: auto; }
       #printSection .exam-page.oversize > .exam-columns { height: auto !important; column-fill: balance !important; }
       #printSection .exam-chunk { break-inside: auto !important; }
-      #printSection .exam-chunk .exam-passage, #printSection .exam-chunk .exam-q-box,
+      /* 지문은 Box1~4 사이에서 단이 나뉠 수 있고(테두리는 _k2SplitPassages가 나눠서 닫음), 번호·제목은 바로 다음 상자와 떨어지지 않습니다. */
+      #printSection .exam-chunk .exam-passage { break-inside: auto !important; -webkit-box-decoration-break: clone !important; box-decoration-break: clone !important; }
+      #printSection .exam-chunk .k2-box, #printSection .exam-chunk .exam-q-box,
       #printSection .exam-chunk .exam-options, #printSection .exam-chunk .exam-q-title-row { break-inside: avoid-column !important; }
+      #printSection .exam-chunk .exam-q-range-title, #printSection .exam-chunk .exam-q-id, #printSection .exam-chunk .exam-q-title-row { break-after: avoid-column !important; }
     }
     /* 화면 미리보기: 쪽 경계를 점선으로 표시 (인쇄에는 영향 없음) */
     @media screen { #printSection .exam-page + .exam-page { border-top: 1px dashed #cbd5e1; margin-top: 10px; padding-top: 10px; } }
@@ -658,7 +668,7 @@ function renderQuestionsForPrint(qs, pageTitle, dateInput, studentName, qrQids, 
  * 크롬은 2단 인쇄에서 "단 사이로는 나눠도 되고 쪽 사이로는 나누지 마라"를 CSS만으로 지켜 주지 않아서,
  * 인쇄 직전에 인쇄용 스타일을 잠깐 화면에 적용해 높이를 재고, 쪽(.exam-page)을 직접 만듭니다.
  *  1) 문항 묶음(연계 세트 포함)이 현재 쪽 남은 공간(왼쪽 단 남은 칸 + 오른쪽 단)에 들어가면 그 쪽에 둡니다.
- *     이때 단 사이로는 상자(지문·보기 상자·선택지) 단위로 나뉩니다.
+ *     이때 단 사이로는 상자(지문의 Box1~4·보기 상자·선택지) 단위로 나뉘고, 번호·제목은 바로 다음 상자와 붙어 다닙니다.
  *  2) 안 들어가면 다음 쪽으로 넘깁니다.
  *  3) 묶음이 한 쪽보다 크면(긴 연계 세트) 문항 하나씩 같은 규칙으로 놓고,
  *     문항 하나가 한 쪽보다 크면 그 문항만 크롬이 알아서 나누게 둡니다.
@@ -736,8 +746,8 @@ function _k2EmulatePrintMedia(doc) {
   });
   return () => { for (let i = undo.length - 1; i >= 0; i--) { try { undo[i](); } catch (e) {} } };
 }
-/* 같은 단에 두고 싶은 조각끼리(제목→지문, 지문→선택지) 갈라졌으면 앞쪽을 다음 단 맨 위로 보냅니다. */
-const K2_UNIT_SEL = '.exam-q-range-title, .exam-q-id, .exam-q-title-row, .exam-passage, .exam-q-box, .exam-options';
+/* 같은 단에 두고 싶은 조각끼리(제목→Box1, 마지막 Box→선택지) 갈라졌으면 앞쪽을 다음 단 맨 위로 보냅니다. */
+const K2_UNIT_SEL = '.exam-q-range-title, .exam-q-id, .exam-q-title-row, .k2-box, .exam-q-box, .exam-options';
 function _k2KeepTogether(cols) {
   if (!cols) return;
   const overflow = () => cols.scrollWidth > cols.clientWidth + 2;
@@ -746,7 +756,7 @@ function _k2KeepTogether(cols) {
   const half = cols.clientWidth / 2;
   const colOf = (el) => Math.floor((el.getBoundingClientRect().left - cols.getBoundingClientRect().left + 2) / half);
   const isHead = (el) => el.matches('.exam-q-range-title, .exam-q-id, .exam-q-title-row');
-  const isBox = (el) => el.matches('.exam-passage, .exam-q-box');
+  const isBox = (el) => el.matches('.k2-box, .exam-q-box');
   const glued = (a, b) => isHead(a) || (isBox(a) && b.matches('.exam-options'));
   const tooTall = (el) => el.offsetHeight > colH - 30;
   Array.from(cols.querySelectorAll('.exam-chunk')).forEach(chunk => {
@@ -771,6 +781,46 @@ function _k2KeepTogether(cols) {
       if (!moved) break;
     }
   });
+}
+/* Box 사이에서 단이 갈라진 지문은 테두리 상자를 둘로 나눕니다. 하나로 두면 왼쪽 테두리가 단 맨 아래까지 빈 채로 늘어납니다. */
+function _k2SplitPassages(cols) {
+  if (!cols) return;
+  const left = cols.getBoundingClientRect().left, half = cols.clientWidth / 2;
+  const colOf = (r) => Math.floor((r.left - left + 2) / half);
+  Array.from(cols.querySelectorAll('.exam-passage')).forEach(p => {
+    const boxes = Array.from(p.children).filter(b => b.classList.contains('k2-box'));
+    const at = boxes.findIndex((b, i) => {
+      if (i === 0) return false;
+      const prev = boxes[i - 1].getClientRects(), cur = b.getClientRects();
+      return prev.length && cur.length && colOf(prev[prev.length - 1]) !== colOf(cur[0]);
+    });
+    if (at < 1) return;
+    const rest = p.cloneNode(false);
+    boxes.slice(at).forEach(b => rest.appendChild(b));
+    boxes[at].style.removeProperty('break-before');
+    rest.style.setProperty('break-before', 'column', 'important');
+    rest.style.setProperty('margin-top', '0', 'important');
+    p.after(rest);
+    if (cols.scrollWidth > cols.clientWidth + 2) { // 닫는 테두리 자리가 모자라면 나누지 않고 원래대로
+      Array.from(rest.children).forEach(b => p.appendChild(b));
+      rest.remove();
+      boxes[at].style.setProperty('break-before', 'column', 'important');
+    }
+  });
+}
+/* 잴 때 정해진 "오른쪽 단의 첫 조각"을 고정합니다. 실제 인쇄에서는 4mm 여유가 없어져 단 나뉘는 자리가 달라질 수 있기 때문입니다. */
+function _k2PinColumn(cols) {
+  if (!cols) return;
+  const left = cols.getBoundingClientRect().left, half = cols.clientWidth / 2;
+  const colOf = (r) => r ? Math.floor((r.left - left + 2) / half) : -1;
+  const units = Array.from(cols.querySelectorAll(K2_UNIT_SEL)).filter(u => !u.parentElement.closest(K2_UNIT_SEL));
+  for (let i = 1; i < units.length; i++) {
+    const prev = units[i - 1].getClientRects(), cur = units[i].getClientRects();
+    if (colOf(prev[prev.length - 1]) !== 0 || colOf(cur[0]) !== 1) continue;
+    const box = units[i].closest('.exam-passage');
+    if (!(box && box.style.getPropertyValue('break-before'))) units[i].style.setProperty('break-before', 'column', 'important');
+    return;
+  }
 }
 function k2PaginateExam(printZone, o) {
   let restoreMedia = null;
@@ -830,8 +880,13 @@ function k2PaginateExam(printZone, o) {
       wrap.appendChild(probe);
       blocks.forEach(b => {
         probe.appendChild(b);
-        b.querySelectorAll('.exam-passage, .exam-q-box, .exam-options').forEach(box => {
-          if (box.offsetHeight > colH - 30) box.style.setProperty('break-inside', 'auto', 'important');
+        b.querySelectorAll('.exam-chunk').forEach(chunk => {
+          let headH = 0;   // 바로 앞에 붙어 다니는 번호·제목 높이까지 더해서 봅니다
+          Array.from(chunk.querySelectorAll(K2_UNIT_SEL)).filter(u => !u.parentElement.closest(K2_UNIT_SEL)).forEach(u => {
+            if (u.matches('.exam-q-range-title, .exam-q-id, .exam-q-title-row')) { headH += u.offsetHeight + 10; return; }
+            if (u.offsetHeight + headH > colH - 30) u.style.setProperty('break-inside', 'auto', 'important');
+            headH = 0;
+          });
         });
         probe.removeChild(b);
       });
@@ -878,7 +933,15 @@ function k2PaginateExam(printZone, o) {
 
     // 4) 단 사이 다듬기: 발문(번호·제목)과 지문, 지문과 선택지가 서로 다른 단으로 갈라졌으면
     //    여유가 있을 때만 앞부분을 다음 단으로 넘겨서 같은 단에 모읍니다. 넘쳐 버리면 원래대로 둡니다.
-    pages.forEach(pg => { if (!pg.classList.contains('oversize')) _k2KeepTogether(pg.querySelector(':scope > .exam-columns')); });
+    pages.forEach(pg => {
+      if (pg.classList.contains('oversize')) return;
+      const c = pg.querySelector(':scope > .exam-columns');
+      // 안 들어가는 묶음을 넣었다 뺀 자리에 크롬이 예전 배치를 남겨 두는 일이 있어, 단 배치를 처음부터 다시 계산시킵니다.
+      c.style.setProperty('display', 'none', 'important'); void c.offsetHeight; c.style.removeProperty('display'); void c.offsetHeight;
+      _k2KeepTogether(c);
+      _k2SplitPassages(c);
+      _k2PinColumn(c);
+    });
 
     wrap.classList.remove('k2-measuring');
     restoreMedia();
