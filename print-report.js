@@ -1813,8 +1813,9 @@ function k2PlanPreview(qs, info, h) {
     let to = b > from ? b - 1 : b;
     move(from, to);
   });
-  // 위 줄 버튼
-  zone.addEventListener('click', async e => {
+  // 위 줄 버튼·빈칸 채우기. zone(#printSection)은 닫아도 남는 칸이라 여기에 달면 열 때마다 쌓여서,
+  // 한 번 눌러도 예전에 열었던 과제까지 함께 배부됩니다. 창을 닫으면 같이 없어지는 안쪽 칸에만 답니다.
+  const onBtn = async e => {
     const b = e.target.closest('[data-pp]'); if (!b || b.tagName === 'SELECT') return;
     const a = b.dataset.pp;
     if (a === 'fill') { if (!S.busy) await fill(false); return; }
@@ -1825,7 +1826,8 @@ function k2PlanPreview(qs, info, h) {
       const qids = flat().map(q => q.qid);
       if (h.onConfirm) h.onConfirm(qids, (err) => { setBusy(false); b.textContent = '✅ 배부하고 인쇄'; if (err) toast(String(err)); });
     }
-  });
+  };
+  zone.querySelectorAll('.pp-bar, .pp-main').forEach(el => el.addEventListener('click', onBtn));
   zone.querySelector('[data-pp="rule"]').addEventListener('change', async e => {
     const v = e.target.value; if (!v || S.busy) return;
     sortBy(v); S.pulled = new Set(); S.sel = null;
