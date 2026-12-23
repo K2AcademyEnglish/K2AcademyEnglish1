@@ -447,7 +447,7 @@
           </details>
           <details class="mk-sec mk-acc mk-opts" data-acc="opt" open>
             <summary class="inv-label">더 거르기 <span class="mk-acc-n" id="mkAccOpt"></span></summary>
-            <label title="시트 이름이 '기출'·'변형'으로 끝나는 문제를 빼고, 원래 문제만 보여 줍니다."><input type="checkbox" id="chkOnlyOriginal" onchange="renderInventoryTable()"> 원문만 <span class="mk-sec-sub">(기출·변형 빼기)</span></label>
+            <label title="모의고사 원문(예: h1_24_03)만 보여 줍니다. 학교 기출·변형·교과서·수능특강 같은 교재 문제는 빠집니다."><input type="checkbox" id="chkOnlyOriginal" checked onchange="renderInventoryTable()"> 원문만 <span class="mk-sec-sub">(모의고사 원문)</span></label>
             <label><input type="checkbox" id="chkInvExcludeSolved" onchange="renderInventoryTable()"> 안 푼 문제만</label>
             <label><input type="checkbox" id="chkExcludeRecentAsg" checked onchange="renderInventoryTable()"> 최근 30일 배부 제외</label>
             <label><input type="checkbox" id="chkExcludeDescriptive" checked onchange="renderInventoryTable()"> 서술형 제외</label>
@@ -760,7 +760,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261219f", "qbank.js": "20261222a", "students.js": "20261212a", "print-report.js": "20261223a"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261223a", "qbank.js": "20261222a", "students.js": "20261212a", "print-report.js": "20261223a"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261222a"></script>
   <script src="pwa.js?v=20261210a"></script>

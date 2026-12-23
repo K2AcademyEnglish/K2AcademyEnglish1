@@ -354,7 +354,7 @@ function _mcSwapCands(row) {
     };
     return INVENTORY_DATA.filter(r => {
         if (MAKER_CART.has(r.qid) || String(r.type || '') !== type || _mcSetSize(r) > 1) return false;
-        if ((exSolved && r.isSolved) || (exDesc && String(r.type).includes('서술형')) || (onlyOrig && _mkIsVariant(r))) return false;
+        if ((exSolved && r.isSolved) || (exDesc && String(r.type).includes('서술형')) || (onlyOrig && !_mkIsMockOrig(r))) return false;
         if (exRecent && mkRecentAssignInfo(r).length) return false;
         if (_wkOriginId(r) === origin || !inSrc(r)) return false;
         return true;
@@ -586,7 +586,8 @@ function loadInventoryData(opts) {
   if (document.getElementById('chkInvExcludeSolved')) document.getElementById('chkInvExcludeSolved').checked = false;
   if (document.getElementById('invMinWrongCount')) document.getElementById('invMinWrongCount').value = '';
   if (document.getElementById('invNumberSearch')) document.getElementById('invNumberSearch').value = '';
-  // 기본값: 최근 30일 배부 제외 · 서술형 제외
+  // 기본값: 원문만 · 최근 30일 배부 제외 · 서술형 제외
+  if (document.getElementById('chkOnlyOriginal')) document.getElementById('chkOnlyOriginal').checked = true;
   if (document.getElementById('chkExcludeRecentAsg')) document.getElementById('chkExcludeRecentAsg').checked = true;
   if (document.getElementById('chkExcludeDescriptive')) document.getElementById('chkExcludeDescriptive').checked = true;
   } else {
@@ -775,7 +776,9 @@ function renderTypeList() {
   if (!MK_ALL_TYPES.length) { box.innerHTML = '<div class="mk-tree-empty">학생을 고르면 유형 목록이 나옵니다.</div>'; return; }
   const eff = _mkEffectiveSrc();
   const cnt = new Map();
+  const onlyOrig = _mkOnlyOrig();
   INVENTORY_DATA.forEach(r => {
+    if (onlyOrig && !_mkIsMockOrig(r)) return;
     if (eff.size) {
       const p = _mkRowPath(r); let k = '', ok = false;
       for (let i = 0; i < p.length && p[i]; i++) { k = k ? k + _SEP + p[i] : p[i]; if (eff.has(k)) { ok = true; break; } }
@@ -961,10 +964,10 @@ function _mkNumMatch(row, q) {
   }
   return rawNum === q;
 }
-// 기출·변형 문제: 시트 이름(QID 앞부분)이나 출처 글자에 '기출'·'변형'이 들어 있습니다. 예) h1_24_03기출!5
-function _mkIsVariant(r) {
-  const sheet = String((r && r.qid) || '').split('!')[0];
-  return /기출|변형/.test(sheet) || /기출|변형/.test(String((r && r.month) || '') + ' ' + String((r && r.detail) || ''));
+// 모의고사 원문: 시트 이름이 '학년_연도_월'뿐인 문제(h1_24_03!5). 학교 기출·변형·교과서·수능특강 같은 교재 시트는 아닙니다.
+function _mkIsMockOrig(r) {
+  return /^[hm]\d_\d{2,4}_\d{1,2}$/i.test(String((r && r.qid) || '').split('!')[0].trim())
+    && !/기출|변형/.test(String((r && r.month) || '') + ' ' + String((r && r.detail) || ''));
 }
 function _mkOnlyOrig() { return !!(document.getElementById('chkOnlyOriginal') || {}).checked; }
 function _mkSourceText(r) { return [r.grade, r.year, r.month, r.detail].filter(Boolean).join(' '); }
@@ -1089,7 +1092,6 @@ function _mkRenderActiveChips(count) {
   if (types.length) chips.push({ kind: 'type', val: '', label: types.length > 3 ? `유형 ${types.length}개` : types.join('·') });
   const diffs = Array.from(invSelState.common.difficulties).map(Number).sort((a, b) => a - b);
   if (diffs.length) chips.push({ kind: 'diff', val: '', label: '난이도 ' + diffs.join(',') });
-  if (_mkOnlyOrig()) chips.push({ kind: 'orig', val: '', label: '원문만' });
   const chipHtml = c => `<span class="mk-ac-chip">${escapeHTML(c.label)}<button type="button" aria-label="${escapeAttr(c.label)} 조건 끄기" data-ac-kind="${c.kind}" data-ac-val="${escapeAttr(c.val)}">×</button></span>`;
   if (chips.length <= MK_AC_MAX) {
     MK_AC_OPEN = false;
@@ -1118,7 +1120,6 @@ function _mkOnActiveChipClick(e) {
     renderSrcTree();
   } else if (kind === 'type') { invSelState.common.types.clear(); initInventoryChips(); }
   else if (kind === 'diff') { invSelState.common.difficulties.clear(); initInventoryChips(); }
-  else if (kind === 'orig') { const o = document.getElementById('chkOnlyOriginal'); if (o) o.checked = false; }
   renderInventoryTable();
 }
 
@@ -1166,10 +1167,9 @@ function renderInventoryTable() {
   const onlyOrig = _mkOnlyOrig();
   const minWrong = parseInt((document.getElementById('invMinWrongCount') || {}).value, 10) || 0;
   const types = invSelState.common.types, diffs = invSelState.common.difficulties;
-  let hiddenRecent = 0;
+  let hiddenRecent = 0, hiddenKind = 0;   // hiddenKind: '원문만' 때문에 숨은 문제
 
   const filtered = INVENTORY_DATA.filter(row => {
-    if (onlyOrig && _mkIsVariant(row)) return false;
     if (excludeSolved && row.isSolved) return false;
     if (excludeDescriptive && String(row.type).includes('서술형')) return false;
     if (minWrong > 0 && (row.wrongCount || 0) < minWrong) return false;
@@ -1182,6 +1182,7 @@ function renderInventoryTable() {
       if (!ok) return false;
     }
     if (!_mkSearchMatch(row, groups)) return false;
+    if (onlyOrig && !_mkIsMockOrig(row)) { hiddenKind++; return false; }
     // 최근 배부 제외는 다른 조건을 모두 통과한 문제만 셉니다. 바구니에 이미 담은 문제는 그대로 보입니다.
     if (excludeRecent && !MAKER_CART.has(row.qid) && mkRecentAssignInfo(row).length) { hiddenRecent++; return false; }
     return true;
@@ -1202,12 +1203,19 @@ function renderInventoryTable() {
   tbody.innerHTML = '';
   INV_SHOWN = 0;
   if (!filtered.length) {
-    tbody.innerHTML = '<tr><td colspan="6" style="padding:24px; text-align:center; color:#6b7280;">조건에 맞는 문제가 없습니다.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="6" style="padding:24px; text-align:center; color:#6b7280;">조건에 맞는 문제가 없습니다.'
+      + (hiddenKind ? `<div style="margin-top:8px;">왼쪽 '더 거르기'의 <b>원문만</b> 때문에 ${hiddenKind}문제가 숨어 있습니다. <button type="button" class="mk-ac-toggle" onclick="_mkShowHiddenKind()">숨긴 문제 보기</button></div>` : '')
+      + '</td></tr>';
     updateInvCount();
     return;
   }
   _mkRenderMore();
   updateInvCount();
+}
+
+function _mkShowHiddenKind() {
+  const el = document.getElementById('chkOnlyOriginal'); if (el) el.checked = false;
+  renderInventoryTable();
 }
 
 function _mkRowHtml(row) {
@@ -4208,7 +4216,7 @@ function _mkConditionLabel(c) {
   if (srcs.length) parts.push(srcs.length > 2 ? srcs.slice(0, 2).join(', ') + ` 외 ${srcs.length - 2}` : srcs.join(', '));
   if ((c.types || []).length) parts.push(c.types.length > 3 ? `유형 ${c.types.length}개` : c.types.join('·'));
   if ((c.diffs || []).length) parts.push('난이도 ' + c.diffs.map(Number).sort((a, b) => a - b).join(','));
-  if (c.orig) parts.push('원문만');
+  if (c.orig === false) parts.push('기출·변형·교재 포함');
   return parts.join(' / ') || '조건 없음';
 }
 function renderMakerPresets() {
