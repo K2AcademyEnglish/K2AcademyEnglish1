@@ -1980,7 +1980,7 @@ function _hsRenderGrid(el, r) {
   if (res && res.cells) {
     const n = { o: 0, x: 0, f: 0, n: 0 };
     res.cells.forEach(c => n[c.k]++);
-    g.innerHTML = `<div class="hs-q">${res.cells.map((c, i) => `<span class="q-${c.k}" role="button" tabindex="0" data-a="qview" data-i="${i}" title="${i + 1}번 ${escapeAttr(c.t)}${c.k === 'o' ? ' · 맞음' : c.k === 'x' ? ' · 틀림' : c.k === 'f' ? ' · 틀렸다가 고침' : ' · 안 냄'} · 눌러서 문제 보기">${i + 1}</span>`).join('')}</div>
+    g.innerHTML = `<div class="hs-q">${res.cells.map((c, i) => `<span class="q-${c.k}" role="button" tabindex="0" data-a="qview" data-i="${i}" data-tip="${escapeAttr([c.t || '유형 없음', c.lv].filter(Boolean).join(' · '))}" aria-label="${i + 1}번 ${escapeAttr(c.t)}${c.lv ? ' · ' + escapeAttr(c.lv) : ''}${c.k === 'o' ? ' · 맞음' : c.k === 'x' ? ' · 틀림' : c.k === 'f' ? ' · 틀렸다가 고침' : ' · 안 냄'} · 눌러서 문제 보기">${i + 1}</span>`).join('')}</div>
       <div class="hs-legend"><i class="q-o"></i>맞음 ${n.o} <i class="q-x"></i>틀림 ${n.x} <i class="q-f"></i>고침 ${n.f}${n.n ? ` <i class="q-n"></i>안 냄 ${n.n}` : ''}</div>`;
     return;
   }
@@ -1997,7 +1997,8 @@ function _hsRenderGrid(el, r) {
     const cells = qs.map(q => {
       const h = hist[q.qid];
       const k = !h || h.empty ? 'n' : h.isCorrect === true ? (h.wasWrong ? 'f' : 'o') : 'x';
-      return { k, t: String(q.type || ''), qid: String(q.qid), sel: h && !h.empty ? String(h.selected || '') : '', ans: String(q.answer || (h && h.correctAnswer) || '') };
+      const lv = String(q.difficulty == null ? '' : q.difficulty).trim();
+      return { k, t: String(q.type || '').trim(), lv: lv && lv !== '-' ? 'Lv.' + lv : '', qid: String(q.qid), sel: h && !h.empty ? String(h.selected || '') : '', ans: String(q.answer || (h && h.correctAnswer) || '') };
     });
     HS_RESULT.set(r.id, { cells });
   }).catch(err => {
@@ -2075,7 +2076,7 @@ function _hsQvPaint() {
   const san = v => (typeof sanitizeInlineHTML === 'function' ? sanitizeInlineHTML(String(v || '')) : escapeHTML(String(v || '')));
   const stLbl = { o: ['맞음', 'o'], x: ['틀림', 'x'], f: ['틀렸다가 고침', 'f'], n: ['안 냄', 'n'] }[c.k];
   const head = `<div class="hs-qv-hd">
-      <b>${i + 1}번</b>${c.t ? `<span class="hs-qv-type">${escapeHTML(c.t)}</span>` : ''}<span class="hs-qv-st q-${stLbl[1]}">${stLbl[0]}</span>
+      <b>${i + 1}번</b>${c.t ? `<span class="hs-qv-type">${escapeHTML(c.t)}</span>` : ''}${c.lv ? `<span class="hs-qv-type">${escapeHTML(c.lv)}</span>` : ''}<span class="hs-qv-st q-${stLbl[1]}">${stLbl[0]}</span>
       <span class="hs-qv-sp"></span>
       <button type="button" data-qv-go="-1" ${i ? '' : 'disabled'} aria-label="이전 문항">◀</button>
       <span class="hs-qv-pos">${i + 1} / ${cells.length}</span>
