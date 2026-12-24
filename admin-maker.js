@@ -2416,7 +2416,8 @@ function _waitPrintReady(zone, timeoutMs) {
 }
 const BATCH_PRINT_MAX = 40;
 async function batchPrintAssignments(ids, wrongOnly) {
-  const rows = ids.map(id => ADMIN_HISTORY_CACHE.find(r => r.id === id)).filter(Boolean)
+  // ids에는 과제 ID 대신 기록 한 줄({student, title, qids, qs…})을 바로 넣어도 됩니다(주간평가 일괄 배부).
+  const rows = ids.map(id => typeof id === 'object' ? id : ADMIN_HISTORY_CACHE.find(r => r.id === id)).filter(Boolean)
     .sort((a, b) => String(a.student || '').localeCompare(String(b.student || ''), 'ko') || String(a.date).localeCompare(String(b.date)));
   if (!rows.length) return;
   if (rows.length > BATCH_PRINT_MAX) { showCustomAlert(`한 번에 ${BATCH_PRINT_MAX}개까지 인쇄할 수 있습니다. (지금 ${rows.length}개 선택)`); return; }
@@ -2439,7 +2440,8 @@ async function batchPrintAssignments(ids, wrongOnly) {
         qs = _wrongOnlyQs(await gsCall('loadRetryData', [r.studentId, qids, r.id]));
         if (!qs.length) { skipped.push(r.student + ' (오답 없음)'); continue; }
       } else {
-        qs = await mkQBodies(qids);
+        const byId = new Map((Array.isArray(r.qs) ? r.qs : []).map(q => [String(q.qid), q]));   // 배부하면서 받은 본문이 있으면 그대로
+        qs = qids.every(q => byId.has(String(q))) ? qids.map(q => byId.get(String(q))) : await mkQBodies(qids);
       }
       items.push({ r, qids, qs });
     }
@@ -3180,7 +3182,7 @@ function _wkCheckOwner() {
     const id = CURRENT_USER ? CURRENT_USER.id : '';
     if (WK_OWNER === id) return;
     WK_LOADED_FOR = ''; WK_SEL.clear();      // 앞 선생님이 만들던 시험지를 이어받지 않게
-    WK_OWNER = id; WK_HIST = []; WK_HIST_ST = ''; WK_LOCAL = []; WK_DRAFT.clear(); WK_LAST_COND = null;
+    WK_OWNER = id; WK_HIST = []; WK_HIST_ST = ''; WK_LOCAL = []; WK_DRAFT.clear(); WK_CHECKED.clear(); WK_LAST_COND = null;
 }
 // 화면을 열 때마다: 학생 목록을 그리고 배부 기록을 새로 확인
 function openWeeklyPage() {
@@ -3244,13 +3246,15 @@ function _wkRenderList() {
     const q = ((document.getElementById('wkaQ') || {}).value || '').trim().toLowerCase();
     const list = all.filter(s => !q || (s.name + ' ' + s.id).toLowerCase().includes(q));
     const item = s => {
-        const ready = !s.week && (s.id === cur ? WK_LOADED_FOR === cur && WK_SEL.size > 0 : WK_DRAFT.has(s.id));
+        const ready = _wkIsReady(s.id);
         const tag = s.week ? `<span class="wka-tag done">${_wkMd(s.week)} 배부</span>` : ready ? '<span class="wka-tag ready">준비됨</span>' : '';
         const lv = s.last ? _wkTestLevel(s.last) : 0;
         const sub = s.last ? `최근 ${_hsRate(s.last)}%${lv ? ' · Lv.' + lv : ''}` : WK_HIST_ST === 'ok' ? '채점된 기록 없음' : '';
-        return `<button type="button" class="wka-st${s.id === cur ? ' on' : ''}" data-wka="${escapeAttr(s.id)}"${s.id === cur ? ' aria-current="true"' : ''}>
-          <span class="wka-av">${escapeHTML(String(s.name || '?').slice(0, 1))}</span><span class="wka-t"><b>${escapeHTML(s.name)}</b><small>${sub}</small></span>${tag}</button>`;
+        const ck = ready ? `<label class="wka-ck" title="한꺼번에 배부·인쇄할 학생"><input type="checkbox" data-wka-ck="${escapeAttr(s.id)}"${WK_CHECKED.has(s.id) ? ' checked' : ''} aria-label="${escapeAttr(s.name)} 고르기"></label>` : '';
+        return `<div class="wka-row">${ck}<button type="button" class="wka-st${s.id === cur ? ' on' : ''}" data-wka="${escapeAttr(s.id)}"${s.id === cur ? ' aria-current="true"' : ''}>
+          <span class="wka-av">${escapeHTML(String(s.name || '?').slice(0, 1))}</span><span class="wka-t"><b>${escapeHTML(s.name)}</b><small>${sub}</small></span>${tag}</button></div>`;
     };
+    _wkRenderBatchBar();
     const focused = box.contains(document.activeElement) ? document.activeElement.dataset.wka : '';
     const left = list.filter(s => !s.week), fin = list.filter(s => s.week);
     box.innerHTML = !all.length ? '<div class="wka-empty">담당 학생이 없습니다.</div>' : !list.length ? '<div class="wka-empty">찾는 학생이 없습니다.</div>'
@@ -3258,6 +3262,12 @@ function _wkRenderList() {
         + (fin.length ? `<div class="wka-grp">배부함 · ${fin.length}</div>${fin.map(item).join('')}` : '');
     if (focused) { const f = [...box.querySelectorAll('[data-wka]')].find(b => b.dataset.wka === focused); if (f) f.focus({ preventScroll: true }); }
     box.onclick = e => { const b = e.target.closest('[data-wka]'); if (b) wkPickStudent(b.dataset.wka); };
+    box.onchange = e => {
+        const id = e.target.dataset.wkaCk;
+        if (!id) return;
+        if (e.target.checked) WK_CHECKED.add(id); else WK_CHECKED.delete(id);
+        _wkRenderBatchBar();
+    };
 }
 function wkPickStudent(id) {
     const sel = document.getElementById('weeklyStudentSelect');
@@ -3333,10 +3343,10 @@ function _wkApplyCond(c) {
 }
 function _wkCondKey() { return 'k2_wk_cond:' + ((CURRENT_USER && CURRENT_USER.id) || ''); }
 function _wkConds() { try { const o = JSON.parse(localStorage.getItem(_wkCondKey()) || '{}'); return o && typeof o === 'object' ? o : {}; } catch (e) { return {}; } }
-function _wkSaveCond(sid) {
-    if (!sid || !_wkHasScope()) return;
+function _wkSaveCond(sid, cond) {
+    if (!sid || !(cond ? Object.keys(cond.scope).length : _wkHasScope())) return;
     const all = _wkConds();
-    all[sid] = WK_LAST_COND = _wkGetCond();
+    all[sid] = WK_LAST_COND = cond || _wkGetCond();
     try { localStorage.setItem(_wkCondKey(), JSON.stringify(all)); } catch (e) {}
 }
 // 지난 주간평가 문항에서 범위를 알아냅니다. 연도가 3개 이상이면 '전체 연도'로 봅니다.
@@ -3357,7 +3367,8 @@ function _wkGuessCond(sid) {
 function _wkStash() {
     if (!WK_LOADED_FOR) return;
     if (!WK_SEL.size) { WK_DRAFT.delete(WK_LOADED_FOR); return; }
-    WK_DRAFT.set(WK_LOADED_FOR, { sel: [...WK_SEL], cond: _wkGetCond(), weak: _wkWeakTypes(), title: (document.getElementById('weeklyTitleInput') || {}).value || '' });
+    WK_DRAFT.set(WK_LOADED_FOR, { sel: [...WK_SEL], rows: _wkSelectedRows(), cond: _wkGetCond(), weak: _wkWeakTypes(), title: (document.getElementById('weeklyTitleInput') || {}).value || '' });
+    if (_wkHasScope()) WK_LAST_COND = WK_DRAFT.get(WK_LOADED_FOR).cond;      // 다음 학생의 [앞 학생과 같은 범위]
 }
 // 풀이 기록과 배부 기록이 모두 온 뒤 한 번: 지난 조건을 켜고 20문항을 준비
 function _wkPrepare() {
@@ -3413,6 +3424,100 @@ function _wkGoNext(doneId) {
     if (next) { showToast(`${name} 배부 완료. 다음은 ${_wkStudentName(next)} 학생입니다.`, 'success'); wkPickStudent(next); return true; }
     showToast(`${name} 배부 완료. 이번 주 주간평가를 모두 배부했습니다.`, 'success');
     return false;
+}
+
+/* ---------- 준비된 학생 한꺼번에 배부·인쇄 (2026-12-24) ----------
+ * 왼쪽 목록에서 체크한 학생의 시험지를 학생마다 따로 배부한 뒤, 배부기록의 일괄 인쇄(batchPrintAssignments)로 이어서 보여 줍니다.
+ * 체크는 '준비됨'(만든 시험지가 있고 이번 주에 아직 배부하지 않은) 학생만 됩니다. 쪽 미리보기(순서 고치기)는 거치지 않습니다. */
+let WK_CHECKED = new Set();
+let WK_BATCH_BUSY = false;
+function _wkIsReady(id) {
+    if (_wkThisWeek(id)) return false;
+    if ((document.getElementById('weeklyStudentSelect') || {}).value === id && WK_LOADED_FOR === id) return WK_SEL.size > 0;
+    return WK_DRAFT.has(id);
+}
+function _wkReadyIds() { return _wkSorted().map(s => s.id).filter(_wkIsReady); }
+function _wkRenderBatchBar() {
+    const bar = document.getElementById('wkaBatch');
+    if (!bar) return;
+    const ready = _wkReadyIds();
+    [...WK_CHECKED].forEach(id => { if (!ready.includes(id)) WK_CHECKED.delete(id); });
+    bar.hidden = !ready.length;
+    const n = WK_CHECKED.size, all = document.getElementById('wkaAll');
+    all.checked = n > 0 && n === ready.length;
+    all.indeterminate = n > 0 && n < ready.length;
+    document.getElementById('wkaAllText').textContent = `준비된 학생 모두 (${ready.length})`;
+    const btn = document.getElementById('wkaBatchBtn');
+    btn.disabled = !n;
+    btn.textContent = n ? `🖨️ ${n}명 배부하고 인쇄` : '인쇄할 학생을 체크하세요';
+}
+function wkCheckAll(on) {
+    WK_CHECKED = new Set(on ? _wkReadyIds() : []);
+    _wkRenderList();
+}
+const _wkLevelOf = rows => Math.round(rows.reduce((a, r) => a + _wkDiff(r), 0) / rows.length);
+function _wkDefaultTitle(name, level) {
+    const d = new Date(), first = new Date(d.getFullYear(), d.getMonth(), 1);
+    return `${name} 주간평가(Lv.${level}) - ${d.getMonth() + 1}월 ${Math.ceil((d.getDate() + first.getDay()) / 7)}주차`;
+}
+// 배부 성공 뒤 공통: 이번 주 배부로 표시하고, 다음 주를 위해 조건을 기억합니다.
+function _wkMarkAssigned(id, title, qids, cond) {
+    const d = new Date(), p2 = n => String(n).padStart(2, '0'), date = `${_hwYmd(d)} ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+    ADMIN_HISTORY_CACHE = [];
+    mkForgetStats([id]);
+    WK_LOCAL.push({ studentId: String(id), student: _wkStudentName(id), title, qids, isWeekly: true, displayStatus: '미완료', totalCount: qids.length, t: d.getTime(), date });
+    if (cond) _wkSaveCond(id, cond);
+    WK_DRAFT.delete(id);
+    WK_CHECKED.delete(id);
+    return date;
+}
+function submitWeeklyBatch() {
+    if (WK_BATCH_BUSY) return;
+    _wkStash();   // 지금 보고 있는 학생의 시험지도 같은 방식으로 담음
+    const jobs = _wkReadyIds().filter(id => WK_CHECKED.has(id) && WK_DRAFT.has(id)).map(id => {
+        const d = WK_DRAFT.get(id), rows = _wkOrderedRows(d.rows.slice()), name = _wkStudentName(id), level = _wkLevelOf(rows);
+        return { id, name, level, cond: d.cond, qids: rows.map(r => String(r.qid)), title: d.title.trim() || _wkDefaultTitle(name, level) };
+    });
+    if (!jobs.length) { showCustomAlert('배부할 학생을 체크해 주십시오.'); return; }
+    if (jobs.length > BATCH_PRINT_MAX) { showCustomAlert(`한 번에 ${BATCH_PRINT_MAX}명까지 할 수 있습니다. (지금 ${jobs.length}명)`); return; }
+    const list = jobs.map(j => `${escapeHTML(j.name)} · Lv.${j.level} · ${j.qids.length}문항${j.qids.length !== WK_TARGET ? ' ⚠️' : ''}`);
+    showCustomConfirm(`<b>${jobs.length}명</b>에게 주간평가를 배부하고 시험지를 이어서 엽니다.\n\n${list.join('\n')}`
+        + (jobs.some(j => j.qids.length !== WK_TARGET) ? '\n\n⚠️ 권장 20문항과 다릅니다.' : '')
+        + (WK_HIST_ST !== 'ok' ? '\n\n⚠️ 이번 주 배부 여부를 확인하지 못했습니다. 이미 배부한 학생이 있을 수 있습니다.' : ''), () => _wkRunBatch(jobs));
+}
+async function _wkRunBatch(jobs) {
+    if (WK_BATCH_BUSY) return;
+    WK_BATCH_BUSY = true;
+    const user = CURRENT_USER, loadEl = document.getElementById('loadingOverlay');
+    const done = [], failed = [];
+    let next = 0, n = 0;
+    const msg = () => { if (loadEl) { loadEl.querySelector('.loading-text').innerHTML = `주간평가를 배부하는 중... (${n}/${jobs.length})<br>창을 닫지 마십시오.`; loadEl.classList.add('active'); } };
+    const worker = async () => {
+        while (next < jobs.length && CURRENT_USER === user) {
+            const j = jobs[next++];
+            try {
+                const res = await gsCall('createAssignment', [{ id: j.id, name: j.name }, j.title, j.qids, true]);
+                if (!res || res.error) throw new Error((res && res.error) || '응답 없음');
+                const date = _wkMarkAssigned(j.id, j.title, j.qids, j.cond);
+                done.push({ student: j.name, studentId: j.id, title: j.title, date, qids: j.qids, isWeekly: true, qs: res.qs });
+            } catch (e) { failed.push(j.name + ' — ' + String(e && e.message || e)); }
+            n++; msg();
+        }
+    };
+    msg();
+    try { await Promise.all([worker(), worker(), worker()]); }
+    finally { WK_BATCH_BUSY = false; if (loadEl) loadEl.classList.remove('active'); }
+    if (CURRENT_USER !== user) return;
+    // 보고 있던 학생도 배부했으면 시험지를 비웁니다(두 번 내지 않게).
+    if (done.some(r => r.studentId === WK_LOADED_FOR)) {
+        WK_SEL.clear(); WK_SWAP = null; _wkNote('');
+        const ti = document.getElementById('weeklyTitleInput'); if (ti) ti.value = '';
+        renderWeeklyTable();
+        loadWeeklyStudentData(true);
+    }
+    _wkRenderList(); _wkRenderHead();
+    if (done.length) await batchPrintAssignments(done, false);
+    if (failed.length) showCustomAlert(`배부하지 못한 학생이 있습니다.<br><br>${failed.map(escapeHTML).join('<br>')}<br><br>연결이 끊긴 경우 실제로는 배부됐을 수 있으니, 다시 배부하기 전에 [배부기록]을 확인해 주십시오.`);
 }
 
 // 학생을 바꾸면 이전 학생의 표·선택을 즉시 비웁니다. (다른 학생에게 잘못 배부되는 것 방지)
@@ -3868,8 +3973,8 @@ function setWkOrder(o) {
     renderWkPaper();
 }
 // 시험지(인쇄) 순서
-function _wkOrderedRows() {
-    const rows = _wkSelectedRows();
+function _wkOrderedRows(given) {
+    const rows = given || _wkSelectedRows();
     if (WK_ORDER === 'type') {
         // 지문 세트는 세트의 첫 유형 자리에 함께 (세트 안은 출처·번호 순)
         const gk = r => String(r.groupHash || r.qid), gfirst = new Map();
@@ -4111,12 +4216,8 @@ function submitWeeklyFinal() {
     const name = _wkStudentName(tId);
     const userObj = { id: tId, name: name };
     const qids = rows.map(r => String(r.qid));
-    const level = Math.round(rows.reduce((a, r) => a + _wkDiff(r), 0) / rows.length);
-    const nowD = new Date();
-    const firstDay = new Date(nowD.getFullYear(), nowD.getMonth(), 1);
-    const weekStr = Math.ceil((nowD.getDate() + firstDay.getDay()) / 7) + '주차';
     const titleInput = document.getElementById('weeklyTitleInput');
-    const customTitle = (titleInput && titleInput.value.trim()) || `${name} 주간평가(Lv.${level}) - ${nowD.getMonth() + 1}월 ${weekStr}`;
+    const customTitle = (titleInput && titleInput.value.trim()) || _wkDefaultTitle(name, _wkLevelOf(rows));
     const weekDone = _wkThisWeek(tId);
     const warn = (rows.length !== WK_TARGET ? `\n(권장 20문항과 다릅니다: ${rows.length}문항)` : '')
         + (weekDone ? `\n(이번 주 ${_wkMd(weekDone)}에 이미 배부한 학생입니다)` : '');
@@ -4130,14 +4231,7 @@ function submitWeeklyFinal() {
     const createNow = (finalQids, bodies, cb) => {
         google.script.run.withSuccessHandler(res => {
             if (res && res.error) { cb('배부 실패: ' + res.error); return; }
-            ADMIN_HISTORY_CACHE = [];
-            mkForgetStats([tId]);
-            // 이번 주 배부로 표시하고, 다음 주를 위해 조건을 기억합니다.
-            const dt = new Date(), p2 = n => String(n).padStart(2, '0');
-            WK_LOCAL.push({ studentId: String(tId), student: name, title: customTitle, qids: finalQids, isWeekly: true, displayStatus: '미완료', totalCount: finalQids.length, t: dt.getTime(),
-                date: `${_hwYmd(dt)} ${p2(dt.getHours())}:${p2(dt.getMinutes())}` });
-            if (WK_LOADED_FOR === tId) _wkSaveCond(tId);
-            WK_DRAFT.delete(tId);
+            _wkMarkAssigned(tId, customTitle, finalQids, WK_LOADED_FOR === tId ? _wkGetCond() : null);
             const printName = `${name}(${tId})`;
             const finish = realQs => {
                 cb();

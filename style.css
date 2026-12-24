@@ -3936,6 +3936,15 @@ html body #weeklyMakerPage .wka-work .wk-paper-foot #btnSubmitWeeklyFinal { flex
 #weeklyMakerPage .wk-pq-t .wk-diff { text-align: center; }
 #weeklyMakerPage .wk-pq-t .wk-diff::before { content: 'Lv.'; font-size: 11px; font-weight: 700; }
 #weeklyMakerPage #weeklyFilterContainer .grade-panel .sub-label:first-child { margin-top: 0; }
+/* 준비된 학생 체크 → 한꺼번에 배부·인쇄 */
+#weeklyMakerPage .wka-row { display: flex; align-items: center; gap: 4px; }
+#weeklyMakerPage .wka-ck { flex: none; width: 24px; display: grid; place-items: center; align-self: stretch; cursor: pointer; }
+#weeklyMakerPage .wka-ck input, #weeklyMakerPage .wka-batch input { width: 17px !important; height: 17px; margin: 0 !important; accent-color: #003755; cursor: pointer; }
+#weeklyMakerPage .wka-row > button.wka-st { flex: 1; min-width: 0; }
+#weeklyMakerPage .wka-batch { flex: none; display: flex; flex-direction: column; gap: 8px; padding-top: 10px; border-top: 1px solid #e2e8f0; }
+#weeklyMakerPage .wka-batch label { display: flex; align-items: center; gap: 8px; padding-left: 4px; font-size: 13px; color: #334155; cursor: pointer; }
+html body #weeklyMakerPage.panel #wkaBatchBtn { width: 100% !important; height: 40px !important; margin: 0 !important; padding: 0 10px !important; border: 0 !important; border-radius: 8px !important; background: #0a7bb0 !important; color: #fff !important; font-size: 14px !important; font-weight: 800; box-shadow: none !important; }
+html body #weeklyMakerPage.panel #wkaBatchBtn:disabled { background: #e2e8f0 !important; color: #475569 !important; cursor: default; }
 @media screen and (max-width: 1100px) {
   #weeklyMakerPage .wka-lay { grid-template-columns: 215px minmax(0, 1fr); gap: 12px; }
   #weeklyMakerPage .wka-work.two { grid-template-columns: minmax(0, 1fr); }
