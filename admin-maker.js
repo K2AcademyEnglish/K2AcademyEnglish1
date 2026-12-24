@@ -264,7 +264,8 @@ function addSelectedToCart() {
     updateCartUI();
     _mcApplyOrder();
     renderInventoryTable(); // 담긴 것은 비활성화 처리하기 위해 다시 그림
-    // 바구니가 오른쪽에 늘 보이므로 알림 창 대신 바구니를 잠깐 강조합니다.
+    // 최근 과제를 보고 있었으면 바구니로 바꾸고, 알림 창 대신 바구니를 잠깐 강조합니다.
+    switchCartTab('cart');
     const aside = document.getElementById('createFooter');
     if (aside) { aside.classList.remove('mc-flash'); void aside.offsetWidth; aside.classList.add('mc-flash'); }
 }
@@ -610,11 +611,10 @@ function loadInventoryData(opts) {
     loadEl.classList.add('active');
   }
 
-  // 학생을 불러오면 최근 5회차 과제도 함께 엽니다. (문항 목록과 동시에 받아 기다리는 시간을 늘리지 않음)
-  // 오른쪽에 바구니 칸이 생겨 화면이 좁으면 문제 목록이 너무 좁아지므로, 넓은 화면(1600px 이상)에서만 자동으로 엽니다.
-  // 최근 과제는 바구니 칸의 [최근 과제] 탭에서 봅니다. 탭이 열려 있을 때만 새 학생 것으로 다시 받습니다.
+  // 학생을 불러오면 오른쪽 칸의 [최근 과제]를 열고 함께 받습니다. (문항 목록과 동시에 받아 기다리는 시간을 늘리지 않음)
+  // 문항을 바구니에 넣으면 바구니로 돌아갑니다(addSelectedToCart).
   RECENT_LOADED_FOR = '';
-  if (MC_TAB === 'recent') switchCartTab('recent');
+  switchCartTab('recent');
 
   // 이 화면에서 이미 받은 학생이면 기억한 것을 바로 보여 주고, 오래됐으면 뒤에서 새로 받아 바꿉니다.
   const remembered = mkStatsHit(val);
@@ -2735,8 +2735,8 @@ function toggleRecentAssignmentDetail(studentId, qidsStr, assignmentId, detailDi
             <td style="padding:5px 4px; border:1px solid #ddd; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${q.type || '-'}</td>
             <td style="padding:5px 4px; border:1px solid #ddd; font-size:10.5px; word-break:break-all;">${q.extId || q.qid || '-'}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold;">${q.difficulty || '-'}</td>
-            <td style="padding:5px 4px; border:1px solid #ddd; color:#005c82; overflow-wrap:anywhere;">${displayCorrect}</td>
-            <td style="padding:5px 4px; border:1px solid #ddd; overflow-wrap:anywhere;">${displaySelected}</td>
+            <td style="padding:5px 4px; border:1px solid #ddd; text-align:center; color:#005c82; overflow-wrap:anywhere;">${displayCorrect}</td>
+            <td style="padding:5px 4px; border:1px solid #ddd; text-align:center; overflow-wrap:anywhere;">${displaySelected}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold; color:${textColor};">${resultTxt}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center;">${record?.wrongCount || 0}회</td>
           </tr>`;
@@ -2903,9 +2903,9 @@ function showRecentDupDialog(dups, targetUsers, onGo) {
           <p class="mk-dup-left"></p>
         </div>
         <div class="mk-dup-foot">
-          <button type="button" class="mk-dup-cancel">취소</button>
-          <button type="button" class="mk-dup-keep">그대로 출제</button>
           <button type="button" class="mk-dup-go">체크한 문항 빼고 출제</button>
+          <button type="button" class="mk-dup-keep">그대로 출제</button>
+          <button type="button" class="mk-dup-cancel">취소</button>
         </div>
       </div>`;
     document.body.appendChild(ov);
@@ -4075,7 +4075,7 @@ function switchCartTab(tab) {
     MC_TAB = tab === 'recent' ? 'recent' : 'cart';
     const aside = document.getElementById('createFooter');
     if (aside) aside.classList.toggle('mc-wide', MC_TAB === 'recent');
-    document.querySelectorAll('#createFooter .mc-tab').forEach(b => {
+    document.querySelectorAll('#createFooter [data-mc-tab]').forEach(b => {
         const on = b.dataset.mcTab === MC_TAB;
         b.classList.toggle('on', on); b.setAttribute('aria-pressed', on ? 'true' : 'false');
     });

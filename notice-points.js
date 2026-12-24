@@ -95,8 +95,8 @@
           ${opts.fields.map((f, i) => `<input class="np-input" data-i="${i}" type="${f.type || 'text'}" placeholder="${esc(f.placeholder || '')}" maxlength="${f.max || 100}"${f.mode ? ` inputmode="${esc(f.mode)}"` : ''} autocomplete="${f.type === 'password' ? 'current-password' : 'off'}">`).join('')}
           <div class="np-dialog-error" data-role="err" style="display:none;"></div>
           <div class="popup-btn-group" style="margin-top:14px;">
-            <button type="button" class="popup-btn no" data-role="no">취소</button>
             <button type="button" class="popup-btn yes" data-role="yes">${esc(opts.okText || '확인')}</button>
+            <button type="button" class="popup-btn no" data-role="no">취소</button>
           </div>
         </div>`;
       const inputs = Array.from(overlay.querySelectorAll('input'));

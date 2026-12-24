@@ -329,8 +329,8 @@ window.STM = (function () {
         </div>` : ''}
         <div id="stmFErr" class="stm-err"></div>
       </div>
-      <div class="stm-modal-foot"><button type="button" class="stm-btn" data-stm="close">취소</button>
-        <button type="button" class="stm-btn stm-primary" data-stm="save" data-id="${esc(id || '')}">${id ? '저장' : '추가'}</button></div>`);
+      <div class="stm-modal-foot"><button type="button" class="stm-btn stm-primary" data-stm="save" data-id="${esc(id || '')}">${id ? '저장' : '추가'}</button>
+        <button type="button" class="stm-btn" data-stm="close">취소</button></div>`);
   }
   function saveDialog(btn) {
     const isNew = !btn.dataset.id;
@@ -376,8 +376,8 @@ window.STM = (function () {
         <label>기본 담당 <select id="stmPasteMgr">${mgrOptions(S.data.me.id)}</select></label>
         <div id="stmPastePrev" class="stm-paste-prev"></div>
       </div>
-      <div class="stm-modal-foot"><button type="button" class="stm-btn" data-stm="close">취소</button>
-        <button type="button" class="stm-btn stm-primary" data-stm="paste-add" disabled>추가</button></div>`);
+      <div class="stm-modal-foot"><button type="button" class="stm-btn stm-primary" data-stm="paste-add" disabled>추가</button>
+        <button type="button" class="stm-btn" data-stm="close">취소</button></div>`);
   }
   function parsePaste() {
     const d = S.data;
@@ -454,8 +454,8 @@ window.STM = (function () {
         <label id="stmDelConfirm" hidden>확인을 위해 학생 이름 <b>${esc(s.name)}</b>을(를) 입력하세요
           <input type="text" id="stmDelName" autocomplete="off"></label>
         <div id="stmDelErr" class="stm-err"></div>`;
-      document.querySelector('#stmModal .stm-modal-foot').innerHTML = `<button type="button" class="stm-btn" data-stm="close">취소</button>
-        <button type="button" class="stm-btn stm-danger-fill" data-stm="del-run" data-id="${esc(s.id)}">삭제</button>`;
+      document.querySelector('#stmModal .stm-modal-foot').innerHTML = `<button type="button" class="stm-btn stm-danger-fill" data-stm="del-run" data-id="${esc(s.id)}">삭제</button>
+        <button type="button" class="stm-btn" data-stm="close">취소</button>`;
     }).catch(e => { $('stmDelBody').innerHTML = `<div class="stm-err">${esc(e.message)}</div>`; });
   }
   function deleteRun(btn) {

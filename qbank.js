@@ -2701,8 +2701,8 @@ function qbSrcDialog() {
       <label class="qb-check qb-mt"><input type="checkbox" id="qbSrcApply" checked${same ? '' : ' disabled'}> 이미 들어 있는 문항 ${same}개의 출처도 함께 바꾸기</label>
       <div class="qb-muted">학생 출제 목록의 출처 이름이 바뀝니다. 문항 번호(열)는 그대로라 풀이 기록은 유지됩니다.${other ? `<br>출처가 다른 문항 ${other}개는 그대로 둡니다.` : ''}${hidden ? `<br>숨긴 문항 ${hidden}개는 되살릴 때 원래 출처로 돌아옵니다.` : ''}</div>
     </div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="close-modal">취소</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="src-apply">바꾸기</button></div>`);
+    <div class="qb-modal-foot"><button type="button" class="qb-btn qb-btn-primary" data-qb="src-apply">바꾸기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">취소</button></div>`);
   const el = document.getElementById('qbSrcNew'); el.focus(); el.select();
 }
 function qbSrcApply() {
@@ -3895,8 +3895,8 @@ function qbNewSheetDialog() {
       </div>
       <div class="qb-muted">틀 칸에는 ID·유형만 들어가고 출처는 비어 있어, 내용을 채워 저장하기 전까지 학생 출제 목록에 나오지 않습니다.</div>
     </div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="close-modal">취소</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="create-sheet" data-qb-busy>만들기</button></div>`);
+    <div class="qb-modal-foot"><button type="button" class="qb-btn qb-btn-primary" data-qb="create-sheet" data-qb-busy>만들기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">취소</button></div>`);
   const nameEl = document.getElementById('qbNsName'), srcEl = document.getElementById('qbNsSrc');
   const upd = () => { if (srcEl.dataset.touched !== '1') srcEl.value = qbAutoSourceFromName(nameEl.value.trim()); };
   nameEl.addEventListener('input', upd);
@@ -3981,9 +3981,9 @@ function qbPastePaneHtml() {
       </div>
       <div class="qb-paste-out" id="qbPasteOut"><div class="qb-empty">[분석하기]를 누르면 나눈 결과가 여기에 보입니다.</div></div>
     </div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="close-modal">닫기</button>
-      <button type="button" class="qb-btn" data-qb="paste-parse">분석하기</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="paste-import" disabled>편집기로 가져오기</button></div>`;
+    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="paste-parse">분석하기</button>
+      <button type="button" class="qb-btn qb-btn-primary" data-qb="paste-import" disabled>편집기로 가져오기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">닫기</button></div>`;
 }
 let QB_PASTE_RESULT = [];
 function qbPasteParse() {
@@ -4150,8 +4150,8 @@ function qbAiSettingsDialog(then) {
       <input type="file" id="qbAiDir" webkitdirectory multiple>
       <div class="qb-muted" id="qbAiDirInfo">${n ? `저장됨: ${n}개 (고1 ${byG[0]} · 고2 ${byG[1]} · 고3 ${byG[2]})` : '아직 없음'}</div>
     </div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="ai-clear">이 컴퓨터에서 모두 지우기</button><button type="button" class="qb-btn" data-qb="close-modal">취소</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="ai-save">저장</button></div>`);
+    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="ai-clear">이 컴퓨터에서 모두 지우기</button><button type="button" class="qb-btn qb-btn-primary" data-qb="ai-save">저장</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">취소</button></div>`);
   QB_AI.afterSet = then || null;
   QB_AI.pendingPrompts = null;
 }
@@ -4456,8 +4456,8 @@ function qbStageMoveDialog() {
       <datalist id="qbStSheets">${QB.sheets.filter(s => !qbIsStaging(s.name)).map(s => `<option value="${qbAttr(s.name)}">`).join('')}</datalist>
       <div id="qbStageRows"></div>
     </div>
-    <div class="qb-modal-foot"><span class="qb-muted" id="qbStageSum"></span><button type="button" class="qb-btn" data-qb="close-modal">취소</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="stage-run" data-qb-busy>옮기기</button></div>`);
+    <div class="qb-modal-foot"><span class="qb-muted" id="qbStageSum"></span><button type="button" class="qb-btn qb-btn-primary" data-qb="stage-run" data-qb-busy>옮기기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">취소</button></div>`);
   qbStageRender();
   qbStageLoadRefs();
 }
@@ -4811,8 +4811,8 @@ function qbKeyPaneHtml() {
       <div id="qbKeyOut" class="qb-key-out"><div class="qb-empty">해설지 PDF를 고르면 문항별로 무엇이 들어갈지 여기에 보입니다.</div></div>
       <details class="qb-key-manual"><summary>해설지가 없을 때: 정답 번호만 붙여넣기</summary>${qbBulkPaneHtml(15, true)}</details>
     </div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="close-modal">닫기</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="key-apply" disabled>편집기에 채우기</button></div>`;
+    <div class="qb-modal-foot"><button type="button" class="qb-btn qb-btn-primary" data-qb="key-apply" disabled>편집기에 채우기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">닫기</button></div>`;
 }
 function qbKeyLoad(file) {
   if (!file) return;
@@ -4948,8 +4948,8 @@ function qbBulkPaneHtml(field, inner) {
       </div>`;
   if (inner) return body;
   return `<div class="qb-modal-body">${body}</div>
-    <div class="qb-modal-foot"><button type="button" class="qb-btn" data-qb="close-modal">닫기</button>
-      <button type="button" class="qb-btn qb-btn-primary" data-qb="bulk-apply" data-field="${field}" disabled>편집기에 채우기</button></div>`;
+    <div class="qb-modal-foot"><button type="button" class="qb-btn qb-btn-primary" data-qb="bulk-apply" data-field="${field}" disabled>편집기에 채우기</button>
+      <button type="button" class="qb-btn" data-qb="close-modal">닫기</button></div>`;
 }
 const qbBulkRoot = field => document.querySelector('#qbModal [data-bulk="' + field + '"]');
 const qbBulkBtn = field => document.querySelector('#qbModal [data-qb="bulk-apply"][data-field="' + field + '"]');

@@ -551,8 +551,8 @@ function showCustomConfirm(msg, yesCallback) {
         if(yesCallback) yesCallback();
     };
     
+    btnGroup.appendChild(btnYes);   // 확인(예)은 왼쪽, 취소(아니오)는 오른쪽 — 사이트의 다른 창들도 같은 순서
     btnGroup.appendChild(btnNo);
-    btnGroup.appendChild(btnYes);
     box.appendChild(text);
     box.appendChild(btnGroup);
     overlay.appendChild(box);

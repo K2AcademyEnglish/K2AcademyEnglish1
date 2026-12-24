@@ -687,7 +687,7 @@ function svNewRender() {
     box.innerHTML = `<div class="svn-card">
       <div class="svn-hd"><span class="svn-tag">새 단어</span>내 단어장에 없어요${c.from ? ` <small>(${escapeHTML(c.from)} → 원형)</small>` : ''}</div>
       <div class="svn-wd">${escapeHTML(c.q)} ${ttsBtnHtml(c.q)}</div>${body}
-      <div class="svn-row"><button type="button" data-svn="close">닫기</button><button type="button" data-svn="dict">📘 사전</button><button type="button" class="svn-ok" data-svn="save"${_svCardMeaning() ? '' : ' disabled'}>＋ 단어장에 추가</button></div>
+      <div class="svn-row"><button type="button" class="svn-ok" data-svn="save"${_svCardMeaning() ? '' : ' disabled'}>＋ 단어장에 추가</button><button type="button" data-svn="dict">📘 사전</button><button type="button" data-svn="close">닫기</button></div>
     </div>`;
     const mi = box.querySelector('.svn-mi');
     if (mi) {
@@ -1434,8 +1434,8 @@ function _onMiniListClick(e) {
         <input type="text" class="vd-edit-word" value="${escapeHTML(cur.word).replace(/"/g, '&quot;')}">
         <input type="text" class="vd-edit-meaning" value="${escapeHTML(cur.meaning).replace(/"/g, '&quot;')}">
         <div class="vd-edit-actions">
-          <button type="button" class="vd-btn vd-btn-ghost" data-act="cancel">취소</button>
           <button type="button" class="vd-btn vd-btn-primary" data-act="save">저장</button>
+          <button type="button" class="vd-btn vd-btn-ghost" data-act="cancel">취소</button>
         </div>
       </div>`;
   } else if (btn.dataset.act === 'cancel') {
@@ -2281,8 +2281,8 @@ function _vpHandleAction(row, btn) {
         <input type="text" class="vw-edit-word" value="${_escAttr(item.word)}" aria-label="단어">
         <input type="text" class="vw-edit-meaning" value="${_escAttr(item.meaning)}" aria-label="뜻">
         <div class="vw-edit-actions">
-          <button type="button" class="vw-btn" data-act="cancel">취소</button>
           <button type="button" class="vw-btn vw-btn-primary" data-act="save">저장</button>
+          <button type="button" class="vw-btn" data-act="cancel">취소</button>
         </div>
       </div>`;
     editBox.querySelector('.vw-edit-meaning').focus();

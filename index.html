@@ -27,7 +27,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261224b">
+  <link rel="stylesheet" href="style.css?v=20261224c">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -568,16 +568,19 @@
     <aside class="maker-cart" id="createFooter" aria-label="바구니와 최근 과제">
       <!-- 나갈 과제지: 제목 · 요약 · 순서 · 문항(↻ 바꾸기 / ✕ 빼기) -->
       <div class="mc-ph">
-        <div class="mc-ph-row">
-          <b class="mc-ph-t">🧺 바구니 <span id="cartCountDisplay">0</span>문항</b>
-          <span id="cartDiffSummary" class="cart-diff-sum"></span>
-          <span class="mc-ph-sp"></span>
-          <button type="button" class="mc-tab mc-ph-btn" data-mc-tab="recent" aria-pressed="false" onclick="switchCartTab(MC_TAB === 'recent' ? 'cart' : 'recent')">📋 최근 과제</button>
-          <button type="button" class="mc-clear mc-ph-btn" onclick="clearCart()">비우기</button>
-        </div>
         <input type="text" id="customTitleInput" placeholder="과제 제목 (비우면 자동으로 정함)" aria-label="과제 제목">
       </div>
+      <!-- 파일 탭: 바구니(파랑) / 최근 과제(초록). 제목 칸은 어느 탭에서나 보이게 위에 둡니다. -->
+      <div class="mc-ftabs">
+        <button type="button" class="mc-ftab on" data-mc-tab="cart" aria-pressed="true" onclick="switchCartTab('cart')">🧺 바구니 <span id="cartCountDisplay">0</span>문항</button>
+        <button type="button" class="mc-ftab" data-mc-tab="recent" aria-pressed="false" onclick="switchCartTab('recent')">📋 최근 과제</button>
+      </div>
       <div id="mcPaneCart" class="mc-pane">
+        <div class="mc-cart-bar">
+          <span id="cartDiffSummary" class="cart-diff-sum"></span>
+          <span class="mc-ph-sp"></span>
+          <button type="button" class="mc-clear mc-ph-btn" onclick="clearCart()">비우기</button>
+        </div>
         <div class="mc-sum">
           <span id="cartDiffDist" class="cart-diff-dist"></span>
           <div id="cartLevelBar" class="mc-lv"></div>
@@ -742,8 +745,8 @@
     <div id="studentSelectList" class="mk-pick-list"></div>
     <div class="mk-pick-foot">
       <span id="mkPickCount" class="mk-pick-count"></span>
-      <button type="button" onclick="closeStudentSelectModal()" class="mk-pick-cancel">취소</button>
       <button type="button" onclick="applyMultiStudentSelection()" class="mk-pick-ok">선택 완료</button>
+      <button type="button" onclick="closeStudentSelectModal()" class="mk-pick-cancel">취소</button>
     </div>
   </div>
 </div>
@@ -760,14 +763,14 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261224b", "qbank.js": "20261222a", "students.js": "20261212a", "print-report.js": "20261223b"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261224c", "qbank.js": "20261224a", "students.js": "20261224a", "print-report.js": "20261223b"};</script>
   <script src="qrcode.js?v=20261115e"></script>
-  <script src="api-utils.js?v=20261222a"></script>
+  <script src="api-utils.js?v=20261224a"></script>
   <script src="pwa.js?v=20261210a"></script>
-  <script src="notice-points.js?v=20261219a"></script>
+  <script src="notice-points.js?v=20261224a"></script>
   <script src="tarot.js?v=20261126a"></script>
   <script src="wordquiz.js?v=20261219a"></script>
-  <script src="vocab.js?v=20261219a"></script>
+  <script src="vocab.js?v=20261224a"></script>
   <script src="fs.js?v=20261221a"></script>
   <script src="student-quiz.js?v=20261222a"></script>
   <script src="ink.js?v=20261118a"></script>

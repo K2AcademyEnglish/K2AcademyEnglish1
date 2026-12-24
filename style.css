@@ -3868,3 +3868,16 @@ body.ocr-on { overflow: hidden; }
   body.admin-fit-mode #weeklyMakerPage .wk-paper > * { flex: 0 0 auto; }
   body.admin-fit-mode #weeklyMakerPage .wk-paper-body { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
 }
+
+/* ===== 과제출제 오른쪽 칸: 제목(맨 위) + 파일 탭 [바구니 | 최근 과제] (2026-12-24) ===== */
+#createFooter.maker-cart > .mc-ph { border-bottom: 0; padding: 12px 12px 10px; }
+#createFooter.maker-cart > .mc-ftabs { display: flex; align-items: flex-end; gap: 4px; flex: 0 0 auto; align-self: stretch; height: 42px; padding: 0 12px; box-sizing: border-box; background: #fff; border-bottom: 3px solid #005c82; }
+#createFooter.maker-cart.mc-wide > .mc-ftabs { border-bottom-color: #047857; }
+html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab { flex: 1 1 0; width: auto !important; min-width: 0; min-height: 0 !important; height: 33px !important; margin: 0 !important; padding: 0 8px !important; border: 1px solid #b6d4e4 !important; border-bottom: 0 !important; border-radius: 9px 9px 0 0 !important; background: #e6f1f7 !important; color: #004b6d !important; font-size: 13.5px !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; box-shadow: none !important; cursor: pointer; }
+html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab[data-mc-tab="recent"] { border-color: #a7f3d0 !important; background: #ecfdf5 !important; color: #065f46 !important; }
+html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab.on { height: 39px !important; border-color: #005c82 !important; background: #005c82 !important; color: #fff !important; }
+html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab[data-mc-tab="recent"].on { border-color: #047857 !important; background: #047857 !important; }
+#createFooter .mc-ftab #cartCountDisplay { color: inherit; }
+#createFooter .mc-cart-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 8px 12px 0; }
+#createFooter .mc-cart-bar .cart-diff-sum { border: 0; padding: 0; }
+#createFooter .mc-cart-bar .cart-diff-sum b { color: #0f172a; }
