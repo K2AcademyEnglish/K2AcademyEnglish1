@@ -884,39 +884,106 @@ function _mkDescKeys(node, out) {
 function _mkAllChecked(node) {
   return INV_SRC_SEL.has(node.key) && _mkDescKeys(node, []).every(k => INV_SRC_SEL.has(k));
 }
+/* 출처 보기: 'year' = 학년 → 연도 → 월, 'month' = 학년 → 월 → 연도.
+ * 고른 값(INV_SRC_SEL)은 어느 보기에서나 '학년/연도/월/세부' 경로 그대로이고, 보여 주는 순서만 다릅니다.
+ * 월 줄은 그 월이 있는 연도들의 경로를 한꺼번에 다룹니다. 교재·학교 기출은 월 자리에 이름이 있어 월 아래에 이름으로 나옵니다.
+ */
+let MK_SRC_VIEW = 'year';
+try { if (localStorage.getItem('k2_mk_src_view') === 'month') MK_SRC_VIEW = 'month'; } catch (e) {}
+const _MSEP = '\u0002';            // 월 줄의 키: 학년 + _MSEP + 월 이름
+function _mkMonthName(n) { const m = /^(\d{1,2})월?$/.exec(String(n).trim()); return m ? Number(m[1]) + '월' : String(n); }
+function _mkMonthGroups(gradeNode) {
+  const map = new Map();
+  _mkSortedChildren(gradeNode).forEach(y => {
+    y.children.forEach(m => {
+      const name = _mkMonthName(m.name);
+      if (!map.has(name)) map.set(name, { name: name, key: gradeNode.key + _MSEP + name, count: 0, nodes: [] });
+      const g = map.get(name);
+      g.count += m.count;
+      g.nodes.push({ year: y.name, yearKey: y.key, node: m });
+    });
+  });
+  const no = g => { const m = /^(\d+)월$/.exec(g.name); return m ? Number(m[1]) : 999; };
+  return Array.from(map.values()).sort((a, b) => no(a) - no(b) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+}
+function _mkFindMonth(key) {
+  const [gk, name] = String(key).split(_MSEP);
+  const g = _mkFindNode(gk);
+  return g ? _mkMonthGroups(g).find(x => x.name === name) || null : null;
+}
+function _mkSrcDelete(key) {
+  Array.from(INV_SRC_SEL).forEach(k => { if (k === key || k.indexOf(key + _SEP) === 0) INV_SRC_SEL.delete(k); });
+}
+// 여러 연도의 같은 월을 한꺼번에 해제. 연도만 체크로 남으면 그 연도 전체가 걸리므로, 아래가 빈 연도의 체크도 풉니다.
+function _mkSrcDeleteMonths(keys) {
+  keys.forEach(key => {
+    _mkSrcDelete(key);
+    const yk = key.split(_SEP).slice(0, 2).join(_SEP);
+    if (!Array.from(INV_SRC_SEL).some(k => k.indexOf(yk + _SEP) === 0)) INV_SRC_SEL.delete(yk);
+  });
+}
+function setMkSrcView(v) {
+  MK_SRC_VIEW = v === 'month' ? 'month' : 'year';
+  try { localStorage.setItem('k2_mk_src_view', MK_SRC_VIEW); } catch (e) {}
+  const acc = document.querySelector('.mk-acc[data-acc="src"]');
+  if (acc) acc.open = true;
+  renderSrcTree();
+}
 /* 출처 목록 조작
- * - 체크 상자: 그 항목만 체크/해제(해제하면 아래 항목도 함께 해제). 체크하면 아래 목록이 펼쳐집니다.
+ * - 체크 상자: 그 항목만 체크/해제(해제하면 아래 항목도 함께 해제). 체크하면 아래 목록이 펼쳐집니다(월 줄은 펼치지 않음).
  * - 이름(글자): 그 항목과 아래 항목 전부를 한 번에 체크(이미 전부 체크돼 있으면 전부 해제)
  * - 빈 곳(줄의 나머지 부분 · ▸): 체크하지 않고 아래 목록만 펼치기/접기
+ * - 가로줄 체크: 아래 항목 가운데 일부만 골랐다는 뜻
  */
 function renderSrcTree() {
+  document.querySelectorAll('.mk-srcview button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.srcView === MK_SRC_VIEW)));
   const box = document.getElementById('invSrcTree');
   if (!box) return;
   if (!INV_SRC_TREE || !INV_SRC_TREE.children.size) { box.innerHTML = '<div class="mk-tree-empty">학생을 고르면 출처 목록이 나옵니다.</div>'; return; }
-  const LV = ['학년', '연도', '월', '세부'];
-  const draw = (node, depth) => _mkSortedChildren(node).map(ch => {
-    const on = INV_SRC_SEL.has(ch.key);
-    const hasKids = ch.children.size > 0;
-    const open = hasKids && INV_SRC_OPEN.has(ch.key);
-    const all = on && hasKids && _mkAllChecked(ch);
-    const kids = open ? `<div class="mk-tree-kids" role="group" aria-label="${escapeAttr(ch.name)} ${LV[depth + 1] || ''}">${draw(ch, depth + 1)}</div>` : '';
-    return `<div class="mk-tree-node lv${depth}">
-      <div class="mk-tree-row${on ? ' on' : ''}${all ? ' all' : ''}" data-row="${escapeAttr(ch.key)}">
-        <input type="checkbox" data-src="${escapeAttr(ch.key)}"${on ? ' checked' : ''} aria-label="${escapeAttr(ch.name)} 체크">
-        <span class="mk-tree-name" data-src-all="${escapeAttr(ch.key)}" title="${hasKids ? '누르면 아래 항목까지 전부 체크' : '누르면 체크'}">${escapeHTML(ch.name)}</span>
-        <span class="mk-tree-fill"${hasKids ? ` title="${open ? '접기' : '펼치기'}"` : ''}></span>
-        <span class="mk-tree-cnt">${ch.count}</span>
-        ${hasKids ? `<span class="mk-tree-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>` : '<span class="mk-tree-caret"></span>'}
-      </div>${kids}</div>`;
-  }).join('');
-  box.innerHTML = draw(INV_SRC_TREE, 0);
+  const sel = Array.from(INV_SRC_SEL), eff = _mkEffectiveSrc();
+  const below = key => sel.some(k => k.indexOf(key + _SEP) === 0);
+  const row = o => {
+    const open = o.hasKids && INV_SRC_OPEN.has(o.openKey || o.key);
+    const all = o.on && o.hasKids && o.all;
+    return `<div class="mk-tree-node lv${o.depth}">
+      <div class="mk-tree-row${o.on ? ' on' : ''}${all ? ' all' : ''}" data-row="${escapeAttr(o.key)}"${o.openKey ? ` data-open="${escapeAttr(o.openKey)}"` : ''}>
+        <input type="checkbox" data-src="${escapeAttr(o.key)}"${o.on ? ' checked' : ''}${!o.on && o.half ? ' data-half' : ''} aria-label="${escapeAttr(o.name)} 체크">
+        <span class="mk-tree-name" data-src-all="${escapeAttr(o.key)}" title="${o.hasKids ? '누르면 아래 항목까지 전부 체크' : '누르면 체크'}">${escapeHTML(o.name)}</span>
+        <span class="mk-tree-fill"${o.hasKids ? ` title="${open ? '접기' : '펼치기'}"` : ''}></span>
+        <span class="mk-tree-cnt">${o.count}</span>
+        ${o.hasKids ? `<span class="mk-tree-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>` : '<span class="mk-tree-caret"></span>'}
+      </div>${open ? `<div class="mk-tree-kids" role="group" aria-label="${escapeAttr(o.name)}">${o.kids()}</div>` : ''}</div>`;
+  };
+  const nodeRow = (ch, depth, name, kids, half, openKey) => row({
+    key: ch.key, name: name || ch.name, depth, count: ch.count, openKey,
+    on: INV_SRC_SEL.has(ch.key), half: half || below(ch.key),
+    hasKids: ch.children.size > 0, all: _mkAllChecked(ch), kids: kids || (() => draw(ch, depth + 1))
+  });
+  const draw = (node, depth) => _mkSortedChildren(node).map(ch => nodeRow(ch, depth)).join('');
+  const drawMonths = g => _mkMonthGroups(g).map(m => row({
+    key: m.key, name: m.name, depth: 1, count: m.count,
+    on: m.nodes.every(x => INV_SRC_SEL.has(x.node.key)),
+    half: m.nodes.some(x => INV_SRC_SEL.has(x.node.key) || below(x.node.key) || eff.has(x.yearKey)),
+    hasKids: true, all: m.nodes.every(x => _mkAllChecked(x.node)),
+    kids: () => m.nodes.map(x => nodeRow(x.node, 2, x.year, null, eff.has(x.yearKey))).join('')
+  })).join('') + _mkSortedChildren(g).filter(y => !y.children.size).map(y => nodeRow(y, 1)).join('');
+  box.innerHTML = MK_SRC_VIEW === 'month'
+    ? _mkSortedChildren(INV_SRC_TREE).map(g => nodeRow(g, 0, '', () => drawMonths(g))).join('')
+    : draw(INV_SRC_TREE, 0);
+  box.querySelectorAll('input[data-half]').forEach(i => { i.indeterminate = true; });
 }
 function _mkOnSrcChange(e) {
   const cb = e.target.closest('input[data-src]');
   if (!cb) return;
   const key = cb.dataset.src;
-  if (cb.checked) { INV_SRC_SEL.add(key); INV_SRC_OPEN.add(key); }
-  else Array.from(INV_SRC_SEL).forEach(k => { if (k === key || k.indexOf(key + _SEP) === 0) INV_SRC_SEL.delete(k); });
+  if (key.indexOf(_MSEP) >= 0) {
+    const m = _mkFindMonth(key);
+    if (!m) return;
+    const keys = m.nodes.map(x => x.node.key);
+    if (cb.checked) keys.forEach(k => INV_SRC_SEL.add(k)); else _mkSrcDeleteMonths(keys);
+  } else if (cb.checked) { INV_SRC_SEL.add(key); INV_SRC_OPEN.add(key); }
+  else if (MK_SRC_VIEW === 'month' && key.split(_SEP).length === 3) _mkSrcDeleteMonths([key]);
+  else _mkSrcDelete(key);
   renderSrcTree();
   renderInventoryTable();
 }
@@ -925,31 +992,56 @@ function _mkOnSrcClick(e) {
   const row = e.target.closest('.mk-tree-row');
   if (!row) return;
   const key = row.dataset.row;
-  const node = _mkFindNode(key);
-  if (!node) return;
+  const month = key.indexOf(_MSEP) >= 0 ? _mkFindMonth(key) : null;
+  const node = month ? null : _mkFindNode(key);
+  if (!month && !node) return;
+  const nodes = month ? month.nodes.map(x => x.node) : [node];
   const nameEl = e.target.closest('[data-src-all]');
   if (nameEl) {
     // 이름: 아래까지 전부 체크 / 전부 해제
-    const keys = [key].concat(_mkDescKeys(node, []));
-    if (_mkAllChecked(node)) {
-      Array.from(INV_SRC_SEL).forEach(k => { if (k === key || k.indexOf(key + _SEP) === 0) INV_SRC_SEL.delete(k); });
+    if (nodes.every(_mkAllChecked)) {
+      if (month || (MK_SRC_VIEW === 'month' && key.split(_SEP).length === 3)) _mkSrcDeleteMonths(nodes.map(n => n.key));
+      else _mkSrcDelete(key);
     } else {
-      keys.forEach(k => INV_SRC_SEL.add(k));
-      if (node.children.size) INV_SRC_OPEN.add(key);
+      nodes.forEach(n => [n.key].concat(_mkDescKeys(n, [])).forEach(k => INV_SRC_SEL.add(k)));
+      if (node && node.children.size) INV_SRC_OPEN.add(key);
     }
     renderSrcTree();
     renderInventoryTable();
     return;
   }
   // 빈 곳: 펼치기/접기만
-  if (!node.children.size) return;
+  if (node && !node.children.size) return;
   if (INV_SRC_OPEN.has(key)) INV_SRC_OPEN.delete(key); else INV_SRC_OPEN.add(key);
   renderSrcTree();
 }
-// 실제로 거르는 데 쓰는 경로: 체크했고, 그 아래를 하나도 체크하지 않은 것
+// 고른 출처를 짧게: 같은 학년·월을 모든 연도(또는 3개 연도 이상) 골랐으면 한 묶음으로 → [{ label, keys, title }]
+function _mkGroupSrc(keys) {
+  const groups = new Map(), out = [];
+  keys.forEach(k => {
+    const p = k.split(_SEP);
+    const id = p.length > 2 ? p[0] + _SEP + p.slice(2).join(_SEP) : k + _MSEP;
+    if (!groups.has(id)) { const g = { p, keys: [] }; groups.set(id, g); out.push(g); }
+    groups.get(id).keys.push(k);
+  });
+  return out.reduce((a, g) => {
+    const n = g.keys.length, grade = INV_SRC_TREE && INV_SRC_TREE.children.get(g.p[0]);
+    const total = grade ? Array.from(grade.children.values()).filter(y => _mkFindNode([g.p[0], y.name].concat(g.p.slice(2)).join(_SEP))).length : 0;
+    if (n > 2 || (n === 2 && total === 2)) {
+      a.push({ keys: g.keys, label: `${g.p[0]} ${g.p.slice(2).join(' ')} (${n === total ? '모든 연도' : n + '개 연도'})`, title: g.keys.map(k => k.split(_SEP)[1]).join(', ') });
+    } else g.keys.forEach(k => a.push({ keys: [k], label: k.split(_SEP).join(' '), title: '' }));
+    return a;
+  }, []);
+}
+// 실제로 거르는 데 쓰는 경로: 체크했고, 그 아래를 하나도 체크하지 않은 것 + 아래까지 전부 체크한 것
+// (전부 체크한 항목을 빼면, 세부 이름이 없는 문항(원문)이 세부가 있는 문항(변형) 때문에 빠집니다)
 function _mkEffectiveSrc() {
   const sel = Array.from(INV_SRC_SEL);
-  return new Set(sel.filter(k => !sel.some(o => o !== k && o.indexOf(k + _SEP) === 0)));
+  return new Set(sel.filter(k => {
+    if (!sel.some(o => o !== k && o.indexOf(k + _SEP) === 0)) return true;
+    const n = INV_SRC_TREE ? _mkFindNode(k) : null;
+    return !!n && _mkAllChecked(n);
+  }));
 }
 
 // 번호 검색(예전 방식 그대로): h1_25_03_21 → '21' 또는 '21_001'로 찾기
@@ -1087,12 +1179,12 @@ function _mkRenderActiveChips(count) {
   const box = document.getElementById('invActiveChips');
   if (!box) return;
   const chips = [];
-  _mkSrcChipKeys().forEach(k => chips.push({ kind: 'src', val: k, label: k.split(_SEP).join(' ') }));
+  _mkGroupSrc(_mkSrcChipKeys()).forEach(g => chips.push({ kind: 'src', val: JSON.stringify(g.keys), label: g.label, title: g.title }));
   const types = Array.from(invSelState.common.types);
   if (types.length) chips.push({ kind: 'type', val: '', label: types.length > 3 ? `유형 ${types.length}개` : types.join('·') });
   const diffs = Array.from(invSelState.common.difficulties).map(Number).sort((a, b) => a - b);
   if (diffs.length) chips.push({ kind: 'diff', val: '', label: '난이도 ' + diffs.join(',') });
-  const chipHtml = c => `<span class="mk-ac-chip">${escapeHTML(c.label)}<button type="button" aria-label="${escapeAttr(c.label)} 조건 끄기" data-ac-kind="${c.kind}" data-ac-val="${escapeAttr(c.val)}">×</button></span>`;
+  const chipHtml = c => `<span class="mk-ac-chip"${c.title ? ` title="${escapeAttr(c.title)}"` : ''}>${escapeHTML(c.label)}<button type="button" aria-label="${escapeAttr(c.label)} 조건 끄기" data-ac-kind="${c.kind}" data-ac-val="${escapeAttr(c.val)}">×</button></span>`;
   if (chips.length <= MK_AC_MAX) {
     MK_AC_OPEN = false;
     box.innerHTML = chips.map(chipHtml).join('');
@@ -1115,8 +1207,8 @@ function _mkOnActiveChipClick(e) {
   if (!b) return;
   const kind = b.dataset.acKind;
   if (kind === 'src') {
-    const key = b.dataset.acVal;
-    Array.from(INV_SRC_SEL).forEach(k => { if (k === key || k.indexOf(key + _SEP) === 0) INV_SRC_SEL.delete(k); });
+    const keys = JSON.parse(b.dataset.acVal);
+    if (keys.length > 1) _mkSrcDeleteMonths(keys); else _mkSrcDelete(keys[0]);
     renderSrcTree();
   } else if (kind === 'type') { invSelState.common.types.clear(); initInventoryChips(); }
   else if (kind === 'diff') { invSelState.common.difficulties.clear(); initInventoryChips(); }
@@ -4122,7 +4214,7 @@ function syncMakerInsightChips() {
 // 왼쪽 접는 칸: 제목 옆에 고른 개수, 접힘/펼침은 이 브라우저에 기억
 function _mkAccCounts() {
     const set = (id, txt) => { const el = document.getElementById(id); if (el) el.textContent = txt; };
-    const src = _mkSrcChipKeys().length;
+    const src = _mkGroupSrc(_mkSrcChipKeys()).length;
     set('mkAccSrc', src ? src + '개' : '');
     const diffs = Array.from(invSelState.common.difficulties).map(Number).sort((a, b) => a - b);
     set('mkAccDiff', diffs.length ? (diffs.length > 2 && diffs[diffs.length - 1] - diffs[0] === diffs.length - 1 ? diffs[0] + '~' + diffs[diffs.length - 1] : diffs.join(',')) : '');
@@ -4202,6 +4294,8 @@ function _mkCurrentCondition() {
   const v = id => document.getElementById(id);
   return {
     src: Array.from(INV_SRC_SEL),
+    // 모든 연도를 고른 월: 나중에 새 연도가 들어와도 함께 켜지도록 따로 적어 둡니다.
+    months: INV_SRC_TREE ? _mkSortedChildren(INV_SRC_TREE).flatMap(g => _mkMonthGroups(g)).filter(m => m.nodes.length > 1 && m.nodes.every(x => INV_SRC_SEL.has(x.node.key))).map(m => m.key) : [],
     types: Array.from(invSelState.common.types),
     diffs: Array.from(invSelState.common.difficulties),
     solved: !!(v('chkInvExcludeSolved') || {}).checked,
@@ -4213,7 +4307,8 @@ function _mkCurrentCondition() {
 }
 function _mkConditionLabel(c) {
   const parts = [];
-  const srcs = (c.src || []).filter(k => !(c.src || []).some(o => o !== k && o.indexOf(k + _SEP) === 0)).map(k => k.split(_SEP).join(' '));
+  const srcKeys = (c.src || []).filter(k => !(c.src || []).some(o => o !== k && o.indexOf(k + _SEP) === 0));
+  const srcs = _mkGroupSrc(srcKeys).map(g => g.label);
   if (srcs.length) parts.push(srcs.length > 2 ? srcs.slice(0, 2).join(', ') + ` 외 ${srcs.length - 2}` : srcs.join(', '));
   if ((c.types || []).length) parts.push(c.types.length > 3 ? `유형 ${c.types.length}개` : c.types.join('·'));
   if ((c.diffs || []).length) parts.push('난이도 ' + c.diffs.map(Number).sort((a, b) => a - b).join(','));
@@ -4237,6 +4332,7 @@ function applyMakerPreset(i) {
   const c = p.c || {};
   INV_SRC_SEL.clear();
   (c.src || []).forEach(k => INV_SRC_SEL.add(k));
+  (c.months || []).forEach(k => { const m = _mkFindMonth(k); if (m) m.nodes.forEach(x => INV_SRC_SEL.add(x.node.key)); });
   (c.src || []).forEach(k => { const parts = k.split(_SEP); for (let i = 1; i < parts.length; i++) INV_SRC_OPEN.add(parts.slice(0, i).join(_SEP)); if ((c.src || []).length < 6) INV_SRC_OPEN.add(k); });
   invSelState.common.types.clear(); (c.types || []).forEach(t => invSelState.common.types.add(t));
   invSelState.common.difficulties.clear(); (c.diffs || []).forEach(d => invSelState.common.difficulties.add(String(d)));

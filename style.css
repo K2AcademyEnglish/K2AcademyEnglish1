@@ -3881,3 +3881,9 @@ html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab[data-mc-tab="rec
 #createFooter .mc-cart-bar { display: flex; align-items: center; gap: 8px; flex: 0 0 auto; padding: 8px 12px 0; }
 #createFooter .mc-cart-bar .cart-diff-sum { border: 0; padding: 0; }
 #createFooter .mc-cart-bar .cart-diff-sum b { color: #0f172a; }
+
+/* 과제출제 출처: 연도별 | 월별 보기 전환 (2026-12-24) */
+.mk-srcview { display: inline-flex; flex: 0 0 auto; }
+html body #adminMakerPage#adminMakerPage .mk-srcview button { width: auto !important; min-width: 0; min-height: 0 !important; height: 24px !important; margin: 0 !important; padding: 0 7px !important; border: 1px solid #cbd5e1 !important; border-radius: 6px 0 0 6px !important; background: #fff !important; color: #475569 !important; font-size: 11.5px !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; box-shadow: none !important; cursor: pointer; }
+html body #adminMakerPage#adminMakerPage .mk-srcview button + button { border-radius: 0 6px 6px 0 !important; margin-left: -1px !important; }
+html body #adminMakerPage#adminMakerPage .mk-srcview button[aria-pressed="true"] { border-color: #005c82 !important; background: #005c82 !important; color: #fff !important; }

@@ -27,7 +27,7 @@
   <meta name="apple-mobile-web-app-title" content="케이투영어">
   <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <!-- 파일을 고쳐 올릴 때마다 아래 ?v= 뒤의 값을 바꾸면, 학생 기기에서도 바로 새 파일을 받습니다. -->
-  <link rel="stylesheet" href="style.css?v=20261224c">
+  <link rel="stylesheet" href="style.css?v=20261224d">
   <link rel="stylesheet" href="print.css?v=20261115e">
   <link rel="stylesheet" href="notice-points.css?v=20261210a">
   <link rel="stylesheet" href="ink.css?v=20261118a">
@@ -433,7 +433,7 @@
           </div>
           <!-- 칸 제목을 누르면 접고 펼칩니다. 오른쪽 숫자 = 고른 개수 -->
           <details class="mk-sec mk-acc" data-acc="src" open>
-            <summary class="inv-label">출처 <span class="mk-acc-n" id="mkAccSrc"></span></summary>
+            <summary class="inv-label">출처 <span class="mk-srcview" role="group" aria-label="출처 보기 순서"><button type="button" data-src-view="year" aria-pressed="true" title="학년 → 연도 → 월" onclick="event.preventDefault(); setMkSrcView('year')">연도별</button><button type="button" data-src-view="month" aria-pressed="false" title="학년 → 월 → 연도 (월을 체크하면 모든 연도)" onclick="event.preventDefault(); setMkSrcView('month')">월별</button></span> <span class="mk-acc-n" id="mkAccSrc"></span></summary>
             <div class="mk-sec-sub mk-acc-tip">이름 누르면 아래까지 전체 체크 · 빈 곳은 펼치기</div>
             <div id="invSrcTree" class="mk-tree"><div class="mk-tree-empty">학생을 고르면 출처 목록이 나옵니다.</div></div>
           </details>
@@ -763,7 +763,7 @@
 </div>
 
   <!-- 관리자 전용 파일은 필요할 때만 받습니다(api-utils.js의 k2Need). 고칠 때 여기 버전을 올리세요. -->
-  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261224c", "qbank.js": "20261224a", "students.js": "20261224a", "print-report.js": "20261223b"};</script>
+  <script>window.K2_LAZY_VER = {"admin-maker.js": "20261224d", "qbank.js": "20261224a", "students.js": "20261224a", "print-report.js": "20261223b"};</script>
   <script src="qrcode.js?v=20261115e"></script>
   <script src="api-utils.js?v=20261224a"></script>
   <script src="pwa.js?v=20261210a"></script>
