@@ -3509,7 +3509,14 @@ body.omr-wide #omrDock .od-st { order: 10; flex-basis: 100%; }
 #mcPaneCart > #cartListPanel > .mc-paper { overflow: visible !important; overscroll-behavior: auto !important; flex: none; }
 /* 바구니 탭과 최근 과제 탭의 폭을 같게 */
 @media screen and (min-width: 721px) {
-  body.admin-create-mode #createFooter.maker-cart, body.admin-create-mode #createFooter.maker-cart.mc-wide { width: 380px; flex: 0 0 380px; min-width: 0; }
+  body.admin-create-mode #createFooter.maker-cart, body.admin-create-mode #createFooter.maker-cart.mc-wide { width: 520px; flex: 0 0 520px; min-width: 0; }
+}
+/* 결과표가 칸보다 넓을 때 [새로고침]까지 밀려나지 않고 표만 옆으로 넘기게 */
+#createFooter #recentAssignmentsPanel > * { width: 100%; max-width: 100%; min-width: 0; box-sizing: border-box; }
+#createFooter .recent-asgn-item { width: 100%; min-width: 0; box-sizing: border-box; }
+/* 최근 과제 결과표의 정답·학생답이 잘리지 않을 너비. 화면이 좁을수록 문제 목록 자리를 남겨 줄입니다. */
+@media screen and (min-width: 721px) and (max-width: 1599px) {
+  body.admin-create-mode #createFooter.maker-cart, body.admin-create-mode #createFooter.maker-cart.mc-wide { width: 450px; flex-basis: 450px; }
 }
 @media screen and (min-width: 721px) and (max-width: 1280px) {
   body.admin-create-mode #createFooter.maker-cart, body.admin-create-mode #createFooter.maker-cart.mc-wide { width: 330px; flex-basis: 330px; }

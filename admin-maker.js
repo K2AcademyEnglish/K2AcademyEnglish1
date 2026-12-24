@@ -2681,7 +2681,7 @@ function toggleRecentAssignmentDetail(studentId, qidsStr, assignmentId, detailDi
       .replace(/<orange>/gi, '<span class="txt-orange">').replace(/<\/orange>/gi, '</span>');
     if (!processed.includes('||')) return processed;
     const labels = ['(A)', '(B)', '(C)', '(D)', '(E)'];
-    return processed.split('||').map((v, i) => `<div style="white-space:nowrap;"><b>${labels[i] || `(${i+1})`}</b> ${v.trim()}</div>`).join('');
+    return processed.split('||').map((v, i) => `<div><b>${labels[i] || `(${i+1})`}</b> ${v.trim()}</div>`).join('');
   };
 
   google.script.run
@@ -2690,17 +2690,17 @@ function toggleRecentAssignmentDetail(studentId, qidsStr, assignmentId, detailDi
       const history = res.history || {};
 
       let html = `
-        <table style="width:100%; border-collapse:collapse; font-size:11.5px; table-layout:fixed;">
-          <thead style="background:#f3f4f6;">
+        <table style="width:100%; min-width:400px; border-collapse:collapse; font-size:11.5px; table-layout:fixed;">
+          <thead style="background:#f3f4f6; white-space:nowrap;">
             <tr>
-              <th style="padding:5px 2px; border:1px solid #ddd; width:30px;">번호</th>
-              <th style="padding:5px 4px; border:1px solid #ddd; width:68px;">유형</th>
-              <th style="padding:5px 4px; border:1px solid #ddd; width:95px;">문제ID</th>
-              <th style="padding:5px 2px; border:1px solid #ddd; width:34px;">난이도</th>
+              <th style="padding:5px 2px; border:1px solid #ddd; width:32px; box-sizing:border-box;">번호</th>
+              <th style="padding:5px 4px; border:1px solid #ddd; width:82px; box-sizing:border-box;">유형</th>
+              <th style="padding:5px 4px; border:1px solid #ddd; width:88px; box-sizing:border-box;">문제ID</th>
+              <th style="padding:5px 2px; border:1px solid #ddd; width:40px; box-sizing:border-box;">난이도</th>
               <th style="padding:5px 4px; border:1px solid #ddd;">정답</th>
               <th style="padding:5px 4px; border:1px solid #ddd;">학생답</th>
-              <th style="padding:5px 2px; border:1px solid #ddd; width:36px;">결과</th>
-              <th style="padding:5px 2px; border:1px solid #ddd; width:38px;">오답</th>
+              <th style="padding:5px 2px; border:1px solid #ddd; width:32px; box-sizing:border-box;">결과</th>
+              <th style="padding:5px 2px; border:1px solid #ddd; width:34px; box-sizing:border-box;">오답</th>
             </tr>
           </thead>
           <tbody>`;
@@ -2735,8 +2735,8 @@ function toggleRecentAssignmentDetail(studentId, qidsStr, assignmentId, detailDi
             <td style="padding:5px 4px; border:1px solid #ddd; text-align:center; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">${q.type || '-'}</td>
             <td style="padding:5px 4px; border:1px solid #ddd; font-size:10.5px; word-break:break-all;">${q.extId || q.qid || '-'}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold;">${q.difficulty || '-'}</td>
-            <td style="padding:5px 4px; border:1px solid #ddd; color:#005c82; word-break:break-all;">${displayCorrect}</td>
-            <td style="padding:5px 4px; border:1px solid #ddd; word-break:break-all;">${displaySelected}</td>
+            <td style="padding:5px 4px; border:1px solid #ddd; color:#005c82; overflow-wrap:anywhere;">${displayCorrect}</td>
+            <td style="padding:5px 4px; border:1px solid #ddd; overflow-wrap:anywhere;">${displaySelected}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center; font-weight:bold; color:${textColor};">${resultTxt}</td>
             <td style="padding:5px 2px; border:1px solid #ddd; text-align:center;">${record?.wrongCount || 0}회</td>
           </tr>`;
