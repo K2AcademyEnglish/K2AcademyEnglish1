@@ -5409,27 +5409,37 @@ function _stCleanStudent_(s, members, isNew) {
   return { id: id, name: name, managerId: managerId, status: s.status === '휴원' ? '휴원' : '학생', memo: String(s.memo == null ? '' : s.memo).slice(0, 500) };
 }
 
-// 학생 목록 + 포인트·과제 요약
-function adminListStudents(auth) {
+// 학생 목록 + 포인트·과제 요약 + 학생 카드(details: {학생ID: adminStudentDetail과 같은 모양})
+// opts.basic = true: 명단만 빨리(포인트·과제는 읽지 않음, partial: true). 화면이 명단부터 보여 줄 때 씁니다.
+function adminListStudents(auth, opts) {
   const me = _requireManager_(auth);
+  const basic = !!(opts && opts.basic);
   const scope = _mgrScopeIds_(me);
   const members = _stReadMembers_(_stMemberSheet_()).filter(m => m.role === 'manager' || !scope || scope.has(m.id.toLowerCase()));
   const bal = {};
-  try { const st = _pointState_(); Object.assign(bal, st.balances); } catch (e) {}
-  const asg = {};
-  const ash = _logSS().getSheetByName('과제');
-  if (ash && ash.getLastRow() > 1) {
-    ash.getRange(2, 1, ash.getLastRow() - 1, 8).getValues().forEach(r => {
-      const sid = String(r[7] || '').trim();
-      if (!sid) return;
-      const a = asg[sid] || (asg[sid] = { total: 0, done: 0, last: '' });
-      a.total++;
-      if (String(r[6]).trim() === '완료') a.done++;
-      const d = r[1] instanceof Date ? Utilities.formatDate(r[1], Session.getScriptTimeZone(), 'yyyy-MM-dd') : String(r[1] || '').slice(0, 10);
-      if (d > a.last) a.last = d;
+  const asg = {}, details = {};
+  if (!basic) {
+    try { const st = _pointState_(); Object.assign(bal, st.balances); } catch (e) {}
+    const tz = Session.getScriptTimeZone(), now = Date.now();
+    const mine = {};
+    members.forEach(m => { if (m.role !== 'manager') mine[m.id] = []; });
+    _stAssignRows_().forEach(r => { const l = mine[String(r[7] || '').trim()]; if (l) l.push(r); });
+    Object.keys(mine).forEach(sid => {
+      const a = asg[sid] = { total: 0, done: 0, last: '' };
+      let lastMs = 0;      // 날짜 글자로 바꾸기는 느려서 학생마다 마지막 날짜 한 번만
+      mine[sid].forEach(r => {
+        a.total++;
+        if (String(r[6]).trim() === '완료') a.done++;
+        if (r[1] instanceof Date) lastMs = Math.max(lastMs, r[1].getTime() || 0);
+        else { const d = String(r[1] || '').slice(0, 10); if (d > a.last) a.last = d; }
+      });
+      if (lastMs) { const d = Utilities.formatDate(new Date(lastMs), tz, 'yyyy-MM-dd'); if (d > a.last) a.last = d; }
+      details[sid] = _stDetailOf_(mine[sid], tz, now);
     });
   }
   return {
+    partial: basic,
+    details: basic ? null : details,
     me: { id: me.id, name: me.name, director: me.dir },
     managers: members.filter(m => m.role === 'manager' && !m.dir).map(m => ({ id: m.id, name: m.name })),
     students: members.filter(m => m.role !== 'manager').map(m => {
@@ -5447,16 +5457,19 @@ function adminStudentDetail(auth, id) {
   id = String(id || '').trim();
   _mgrOwns_(me, id);
   if (!id) throw new Error('학생을 골라 주십시오.');
-  const out = { recent: [], week: { total: 0, done: 0 }, weekly30: 0, acc: { correct: 0, total: 0 }, asgTotal: 0 };
+  return _stDetailOf_(_stAssignRows_().filter(r => String(r[7] || '').trim() === id), Session.getScriptTimeZone(), Date.now());
+}
+// '과제' 시트 전체 줄 (A~K열)
+function _stAssignRows_() {
   const sh = _logSS().getSheetByName('과제');
-  if (!sh || sh.getLastRow() < 2) return out;
-  const tz = Session.getScriptTimeZone();
-  const width = Math.min(11, sh.getMaxColumns());
-  const all = sh.getRange(2, 1, sh.getLastRow() - 1, width).getValues();
-  const mine = all.filter(r => String(r[7] || '').trim() === id);
-  out.asgTotal = mine.length;
+  if (!sh || sh.getLastRow() < 2) return [];
+  return sh.getRange(2, 1, sh.getLastRow() - 1, Math.min(11, sh.getMaxColumns())).getValues();
+}
+// 한 학생의 과제 줄들 → 학생 카드에 쓸 요약
+function _stDetailOf_(mine, tz, now) {
+  const out = { recent: [], week: { total: 0, done: 0 }, weekly30: 0, acc: { correct: 0, total: 0 }, asgTotal: mine.length };
   if (!mine.length) return out;
-  const now = Date.now(), wk = now - 7 * 86400000, m30 = now - 30 * 86400000;
+  const wk = now - 7 * 86400000, m30 = now - 30 * 86400000;
   let graded = 0;
   mine.slice(-60).reverse().forEach(r => {
     const t = new Date(r[1]).getTime();

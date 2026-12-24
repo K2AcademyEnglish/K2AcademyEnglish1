@@ -1,14 +1,18 @@
 /* ===================== 👥 학생 관리 (관리자) — 시안 B: 왼쪽 학생 목록 + 오른쪽 학생 카드 =====================
  * 목록(검색·담당·상태·경고 거르기) · 학생 카드(이번 주 과제·정답률·단어 연속·포인트, 최근 과제, 바로 가기, 계정, 휴원·삭제)
  * 추가(한 명 / 여러 명 붙여넣기) · 정보 변경 · 휴원 · 담당 일괄 변경 · 삭제
- * 학생 카드: adminStudentDetail(최근 과제) + getVocabOverview(단어 연속·외움)
+ * 학생 카드: 목록과 함께 온 details(최근 과제) + getVocabOverview(단어 연속·외움)
+ * 빨리 열기: 관리자로 들어오면 뒤에서 미리 받아 두고(warm), 아직 못 받았으면 명단만 먼저 받아 보여 줍니다(partial).
  * 서버: adminListStudents / adminAddStudents / adminUpdateStudent / adminUpdateStudents /
  *       adminStudentDataSummary / adminDeleteStudent  (Code.gs [학생 관리])
  * - ID는 바꾸지 않습니다. 풀이 기록·과제·포인트·단어장이 모두 ID로 이어져 있습니다.
  */
 window.STM = (function () {
   const S = { data: null, q: '', mgr: 'mine', status: '재원', flag: '', cur: '', sel: new Set(), busy: false, bound: false,
-    det: new Map(), vo: null, voErr: '' };
+    det: new Map(), vo: null, voErr: '',
+    seq: 0, loading: false, gotFull: false, at: 0, err: '', warmed: false };   // 받는 중인 번호 · 받는 중 · 이번에 전체를 받았는지 · 받은 시각
+  const FRESH_MS = 60000;   // 받은 지 이 시간 안이면 다시 열어도 새로 받지 않음
+  const EMPTY_DET = { recent: [], week: { total: 0, done: 0 }, weekly30: 0, acc: { correct: 0, total: 0 }, asgTotal: 0 };
   const $ = id => document.getElementById(id);
   const esc = v => String(v == null ? '' : v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   const me = () => (typeof CURRENT_USER !== 'undefined' && CURRENT_USER) ? CURRENT_USER : null;
@@ -75,26 +79,60 @@ window.STM = (function () {
   }
   function open() {
     shell();
-    if (S.data) { render(); setTimeout(fit, 0); }
+    if (S.data) show();
+    if (S.loading) { if (!S.data) { waiting(); loadBasic(S.seq); } return; }   // 미리 받는 중이면 이어서 기다림
+    if (S.data && !S.data.partial && Date.now() - S.at < FRESH_MS) return;
     load();
   }
-  function load() {
-    if (!S.data) $('stmList').innerHTML = '<div class="stm-empty">⏳ 학생 목록을 불러오는 중...</div>';
-    setTimeout(fit, 0);
-    return call('adminListStudents', [auth()]).then(d => {
-      S.data = d;
+  const waiting = () => { $('stmList').innerHTML = '<div class="stm-empty">⏳ 학생 목록을 불러오는 중...</div>'; setTimeout(fit, 0); };
+  function show() { renderFilters(); render(); syncManaged(); if (!S.vo) loadVocab(); setTimeout(fit, 0); }
+  // quiet: 화면을 열기 전에 뒤에서 미리 받기
+  function load(quiet) {
+    const seq = ++S.seq;
+    S.loading = true; S.gotFull = false; S.err = '';
+    if (!quiet && !S.data) { waiting(); loadBasic(seq); }
+    return call('adminListStudents', [auth()]).then(d => { if (seq === S.seq) apply(d); }).catch(e => {
+      if (seq !== S.seq) return;
+      S.loading = false;
+      if (!$('stmList')) return;                                  // 미리 받기 실패: 열 때 다시 받음
+      if (!S.data) { $('stmList').innerHTML = `<div class="stm-empty stm-err">${esc(e.message)}</div>`; renderMain(); return; }
+      S.err = e.message;                                          // 보이는 목록은 그대로 두고 알림
+      toast('학생 목록을 새로 받지 못했습니다: ' + e.message, 'error');
+      renderMain();
+    });
+  }
+  // 명단만 먼저. 전체가 먼저 왔거나 실패하면 아무것도 하지 않음
+  function loadBasic(seq) {
+    call('adminListStudents', [auth(), { basic: true }]).then(d => { if (seq === S.seq && !S.gotFull) apply(d); }).catch(() => {});
+  }
+  function apply(d) {
+    const u = me();
+    if (!u || !d || !d.me || d.me.id !== u.id) return;
+    S.data = d;
+    if (!d.partial) {
+      S.gotFull = true; S.loading = false; S.at = Date.now();
       S.det.clear();
-      // 선생님은 담당 학생만 받음. 원장은 처음에 전체 선생님
-      if (d.me.director && S.mgr === 'mine') S.mgr = '';
-      renderFilters(); render(); syncManaged(); loadVocab(); fit();
-    }).catch(e => { $('stmList').innerHTML = `<div class="stm-empty stm-err">${esc(e.message)}</div>`; renderMain(); });
+      if (d.details) d.students.forEach(s => S.det.set(s.id, { data: d.details[s.id] || EMPTY_DET }));   // 예전 서버면 학생을 누를 때 받음
+    }
+    // 선생님은 담당 학생만 받음. 원장은 처음에 전체 선생님
+    if (d.me.director && S.mgr === 'mine') S.mgr = '';
+    if ($('stmList')) { show(); loadVocab(); }
+  }
+  // 관리자로 들어오면 잠시 뒤(첫 화면을 먼저 받은 다음) 한 번 미리 받아 둡니다.
+  function warm() {
+    if (S.warmed) return;
+    S.warmed = true;
+    const u = me();
+    setTimeout(() => { if (u && me() === u && !S.data && !S.loading) load(true); }, 3000);
   }
   // 단어 연속 공부 · 외움 비율 (단어장조회와 같은 요약, 한 번에 모든 학생)
   function loadVocab() {
     const list = S.data.students.slice(0, 300).map(s => ({ id: s.id, name: s.name }));
-    S.vo = null; S.voErr = '';
-    gsCall('getVocabOverview', [list]).then(r => { S.vo = (r && r.students) || {}; renderList(); renderMain(); })
-      .catch(() => { S.voErr = '단어 기록을 불러오지 못했습니다.'; renderMain(); });
+    if (S.voSeq === S.seq) return;      // 이번 목록으로 이미 받는 중
+    const seq = S.voSeq = S.seq;
+    S.voErr = '';                       // 새로 받는 동안은 앞서 받은 단어 기록을 그대로 보여 줌
+    gsCall('getVocabOverview', [list]).then(r => { if (seq !== S.voSeq) return; S.vo = (r && r.students) || {}; renderList(); renderMain(); })
+      .catch(() => { if (seq !== S.voSeq) return; S.voErr = '단어 기록을 불러오지 못했습니다.'; renderMain(); });
   }
   function loadDetail(id, force) {
     const c = S.det.get(id);
@@ -194,17 +232,18 @@ window.STM = (function () {
     if (!d) { box.innerHTML = ''; return; }
     const s = d.students.find(x => x.id === S.cur);
     if (!s) { box.innerHTML = '<div class="stm-card stm-empty">👈 왼쪽에서 학생을 고르면 학생 카드가 보입니다.</div>'; return; }
-    loadDetail(s.id);
-    const det = S.det.get(s.id) || { loading: true };
+    const part = !!d.partial;          // 명단만 온 상태: 포인트·과제는 곧 채워짐
+    if (!part) loadDetail(s.id);
+    const det = part ? (S.err ? { err: S.err } : { loading: true }) : S.det.get(s.id) || { loading: true };
     const x = det.data;
     const o = S.vo ? (S.vo[s.id] || {}) : null;
     const off = s.status === '휴원';
     const pct = o && o.words ? Math.round(o.memorized / o.words * 100) : 0;
     const acc = x && x.acc.total ? Math.round(x.acc.correct / x.acc.total * 100) : null;
-    const wait = '<span class="stm-muted">…</span>';
+    const wait = `<span class="stm-muted">${part && S.err ? '-' : '…'}</span>`;
     const stat = (v, t, cls) => `<div class="stm-stat"><b${cls ? ` class="${cls}"` : ''}>${v}</b><span>${t}</span></div>`;
     const dots = o && Array.isArray(o.d7) ? `<span class="stm-dots">${o.d7.map(v => `<i class="${v ? 'on' : ''}${v && v[2] ? ' t' : ''}"></i>`).join('')}</span>` : '';
-    const recent = det.err ? `<div class="stm-err">${esc(det.err)} <button type="button" class="stm-btn stm-sm" data-stm="det-retry">다시</button></div>`
+    const recent = det.err ? `<div class="stm-err">${esc(det.err)} <button type="button" class="stm-btn stm-sm" data-stm="${part ? 'reload' : 'det-retry'}">다시</button></div>`
       : !x ? '<div class="stm-muted">불러오는 중...</div>'
       : !x.recent.length ? '<div class="stm-muted">아직 받은 과제가 없습니다.</div>'
       : '<div class="stm-asg">' + x.recent.map(a => {
@@ -223,10 +262,10 @@ window.STM = (function () {
           ${stat(x ? `${x.week.done} / ${x.week.total}` : wait, '이번 주 과제 완료')}
           ${stat(x ? (acc !== null ? acc + '%' : '-') : wait, '최근 과제 5개 정답률', acc !== null && acc < 60 ? 'bad' : '')}
           ${stat(o ? (o.streak ? `🔥 ${o.streak}일` : '0일') : (S.voErr ? '-' : wait), `단어 연속 공부${o && o.words ? ` · 외움 ${pct}%` : ''}`, 'fire')}
-          ${stat(Number(s.points || 0).toLocaleString(), '포인트')}
+          ${stat(part ? wait : Number(s.points || 0).toLocaleString(), '포인트')}
         </div>
         <div class="stm-row stm-sub">${dots ? `<span class="stm-muted">최근 7일 단어</span>${dots}` : ''}<span class="stm-sp"></span>
-          <span class="stm-muted">${s.lastAsg ? '마지막 과제 ' + md(s.lastAsg) : '받은 과제 없음'}${x && x.weekly30 ? ` · 최근 30일 주간평가 ${x.weekly30}회` : ''}</span></div>
+          <span class="stm-muted">${part ? '' : s.lastAsg ? '마지막 과제 ' + md(s.lastAsg) : '받은 과제 없음'}${x && x.weekly30 ? ` · 최근 30일 주간평가 ${x.weekly30}회` : ''}</span></div>
       </div>
       <div class="stm-card"><h4>최근 과제</h4>${recent}</div>
       <div class="stm-card"><h4>바로 가기 <span class="stm-muted">이 학생을 고른 채로 열립니다</span></h4>
@@ -356,6 +395,7 @@ window.STM = (function () {
     if (!s) return;
     const run = () => busy(btn, call('adminResetStudentPin', [auth(), s.id])).then(() => {
       s.hasPin = false;
+      if (S.loading) load();            // 초기화 전에 읽은 목록이 뒤늦게 덮지 않게
       toast(`${s.name} 학생의 PIN을 초기화했습니다. 다음 로그인 때 새로 정합니다.`);
       if (!$('stmModal').hidden) editDialog(s.id);
       render();
@@ -547,6 +587,6 @@ window.STM = (function () {
   }
 
   // 다른 관리자로 다시 로그인하면 화면을 비웁니다.
-  function reset() { S.data = null; S.sel.clear(); S.mgr = 'mine'; S.q = ''; S.flag = ''; S.cur = ''; S.det.clear(); S.vo = null; const p = $('studentsPage'); if (p) { p.innerHTML = ''; delete p.dataset.ready; } }
-  return { open: open, reset: reset };
+  function reset() { S.seq++; S.voSeq = -1; S.loading = false; S.gotFull = false; S.at = 0; S.err = ''; S.warmed = false; S.data = null; S.sel.clear(); S.mgr = 'mine'; S.q = ''; S.flag = ''; S.cur = ''; S.det.clear(); S.vo = null; const p = $('studentsPage'); if (p) { p.innerHTML = ''; delete p.dataset.ready; } }
+  return { open: open, reset: reset, warm: warm };
 })();

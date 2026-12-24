@@ -210,6 +210,7 @@ function routeTo(mode, isPopState = false){
     ensureAdminReady().then(() => routeTo(mode, isPopState)).catch(() => {});
     return;
   }
+  if (CURRENT_USER.role === 'manager' && window.STM && STM.warm) STM.warm();   // 학생관리 목록을 뒤에서 미리 받기
   CURRENT_ASSIGNMENT_ID = '';
   CURRENT_SESSION = '';
   hideFooter();
