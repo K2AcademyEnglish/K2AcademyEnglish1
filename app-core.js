@@ -263,6 +263,7 @@ function routeTo(mode, isPopState = false){
     const tab = document.getElementById('topTabAdminWeekly');
     if(tab) tab.classList.add('active');
     showPanel('weeklyMakerPage');
+    if (typeof openWeeklyPage === 'function') openWeeklyPage();
   }
   else if(mode === 'admin-vocab') {
     const tab = document.getElementById('topTabAdminVocab');
@@ -567,8 +568,11 @@ function buildGradeTemplate(containerId, groupPrefix, pYear, pMonth, pDetail, ta
   const gridStyle = isWeeklyMode ? ' style="grid-template-columns:repeat(3,1fr); gap:4px;"' : '';
   grades.forEach((g, i) => {
     html += `<div id="${groupPrefix}${g.id}" class="grade-panel ${i===0?'active':''}">
-               <div class="sub-label">${g.name} 년도</div><div id="${pYear}_${g.id}" class="chip-grid"${gridStyle}></div>
-               <div class="sub-label">${g.name} 월/교재</div><div id="${pMonth}_${g.id}" class="chip-grid"${gridStyle}></div>`;
+               ${isWeeklyMode   // 주간평가: 월을 먼저 고르고, 연도는 안 고르면 전체
+                 ? `<div class="sub-label">${g.name} 월/교재</div><div id="${pMonth}_${g.id}" class="chip-grid"${gridStyle}></div>
+               <div class="sub-label">${g.name} 연도 (안 고르면 전체)</div><div id="${pYear}_${g.id}" class="chip-grid"${gridStyle}></div>`
+                 : `<div class="sub-label">${g.name} 년도</div><div id="${pYear}_${g.id}" class="chip-grid"${gridStyle}></div>
+               <div class="sub-label">${g.name} 월/교재</div><div id="${pMonth}_${g.id}" class="chip-grid"${gridStyle}></div>`}`;
     if (pDetail) html += `<div class="sub-label">${g.name} 세부항목</div><div id="${pDetail}_${g.id}" class="chip-grid"${gridStyle}></div>`;
     html += `</div>`;
   });

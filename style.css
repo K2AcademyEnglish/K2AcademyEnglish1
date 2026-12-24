@@ -1684,9 +1684,6 @@ html body #vocabPage.panel .vt-write button.vt-btn { height: 48px !important; }
 #weeklyMakerPage #btnSubmitWeeklyFinal:hover { background: #002a42; }
 
 /* ===== 시안 B: 왼쪽(학생·범위·후보) + 오른쪽(나갈 시험지) ===== */
-#weeklyMakerPage .wk-b-layout { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: 16px; align-items: start; }
-#weeklyMakerPage .wk-b-left { min-width: 0; display: flex; flex-direction: column; gap: 14px; }
-#weeklyMakerPage .wk-b-left .wk-student { margin-bottom: 0; }
 /* 범위 · 조건 (접기) */
 #weeklyMakerPage .wk-scope { padding: 0; }
 #weeklyMakerPage .wk-scope-sum { list-style: none; display: flex; align-items: center; gap: 10px; padding: 14px 18px; cursor: pointer; flex-wrap: wrap; }
@@ -1701,7 +1698,6 @@ html body #vocabPage.panel .vt-write button.vt-btn { height: 48px !important; }
 #weeklyMakerPage .wk-scope-opts { border-left: 1px dashed #e2e8f0; padding-left: 18px; }
 /* 후보 표 */
 #weeklyMakerPage #wkTypeFilter { width: auto; margin: 0; padding: 5px 8px; font-size: 13px; border-radius: 8px; border: 1px solid #cbd5e1; background: #fff; }
-#weeklyMakerPage .wk-b-left .weekly-table-wrap { max-height: 520px !important; min-height: 220px; }
 /* 나갈 시험지 */
 #weeklyMakerPage .wk-paper { position: sticky; top: 76px; background: #fff; border: 1px solid #d5dee9; border-radius: 12px; overflow: hidden; display: flex; flex-direction: column; max-height: calc(100vh - 96px); box-shadow: 0 4px 14px rgba(15,23,42,.07); }
 #weeklyMakerPage .wk-paper-head { background: #003755; color: #fff; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; }
@@ -1743,12 +1739,10 @@ html body #weeklyMakerPage.panel button.wk-pq-btn.pri { background: #003755 !imp
 #weeklyMakerPage .wk-paper-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 10px 12px; border-top: 2px solid #003755; background: #fff; }
 #weeklyMakerPage .wk-paper-foot #btnSubmitWeeklyFinal { flex: 1; }
 @media screen and (max-width: 1100px) {
-  #weeklyMakerPage .wk-b-layout { grid-template-columns: minmax(0, 1fr) 380px; }
   #weeklyMakerPage .wk-scope-grid { grid-template-columns: minmax(0, 1fr); }
   #weeklyMakerPage .wk-scope-opts { border-left: 0; padding-left: 0; }
 }
 @media screen and (max-width: 960px) {
-  #weeklyMakerPage .wk-b-layout { grid-template-columns: minmax(0, 1fr); }
   #weeklyMakerPage .wk-paper { position: static; max-height: none; }
   #weeklyMakerPage .wk-paper-body { max-height: none; }
   #weeklyMakerPage .wk-paper-foot { position: sticky; bottom: 0; z-index: 20; box-shadow: 0 -4px 12px rgba(15,23,42,.08); }
@@ -3856,17 +3850,10 @@ body.ocr-on { overflow: hidden; }
   body.admin-fit-mode #adminHistoryView .hs-tl { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   body.admin-fit-mode #histTableView { flex: 1 1 0; min-height: 0; overflow-y: auto; }
   body.admin-fit-mode #histTableView thead th { position: sticky; top: 0; z-index: 1; background: #f3f4f6; }
-  /* 주간평가: 왼쪽(학생·범위·문항 표)과 오른쪽 시험지 문항 목록이 각각 스크롤 */
-  body.admin-fit-mode #weeklyMakerPage .wk-head { flex: 0 0 auto; }
-  body.admin-fit-mode #weeklyMakerPage .wk-b-layout { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
-  body.admin-fit-mode #weeklyMakerPage .wk-b-left { min-height: 0; overflow-y: auto; padding-right: 4px; }
-  body.admin-fit-mode #weeklyMakerPage .wk-b-left > * { flex: 0 0 auto; }
-  body.admin-fit-mode #weeklyMakerPage .wk-b-left > .wk-main { flex: 1 1 0; min-height: 320px; display: flex; flex-direction: column; }
-  body.admin-fit-mode #weeklyMakerPage .wk-main > .wk-toolbar { flex: 0 0 auto; }
-  body.admin-fit-mode #weeklyMakerPage .wk-b-left .weekly-table-wrap { flex: 1 1 0; min-height: 0; max-height: none !important; }
-  body.admin-fit-mode #weeklyMakerPage .wk-paper { position: static; top: auto; max-height: none; min-height: 0; display: flex; flex-direction: column; }
-  body.admin-fit-mode #weeklyMakerPage .wk-paper > * { flex: 0 0 auto; }
-  body.admin-fit-mode #weeklyMakerPage .wk-paper-body { flex: 1 1 0; min-height: 0; max-height: none; overflow-y: auto; }
+  /* 주간평가: 왼쪽 학생 목록과 오른쪽(조건·시험지·후보)이 각각 스크롤. [배부하고 인쇄] 줄은 아래에 붙어 있음 */
+  body.admin-fit-mode #weeklyMakerPage .wka-lay { flex: 1 1 0; min-height: 0; grid-template-rows: minmax(0, 1fr); align-items: stretch; }
+  body.admin-fit-mode #weeklyMakerPage .wka-side { position: static; max-height: none; min-height: 0; }
+  body.admin-fit-mode #weeklyMakerPage .wka-main { min-height: 0; overflow-y: auto; padding-right: 4px; }
 }
 
 /* ===== 과제출제 오른쪽 칸: 제목(맨 위) + 파일 탭 [바구니 | 최근 과제] (2026-12-24) ===== */
@@ -3887,3 +3874,78 @@ html body #adminMakerPage#adminMakerPage #createFooter .mc-ftab[data-mc-tab="rec
 html body #adminMakerPage#adminMakerPage .mk-srcview button { width: auto !important; min-width: 0; min-height: 0 !important; height: 24px !important; margin: 0 !important; padding: 0 7px !important; border: 1px solid #cbd5e1 !important; border-radius: 6px 0 0 6px !important; background: #fff !important; color: #475569 !important; font-size: 11.5px !important; font-weight: 700; line-height: 1 !important; white-space: nowrap; box-shadow: none !important; cursor: pointer; }
 html body #adminMakerPage#adminMakerPage .mk-srcview button + button { border-radius: 0 6px 6px 0 !important; margin-left: -1px !important; }
 html body #adminMakerPage#adminMakerPage .mk-srcview button[aria-pressed="true"] { border-color: #005c82 !important; background: #005c82 !important; color: #fff !important; }
+
+/* ===== 주간평가 새 화면: 왼쪽 학생 목록 + 오른쪽 시험지 (2026-12-24) ===== */
+#weeklyMakerPage [hidden] { display: none !important; }
+#weeklyMakerPage .wka-lay { display: grid; grid-template-columns: 260px minmax(0, 1fr); gap: 16px; align-items: start; }
+#weeklyMakerPage .wka-side { position: sticky; top: 76px; max-height: calc(100vh - 96px); display: flex; flex-direction: column; gap: 8px; padding: 12px; box-sizing: border-box; border: 1px solid #e2e8f0; border-radius: 12px; background: #fff; }
+#weeklyMakerPage .wka-side-h { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+#weeklyMakerPage .wka-side-h b { font-size: 16px; color: #0f172a; }
+#weeklyMakerPage .wka-side-h span { font-size: 12.5px; color: #475569; }
+#weeklyMakerPage .wka-bar { flex: none; height: 6px; border-radius: 3px; background: #e2e8f0; overflow: hidden; }
+#weeklyMakerPage .wka-bar i { display: block; height: 100%; width: 0; background: #059669; }
+html body #weeklyMakerPage #wkaQ { width: 100% !important; height: 36px; flex: none; margin: 0 !important; padding: 0 10px !important; border: 1px solid #d1d5db; border-radius: 8px; font-size: 14px; box-sizing: border-box; }
+#weeklyMakerPage .wka-list { flex: 1; min-height: 0; overflow: auto; overscroll-behavior: contain; }
+#weeklyMakerPage .wka-grp { padding: 8px 6px 4px; font-size: 12px; font-weight: 700; color: #64748b; }
+#weeklyMakerPage .wka-empty { padding: 20px 8px; text-align: center; font-size: 13px; color: #64748b; }
+html body #weeklyMakerPage.panel button.wka-st { display: flex; align-items: center; gap: 9px; width: 100% !important; height: auto !important; min-height: 0; margin: 0 0 1px !important; padding: 7px 8px !important; border: 0 !important; border-radius: 9px !important; background: transparent !important; color: #0f172a !important; text-align: left; font-weight: 400; box-shadow: none !important; cursor: pointer; }
+html body #weeklyMakerPage.panel button.wka-st:hover { background: #f1f5f9 !important; }
+html body #weeklyMakerPage.panel button.wka-st.on { background: #e6f1f7 !important; }
+#weeklyMakerPage .wka-av { width: 30px; height: 30px; flex: none; border-radius: 50%; background: #dbe7f0; color: #003755; font-weight: 800; font-size: 13px; display: grid; place-items: center; }
+#weeklyMakerPage .wka-t { flex: 1; min-width: 0; }
+#weeklyMakerPage .wka-t b { display: block; font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#weeklyMakerPage .wka-t small { display: block; font-size: 11.5px; color: #64748b; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#weeklyMakerPage .wka-tag { flex: none; padding: 2px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; }
+#weeklyMakerPage .wka-tag.done { background: #dcfce7; color: #166534; }
+#weeklyMakerPage .wka-tag.ready { background: #e0f2fe; color: #075985; }
+#weeklyMakerPage .wka-tag.warn { background: #ffedd5; color: #9a3412; }
+#weeklyMakerPage .wka-main { min-width: 0; }
+#weeklyMakerPage #wkaBody { display: flex; flex-direction: column; gap: 12px; }
+#weeklyMakerPage .wka-none { padding: 80px 20px; text-align: center; color: #64748b; font-size: 15px; }
+#weeklyMakerPage .wka-head { padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+#weeklyMakerPage .wka-h1 { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+#weeklyMakerPage .wka-h1 > b { font-size: 20px; color: #0f172a; }
+#weeklyMakerPage .wka-h1 .wk-status { flex: 1; min-width: 160px; }
+#weeklyMakerPage .wka-last { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: #475569; }
+#weeklyMakerPage .wka-last i { font-style: normal; color: #94a3b8; }
+#weeklyMakerPage .wka-lb { flex: none; font-size: 13px; font-weight: 700; color: #334155; }
+#weeklyMakerPage .wka-sc b { color: #0f172a; }
+#weeklyMakerPage .wka-sc.low b { color: #b91c1c; }
+#weeklyMakerPage .wka-sc.high b { color: #15803d; }
+html body #weeklyMakerPage.panel button.wka-rec { border-color: #0a7bb0 !important; color: #005c82 !important; padding: 5px 10px !important; }
+#weeklyMakerPage .wka-weak { display: flex; align-items: flex-start; gap: 10px; }
+#weeklyMakerPage .wka-weak .wka-lb { padding-top: 9px; }
+#weeklyMakerPage .wka-weak .wk-weak-chips { flex: 1; min-width: 0; }
+#weeklyMakerPage .wka-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; align-items: start; }
+#weeklyMakerPage .wka-work.two { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#weeklyMakerPage .wka-work .wk-paper { position: static; max-height: none; overflow: visible; }
+#weeklyMakerPage .wka-work .wk-paper-head { border-radius: 12px 12px 0 0; }
+#weeklyMakerPage .wka-work .wk-paper-title { justify-content: flex-start; flex-wrap: wrap; gap: 10px; }
+#weeklyMakerPage .wka-work .wk-paper-order { margin-left: auto; }
+#weeklyMakerPage .wka-work .wk-paper-head #weeklyTitleInput { flex: none; width: 100% !important; box-sizing: border-box; }
+#weeklyMakerPage .wka-note { padding: 8px 14px; font-size: 13px; line-height: 1.5; color: #92400e; background: #fffbeb; border-bottom: 1px solid #fde68a; }
+#weeklyMakerPage .wka-work .wk-paper-body { max-height: none; overflow: visible; columns: 2 420px; column-gap: 12px; }
+#weeklyMakerPage .wka-work.two .wk-paper-body { columns: 1; }
+#weeklyMakerPage .wka-work .wk-pq, #weeklyMakerPage .wka-work .wk-swapbox { break-inside: avoid; }
+#weeklyMakerPage .wka-work .wk-pq.swap { break-after: avoid; }
+#weeklyMakerPage .wka-work .wk-paper-empty { column-span: all; line-height: 2; }
+#weeklyMakerPage .wka-work .wk-paper-foot { position: sticky; bottom: 0; z-index: 20; border-radius: 0 0 12px 12px; justify-content: flex-start; flex-wrap: wrap; }
+html body #weeklyMakerPage .wka-work .wk-paper-foot #btnSubmitWeeklyFinal { flex: 1 1 150px !important; max-width: 260px; margin: 0 0 0 auto !important; }
+#weeklyMakerPage .wka-work .weekly-table-wrap { max-height: 70vh !important; }
+#weeklyMakerPage .wk-pq-acts { opacity: 1; }
+#weeklyMakerPage .wk-pq-t .wk-diff { text-align: center; }
+#weeklyMakerPage .wk-pq-t .wk-diff::before { content: 'Lv.'; font-size: 11px; font-weight: 700; }
+#weeklyMakerPage #weeklyFilterContainer .grade-panel .sub-label:first-child { margin-top: 0; }
+@media screen and (max-width: 1100px) {
+  #weeklyMakerPage .wka-lay { grid-template-columns: 215px minmax(0, 1fr); gap: 12px; }
+  #weeklyMakerPage .wka-work.two { grid-template-columns: minmax(0, 1fr); }
+}
+@media screen and (max-width: 900px) {
+  #weeklyMakerPage .wka-lay { grid-template-columns: minmax(0, 1fr); }
+  #weeklyMakerPage .wka-side { position: static; max-height: none; }
+  #weeklyMakerPage .wka-list { max-height: 250px; }
+  #weeklyMakerPage .wka-none { padding: 32px 16px; }
+  #weeklyMakerPage .wka-work .wk-paper-order { margin-left: 0; }
+  html body #weeklyMakerPage .wka-work .wk-paper-foot #btnSubmitWeeklyFinal { flex: 1 1 100% !important; max-width: none; }
+  #weeklyMakerPage .wk-scope { padding: 0; }
+}
