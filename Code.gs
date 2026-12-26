@@ -140,49 +140,79 @@ const PERF_KEY = 'PERF_LOG_V1', PERF_MAX = 400;
 let _PERF_T0_ = 0, _PERF_FUNC_ = '';
 // [속도 기록 보관] 한 시간 동안의 기능별 요약을 기억했다가, 시간이 바뀌면 '속도기록' 시트에 한 줄씩 남깁니다.
 // (예전에는 6시간 뒤 사라져서 수업 시간끼리 비교하기 어려웠음) 시트는 60일이 지난 줄을 지웁니다.
+// [속도] 시트에 옮겨 적는 일은 아무도 기다리지 않는 요청(ping · 포인트 처리 · 10분 예약 실행)이 합니다.
+// (예전에는 시간이 바뀐 뒤 첫 요청이 맡아서, 그게 로그인이면 로그인이 그만큼 느려졌습니다)
 const PERF_SHEET = '속도기록';
-function _perfHourAgg_(cache, func, ms, ok) {
-  const tz = Session.getScriptTimeZone(), hour = Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH');
-  let agg = null;
-  try { agg = JSON.parse(cache.get('PERF_HOUR') || 'null'); } catch (e) { agg = null; }
-  if (agg && agg.h !== hour) {
-    const prev = agg;
-    agg = null;
-    try {
-      _withLock_(() => {
-        // 다른 요청이 이미 옮겼으면 건너뜀
-        const again = JSON.parse(cache.get('PERF_HOUR') || 'null');
-        if (!again || again.h !== prev.h) return;
-        cache.remove('PERF_HOUR');
+let _PERF_BUF_ = [];   // 이번 요청에서 잰 시간들. 요청 끝에 한 번만 저장합니다.
+function _perfParse_(s) { try { return JSON.parse(s || 'null'); } catch (e) { return null; } }
+function _perfHour_() { return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyyy-MM-dd HH'); }
+function _perfLog_(func, ms, ok) {
+  if (func === 'ping') return;
+  if (func === 'adminGetPerf') { _PERF_BUF_ = []; return; }   // 속도 화면을 보는 것 자체는 기록하지 않음
+  _PERF_BUF_.push([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'MM-dd HH:mm:ss'), func, ms, ok ? 1 : 0]);
+  if (!_VIA_POST_) _perfFlush_();   // 예약 실행·편집기 실행은 doPost를 거치지 않으므로 바로 저장
+}
+// 모아 둔 시간을 캐시에 한 번에 저장합니다(doPost가 요청 끝에 부름).
+function _perfFlush_() {
+  const buf = _PERF_BUF_;
+  _PERF_BUF_ = [];
+  if (!buf.length) return;
+  try {
+    const cache = CacheService.getScriptCache(), hour = _perfHour_();
+    const got = cache.getAll([PERF_KEY, 'PERF_HOUR']), put = {};
+    const list = (_perfParse_(got[PERF_KEY]) || []).concat(buf);
+    put[PERF_KEY] = JSON.stringify(list.slice(-PERF_MAX));
+    let agg = _perfParse_(got.PERF_HOUR);
+    if (agg && agg.h !== hour) {
+      // 지난 시간 요약은 따로 치워 두기만 합니다. 시트에는 _perfSave_가 적습니다.
+      const hold = _perfParse_(cache.get('PERF_HOLD')) || {};
+      if (!hold[agg.h]) hold[agg.h] = agg.f;
+      put.PERF_HOLD = JSON.stringify(hold);
+      agg = null;
+    }
+    if (!agg) agg = { h: hour, f: {} };
+    buf.forEach(r => {
+      const v = agg.f[r[1]] || (agg.f[r[1]] = [0, 0, 0, 0]);
+      v[0]++; v[1] += r[2]; if (r[2] > v[2]) v[2] = r[2]; if (!r[3]) v[3]++;
+    });
+    put.PERF_HOUR = JSON.stringify(agg);
+    cache.putAll(put, 21600);
+  } catch (e) {}
+}
+// 끝난 시간의 요약을 '속도기록' 시트에 적습니다. 적을 것이 없으면 캐시만 한 번 보고 끝납니다.
+function _perfSave_() {
+  try {
+    const cache = CacheService.getScriptCache(), hour = _perfHour_();
+    const look = () => {
+      const got = cache.getAll(['PERF_HOLD', 'PERF_HOUR', 'PERF_SAVED']);
+      const cur = _perfParse_(got.PERF_HOUR);
+      return { hold: _perfParse_(got.PERF_HOLD), cur: (cur && cur.h < hour) ? cur : null, saved: got.PERF_SAVED || '' };
+    };
+    const first = look();
+    if (!first.hold && !first.cur) return;
+    _withLock_(() => {
+      const g = look();   // 다른 요청이 이미 적었으면 남은 것이 없음
+      const hold = g.hold || {};
+      if (g.cur && !hold[g.cur.h]) hold[g.cur.h] = g.cur.f;
+      const hours = Object.keys(hold).filter(h => h > g.saved && h < hour).sort();   // saved: 이미 적은 시간은 다시 적지 않음
+      const rows = [];
+      hours.forEach(h => Object.keys(hold[h]).forEach(k => { const v = hold[h][k]; rows.push([h + ':00', k, v[0], Math.round(v[1] / v[0]), v[2], v[3]]); }));
+      if (rows.length) {
         const sh = _npSheet_(PERF_SHEET, ['시각', '기능', '횟수', '평균ms', '최대ms', '실패']);
-        const rows = Object.keys(again.f).map(k => { const v = again.f[k]; return [again.h + ':00', k, v[0], Math.round(v[1] / v[0]), v[2], v[3]]; });
-        if (rows.length) _npAppend_(sh, rows);
+        _npAppend_(sh, rows);
+        cache.put('PERF_SAVED', hours[hours.length - 1], 21600);
         // 60일 지난 줄 정리 (위쪽이 오래된 줄)
         const last = sh.getLastRow();
         if (last > 3000) {
-          const cut = Utilities.formatDate(new Date(Date.now() - 60 * 86400000), tz, 'yyyy-MM-dd');
+          const cut = Utilities.formatDate(new Date(Date.now() - 60 * 86400000), Session.getScriptTimeZone(), 'yyyy-MM-dd');
           const col = sh.getRange(2, 1, last - 1, 1).getValues();
           let n = 0; while (n < col.length && String(col[n][0]).slice(0, 10) < cut) n++;
           if (n > 0 && n < col.length) sh.deleteRows(2, n);
         }
-      }, 3000);
-    } catch (e) {}
-  }
-  if (!agg) agg = { h: hour, f: {} };
-  const v = agg.f[func] || (agg.f[func] = [0, 0, 0, 0]);
-  v[0]++; v[1] += ms; if (ms > v[2]) v[2] = ms; if (!ok) v[3]++;
-  try { cache.put('PERF_HOUR', JSON.stringify(agg), 21600); } catch (e) {}
-}
-function _perfLog_(func, ms, ok) {
-  if (func === 'adminGetPerf' || func === 'ping') return;
-  try { _perfHourAgg_(CacheService.getScriptCache(), func, ms, ok); } catch (e) {}
-  try {
-    const cache = CacheService.getScriptCache();
-    let list = [];
-    try { list = JSON.parse(cache.get(PERF_KEY) || '[]'); } catch (e) { list = []; }
-    list.push([Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'MM-dd HH:mm:ss'), func, ms, ok ? 1 : 0]);
-    if (list.length > PERF_MAX) list = list.slice(list.length - PERF_MAX);
-    cache.put(PERF_KEY, JSON.stringify(list), 21600);
+      }
+      cache.remove('PERF_HOLD');
+      if (g.cur) cache.remove('PERF_HOUR');
+    }, 3000);
   } catch (e) {}
 }
 function adminGetPerf(auth, clear) {
@@ -435,8 +465,9 @@ function adminDiagnoseVocabPoints(auth, who) {
            queued: queued, recent: recent.slice(-20).reverse(), added: added.reverse(), missing: missing.length, autoOn: POINT_AUTO_ON };
 }
 
-// [속도] 화면이 서버를 깨워 두려고 보내는 요청. 아무것도 읽지 않고 바로 답합니다.
-function ping() { return 1; }
+// [속도] 화면이 서버를 깨워 두려고 보내는 요청. 화면이 답을 기다리지 않으므로,
+// 한 시간에 한 번 지난 시간의 속도 요약을 시트에 옮겨 적는 일도 여기서 합니다(적을 것이 없으면 바로 답함).
+function ping() { _perfSave_(); return 1; }
 
 /* ===================== 단어장: 사진에서 글자 읽기 =====================
  * 학생이 교재 사진을 올리면 구글 드라이브 글자 인식(OCR)으로 글자를 읽어 돌려줍니다.
@@ -542,6 +573,7 @@ function doPost(e) {
     _PERF_FUNC_ = funcName;
     const result = this[funcName].apply(this, args);
     _perfLog_(funcName, Date.now() - _PERF_T0_, true);
+    _perfFlush_();
     _pushFlush_();   // 이번 요청에서 생긴 알림(과제·공지·포인트)을 휴대폰으로 보냄
     return ContentService.createTextOutput(JSON.stringify({
       ok: true,
@@ -550,6 +582,7 @@ function doPost(e) {
 
   } catch (err) {
     if (_PERF_FUNC_) _perfLog_(_PERF_FUNC_, Date.now() - _PERF_T0_, false);
+    _perfFlush_();
     _pushFlush_();
     return ContentService.createTextOutput(JSON.stringify({
       ok: false,
@@ -2623,7 +2656,8 @@ function getAssignmentHistory(userOrId, qids, targetSessionId, includeTimestamp)
 // [GS 파일 하단에 추가] 관리자용: 전체 과제 기록 초고속 조회 (로그 스캔 제거 + 과거 과제 자동 동기화)
 function getAllAssignmentsForAdmin(searchName, loadAll) {
   _guardDirect_();
-  const ss = SpreadsheetApp.openById(QBANK_LOG_BOOK_ID);
+  const t0 = Date.now();
+  const ss = _logSS();
   const sheet = ss.getSheetByName('과제');
   if (!sheet) return [];
 
@@ -2663,6 +2697,7 @@ function getAllAssignmentsForAdmin(searchName, loadAll) {
     firstRow = 2 + found;
   }
   const body = sheet.getRange(firstRow, 1, lastRow - firstRow + 1, Math.min(11, sheet.getMaxColumns())).getValues();
+  _perfLog_('hist:read', Date.now() - t0, true);   // [속도 기록] 시트 읽기까지 걸린 시간
   // 기존 루프(행번호 = i + 1)를 그대로 쓰기 위해 앞쪽을 빈 배열로 채웁니다.
   const data = new Array(firstRow - 1).fill(null).concat(body);
 
@@ -2850,15 +2885,21 @@ function getRecentAssignmentsForStudent(user, limit) {
   });
 }
 
-// opts(새 화면만 보냄): { register: 처음 비밀번호·PIN 만들기 창에서 온 요청, boot: 학생 첫 화면 데이터도 함께 받기 }
+// opts(새 화면만 보냄): { register: 처음 비밀번호·PIN 만들기 창에서 온 요청, boot: 학생 첫 화면 데이터도 함께 받기,
+//   noHome: 공지·포인트는 빼기(첫 화면이 뜬 뒤 화면이 getStudentHome으로 따로 받음) }
 function doLogin(inputId, includeManagedStudents, password, opts) {
   opts = (opts && typeof opts === 'object') ? opts : null;
-  const ss = SpreadsheetApp.openById(QBANK_LOG_BOOK_ID);
+  // [속도 기록] 부분마다 걸린 시간을 '속도' 화면에 따로 남깁니다(어디가 느린지 보려고).
+  let t = Date.now();
+  const lap = name => { const n = Date.now(); _perfLog_('login:' + name, n - t, true); t = n; };
+  const memVer = _cacheVer_('MEM_VER');   // 시트를 읽기 전의 멤버 버전 (_loginRemember_에서 씀)
+  const ss = _logSS();                    // 이번 요청의 다른 부분(과제·공지)도 같이 써서 파일을 한 번만 엽니다.
   const sheet = ss.getSheetByName('멤버');
   if (!sheet) return { error: '멤버 시트가 없습니다. 관리자에게 문의하십시오.' };
 
   const lastRow = sheet.getLastRow();
   const data = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, 4).getValues() : [];
+  lap('members');
   // 멤버 A:D만 읽고 헤더(1행)를 제외하여 검색
   // A열:ID, B열:이름, C열:권한(관리자/학생), D열:담당자ID
   const cleanId = String(inputId || '').trim();
@@ -2888,23 +2929,30 @@ function doLogin(inputId, includeManagedStudents, password, opts) {
       if (roleCode === 'manager') {
         // 관리자는 비밀번호 확인을 통과해야 로그인됩니다. (최초 로그인 시 D열에 등록)
         const auth = _managerLogin_(sheet, i + 2, rowId, password, opts);
+        lap('auth');
         if (auth.response) return auth.response;
         result.token = auth.token;
+        _loginRemember_(memVer, data, rowId, { role: 'manager', d: auth.stored, pin: '' });
         if (auth.firstTime) result.passwordCreated = true;
       } else {
         // 학생은 PIN(숫자 4~6자리)을 확인합니다. (최초 로그인 시 PIN 열에 등록)
         const auth = _studentLogin_(sheet, i + 2, rowId, password, opts);
+        lap('auth');
         if (auth.response) return auth.response;
         result.token = auth.token;
+        _loginRemember_(memVer, data, rowId, { role: 'student', d: result.managerId, pin: auth.stored });
         if (auth.firstTime) result.pinCreated = true;
       }
       if (includeManagedStudents === true && roleCode === 'manager') {
         result.managedStudents = _managedStudentsFromRows_(data, rowId);
       }
       if (roleCode !== 'manager') {
-        // 학생은 로그인 응답에 공지·포인트를 같이 보내, 메인 화면이 뜰 때 공지도 함께 보이게 합니다.
-        try { result.home = getStudentHome(rowId); } catch (e) { /* 공지를 못 읽어도 로그인은 진행 */ }
-        // [속도] 첫 화면 데이터(과제 목록·문제 필터·단어장·맨 위 과제 OMR)도 같이 보내 요청 한 번을 줄입니다.
+        // [속도] 새 화면(noHome)은 공지·포인트를 첫 화면이 뜬 뒤 따로 받습니다. 예전 화면에는 지금처럼 같이 보냅니다.
+        if (!(opts && opts.noHome)) {
+          try { result.home = getStudentHome(rowId); } catch (e) { /* 공지를 못 읽어도 로그인은 진행 */ }
+          lap('home');
+        }
+        // [속도] 첫 화면에 꼭 필요한 과제 목록도 같이 보내 요청 한 번을 줄입니다.
         if (opts && opts.boot) {
           try { result.boot = getStudentBootstrap({ id: rowId, name: result.name }); } catch (e) { /* 화면이 따로 다시 받음 */ }
         }
@@ -2936,8 +2984,13 @@ function getStudentBootstrap(user) {
 // 관리자가 담당하는 학생 목록 가져오기
 function getManagedStudents(managerId) {
   _guardDirect_();
-  const ss = SpreadsheetApp.openById(QBANK_LOG_BOOK_ID);
-  const sheet = ss.getSheetByName('멤버');
+  // [속도] 관리자 인증을 확인하면서 이미 받은 멤버 목록을 씁니다(시트를 다시 읽지 않음).
+  if (_REQ_MGR_) {
+    const mgrId = String(managerId || '').trim();
+    return _REQ_MGR_.allMembers.filter(m => m.st && m.d === mgrId).map(m => ({ id: m.id, name: m.name }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }
+  const sheet = _logSS().getSheetByName('멤버');
   if (!sheet) return [];
 
   const lastRow = sheet.getLastRow();
@@ -4024,6 +4077,10 @@ function _npMembers_() {
   if (!sheet) throw new Error('멤버 시트가 없습니다. 관리자에게 문의하십시오.');
   const last = sheet.getLastRow();
   const data = last > 1 ? sheet.getRange(2, 1, last - 1, 4).getValues() : [];
+  return { sheet: sheet, list: _membersFromRows_(data) };
+}
+// 멤버 A:D 줄(머리글 제외) → 목록
+function _membersFromRows_(data) {
   const list = [];
   data.forEach((r, i) => {
     const id = String(r[0] || '').trim();
@@ -4033,10 +4090,49 @@ function _npMembers_() {
     list.push({
       row: i + 2, id: id, name: String(r[1] || '').trim(),
       role: isMgr ? 'manager' : raw === '휴원' ? 'inactive' : 'student', dir: _isDirRaw_(raw),
+      st: raw === 'student' || raw === '학생',   // C열에 '학생'이라고 적힌 줄 (담당 학생 목록용)
       d: String(r[3] || '').trim()   // 학생: 담당 관리자 ID / 관리자: 비밀번호(암호화)
     });
   });
-  return { sheet: sheet, list: list };
+  return list;
+}
+
+/* ---------- [속도] 멤버 목록 5분 기억 ----------
+ * 관리자 요청은 매번 인증하느라 멤버 시트를 읽었고, 기록부 파일을 처음 여는 데만 2~3초가 걸렸습니다.
+ * 이제 인증(_requireManager_)과 학생 홈(getStudentHome)은 5분 동안 기억한 목록을 씁니다.
+ *  - 사이트에서 학생을 추가·수정·삭제하거나 비밀번호를 등록하면 버전(MEM_VER)을 바꿔 바로 새로 읽습니다.
+ *    → 멤버 시트 A~D열을 고치는 서버 코드를 새로 만들면 끝에 _membersTouch_()를 불러야 합니다.
+ *  - 시트에서 직접 고친 내용은 최대 5분 뒤에 반영됩니다(그 사람이 다시 로그인하면 바로).
+ *  - 시트에 쓰는 작업(포인트 지급 등)이 잠금 안에서 확인하는 _npMembers_()는 예전처럼 항상 시트를 읽습니다.
+ */
+const MEM_KEY = 'MEM_LIST_V1';
+function _membersTouch_() {
+  try { SpreadsheetApp.flush(); } catch (e) {}
+  try { CacheService.getScriptCache().put('MEM_VER', Utilities.getUuid(), 21600); } catch (e) {}
+}
+function _membersPack_(ver, list) {
+  const js = JSON.stringify({ ver: ver, list: list });
+  return js.length < 60000 ? js : '';   // 캐시 한 칸 한도(100KB)를 넘길 만큼 크면 기억하지 않음
+}
+function _membersCached_() {
+  const cache = CacheService.getScriptCache();
+  const ver = _cacheVer_('MEM_VER');    // 시트를 읽기 '전'의 버전. 읽는 사이에 바뀌었으면 기억한 것이 저절로 무효가 됩니다.
+  try { const hit = JSON.parse(cache.get(MEM_KEY) || 'null'); if (hit && hit.ver === ver && Array.isArray(hit.list)) return hit.list; } catch (e) {}
+  const t = Date.now();
+  const list = _npMembers_().list;
+  _perfLog_('auth:members', Date.now() - t, true);
+  try { const js = _membersPack_(ver, list); if (js) cache.put(MEM_KEY, js, AUTH_CACHE_SEC); } catch (e) {}
+  return list;
+}
+// 로그인하면서 읽은 멤버 정보를 기억해 둡니다. 로그인 직후의 요청들(공지·단어장·관리자 화면)이 인증하느라 시트를 또 읽지 않습니다.
+function _loginRemember_(ver, data, id, member) {
+  try {
+    const put = {};
+    if (member.role === 'manager' ? member.d : member.pin) put[_authCacheKey_(id)] = JSON.stringify(member);
+    const js = _membersPack_(ver, _membersFromRows_(data));
+    if (js) put[MEM_KEY] = js;
+    CacheService.getScriptCache().putAll(put, AUTH_CACHE_SEC);
+  } catch (e) {}
 }
 function _npStudent_(members, id) {
   const me = members.find(m => m.id === id && m.role === 'student');
@@ -4093,7 +4189,8 @@ function _managerLogin_(sheet, rowNum, id, password, opts) {
       if (now) return { response: { error: '방금 다른 곳에서 비밀번호가 등록되었습니다. 다시 로그인해 주십시오.', passwordError: true } };
       const hashed = _hashPw_(id, pw);
       cell.setNumberFormat('@').setValue(hashed);
-      return { token: _managerToken_(id, hashed), firstTime: true };
+      _membersTouch_();
+      return { token: _managerToken_(id, hashed), stored: hashed, firstTime: true };
     });
   }
 
@@ -4105,20 +4202,21 @@ function _managerLogin_(sheet, rowNum, id, password, opts) {
     ok = true;
     stored = _hashPw_(id, pw);
     cell.setNumberFormat('@').setValue(stored);
+    _membersTouch_();
   }
   if (!ok) {
     cache.put(failKey, String(fails + 1), 600);
     return { response: { error: '비밀번호가 맞지 않습니다.', passwordError: true } };
   }
   cache.remove(failKey);
-  return { token: _managerToken_(id, stored) };
+  return { token: _managerToken_(id, stored), stored: stored };
 }
 
 // 관리자 전용 기능 앞에서 반드시 호출합니다. auth = { id, token }
 function _requireManager_(auth) {
   const id = String((auth && auth.id) || '').trim();
   const token = String((auth && auth.token) || '');
-  const members = _npMembers_().list;
+  const members = _membersCached_();
   const me = members.find(m => m.id === id && m.role === 'manager');
   if (!me || !me.d || !token || token !== _managerToken_(id, me.d)) {
     throw new Error('관리자 인증이 만료되었습니다. 로그아웃 후 다시 로그인해 주십시오.');
@@ -4215,7 +4313,7 @@ function _studentLogin_(sheet, rowNum, id, pinInput, opts) {
       const hashed = _hashPw_(id, pin);
       cell.setNumberFormat('@').setValue(hashed);
       _authForget_(id);
-      return { token: _studentToken_(id, hashed), firstTime: true };
+      return { token: _studentToken_(id, hashed), stored: hashed, firstTime: true };
     });
   }
 
@@ -4234,7 +4332,7 @@ function _studentLogin_(sheet, rowNum, id, pinInput, opts) {
     return { response: { error: 'PIN이 맞지 않습니다.', pinError: true } };
   }
   cache.remove(failKey);
-  return { token: _studentToken_(id, stored) };
+  return { token: _studentToken_(id, stored), stored: stored };
 }
 
 // [학생 설정] 내 PIN 바꾸기: 지금 PIN을 확인한 뒤 새 PIN으로 바꿉니다.
@@ -4276,6 +4374,7 @@ function _authMember_(id) {
   const cache = CacheService.getScriptCache();
   const key = _authCacheKey_(id);
   try { const hit = cache.get(key); if (hit) return JSON.parse(hit); } catch (e) {}
+  const t = Date.now();
   const sh = _stMemberSheet_();
   const last = sh.getLastRow();
   if (last < 2) return null;
@@ -4283,6 +4382,7 @@ function _authMember_(id) {
   const width = Math.max(4, pinCol);
   const want = String(id).trim();
   const row = sh.getRange(2, 1, last - 1, width).getDisplayValues().find(r => String(r[0] || '').trim() === want);
+  _perfLog_('auth:members', Date.now() - t, true);
   if (!row) return null;
   const v = { role: _stRole_(row[2]), d: String(row[3] || '').trim(), pin: pinCol ? String(row[pinCol - 1] || '').trim() : '' };
   try { cache.put(key, JSON.stringify(v), AUTH_CACHE_SEC); } catch (e) {}
@@ -4450,7 +4550,7 @@ function _awardPointsAuto_(studentId, delta, reason, refKey) {
 
 // 로그인 직후·종 아이콘을 열 때: 알림 목록 + 포인트 잔액을 한 번에
 function getStudentHome(user) {
-  const members = _npMembers_().list;
+  const members = _membersCached_();
   const me = _npStudent_(members, _npUserId_(user));
   const today = _npDay_(0);
   // [속도] 알림 목록은 학생별로 '알림 버전'이 같으면 기억한 것을 씁니다(3분마다 오는 확인 요청용).
@@ -5520,6 +5620,7 @@ function adminAddStudents(auth, list) {
         if (memoCol) v[memoCol - 1] = r.memo;
         return v;
       }));
+      _membersTouch_();
     }
     return { added: added, skipped: skipped };
   }, 30000);
@@ -5538,6 +5639,7 @@ function adminUpdateStudent(auth, s) {
     sh.getRange(m.row, 2, 1, 3).setValues([[c.name, c.status, c.managerId]]);
     _authForget_(m.id);   // 휴원으로 바꾸면 바로 로그인이 풀리도록
     if (c.memo !== m.memo) sh.getRange(m.row, _stMemoCol_(sh, true)).setValue(c.memo);
+    _membersTouch_();
     if (c.name !== m.name) { try { CacheService.getScriptCache().remove(_getVocabCacheKey({ id: m.id })); } catch (e) {} }
     return { ok: true };
   }, 20000);
@@ -5561,6 +5663,7 @@ function adminUpdateStudents(auth, ids, patch) {
       _authForget_(m.id);
       n++;
     });
+    if (n) _membersTouch_();
     return { updated: n };
   }, 20000);
 }
@@ -5676,7 +5779,7 @@ function adminDeleteStudent(auth, id, opts) {
   }
   _withLock_(() => {
     const again = _stReadMembers_(sh).find(x => x.id === id && x.role !== 'manager');
-    if (again) sh.deleteRow(again.row);
+    if (again) { sh.deleteRow(again.row); _membersTouch_(); }
   }, 20000);
   _authForget_(id);
   console.log('[학생 삭제] ' + me.id + ' → ' + id + '(' + m.name + ') 기록삭제=' + !!opts.withData + ' ' + JSON.stringify(done));
@@ -6185,6 +6288,7 @@ function pointsKick() {
 }
 let _PTS_WROTE = false;   // 이번 처리에서 시트에 쓰기 시작했는지 (실패 시 다시 넣을지 판단)
 function pointsProcessQueue() {
+  _perfSave_();   // 지난 시간의 속도 요약을 시트에 적기(10분 예약 실행 · 화면이 기다리지 않는 pointsKick)
   if (!POINT_AUTO_ON) return { ok: true, off: true };
   // 처리기는 한 번에 하나만(공용 잠금은 학생 제출에 쓰이므로 캐시 표식으로 따로 막습니다)
   const cache = CacheService.getScriptCache();

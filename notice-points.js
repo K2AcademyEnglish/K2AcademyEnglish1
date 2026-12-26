@@ -302,6 +302,8 @@
         ${wqOn ? `<button type="button" class="hm-spend-it" data-hm-go="wordquiz"><span class="i">🔤</span><span class="t"><b>단어 퀴즈</b><small>${num(h.wordQuiz.cost)}pt · 뜻 보고 철자 맞히기 · 빨리 맞히면 포인트 돌려받기</small></span><span class="r">›</span></button>` : ''}
       </div>`;
     o.classList.add('active');
+    // 단어 퀴즈를 누를 때 기다리지 않게 미리 받아 둠 (누른 버튼이 ⏳로 잠기지 않도록 한 박자 뒤에)
+    if (wqOn && window.K2WordQuiz.prefetch) setTimeout(window.K2WordQuiz.prefetch, 0);
   }
   document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-hm-spend]')) openSpend(); });
 
@@ -758,6 +760,8 @@
     getWeeklyReportData: '주간 리포트', updateMasterIndex: '문제 목록 인덱스 갱신', createAssignment: '과제 출제', createBulkAssignments: '과제 일괄 출제',
     adminGetPoints: '포인트 관리', adminAdjustPoints: '포인트 지급', adminSendNotice: '공지 보내기', adminListNotices: '보낸 공지', adminCheckVocabDuplicates: '단어 중복 점검', adminDeductVocabExcess: '단어 포인트 정정', adminDiagnoseVocabPoints: '포인트 진단', adminRunPointsQueue: '포인트 처리',
     adminPointsBadge: '포인트 알림 숫자 (관리자)', pointsKick: '자동 포인트 계산', getDailyLogs: '단어 공부 기록', addWordToFormAndSheet: '단어 저장',
+    'login:members': '└ 로그인: 멤버 시트 열고 읽기', 'login:auth': '└ 로그인: PIN·비밀번호 확인', 'login:home': '└ 로그인: 공지·포인트 (예전 화면)',
+    'auth:members': '인증: 멤버 시트 읽기 (기억이 없을 때만)', 'hist:read': '└ 배부 기록: 시트 열고 읽기',
     'boot:assignments': '└ 로그인 묶음: 과제 목록', 'boot:filters': '└ 로그인 묶음: 문제 범위', 'boot:vocab': '└ 로그인 묶음: 단어장', 'boot:firstOmr': '└ 로그인 묶음: 첫 과제 OMR',
     'omr:questions': '└ 과제 OMR: 문항', 'omr:history': '└ 과제 OMR: 풀이 기록(빠른 길)', 'omr:history-logs': '└ 과제 OMR: 풀이 기록(로그 검색)', 'omr:fs-write': '└ 과제 OMR: Firestore 복사본 쓰기', 'fs:prewrite': 'Firestore: 배부 때 OMR 미리 쓰기', 'fs:qb-write': 'Firestore: 문항 복사본 쓰기(시트)', getFsToken: 'Firestore 읽기 표 발급'
   };

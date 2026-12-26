@@ -424,7 +424,8 @@ function startQuizEntry(){
   const typedPin = (pinEl && pinEl.value.trim()) || (otherPin && otherPin.value.trim()) || '';
   const clearPinInputs = () => ['userPinInput', 'headerPin'].forEach(id => { const el = document.getElementById(id); if (el) el.value = ''; });
   // register: 만들기 창(두 번 입력)에서 온 값만 처음 등록에 씁니다. boot: 학생 첫 화면 데이터도 같이 받기.
-  const loginOpts = register => ({ boot: true, register: !!register });
+  // noHome: 공지·포인트는 로그인 응답에서 빼기. 로그인하면 notice-points.js(onAuthChange)가 바로 이어서 따로 받습니다.
+  const loginOpts = register => ({ boot: true, noHome: true, register: !!register });
 
   const loadEl = document.getElementById('loadingOverlay');
   if(loadEl) {
@@ -501,6 +502,7 @@ function startQuizEntry(){
                 // 이전 로그인 요청이 로그아웃/계정 전환 뒤 화면을 덮지 않도록 확인
                 if (CURRENT_USER !== user) return;
                 MANAGED_STUDENTS = Array.isArray(list) ? list : [];
+                swrWrite(MANAGED_KEY, user.id, MANAGED_STUDENTS);   // 새로고침할 때 바로 열 수 있게 저장
                 initAdminPage();
                 if(loadEl) loadEl.classList.remove('active');
                 routeTo('admin-create');
@@ -527,6 +529,28 @@ function startQuizEntry(){
     google.script.run.withSuccessHandler(onLoginResult).withFailureHandler(onLoginFail)
       .doLogin(inputId, true, typedPin, loginOpts(!!typedPin));
   }
+}
+
+/* [속도] 담당 학생 목록은 이 기기에 저장해 두고, 관리자 화면을 새로고침하면 저장본으로 바로 엽니다.
+ * 최신 목록은 뒤에서 받아 바뀐 경우에만 고르기 칸·왼쪽 학생 목록을 바꿉니다(고르던 학생은 그대로). */
+const MANAGED_KEY = 'managedStudents';
+function applyManagedStudents(list) {
+  if (!Array.isArray(list)) return;
+  const pack = a => JSON.stringify((a || []).map(s => [s.id, s.name]));
+  if (pack(list) === pack(MANAGED_STUDENTS)) return;
+  MANAGED_STUDENTS = list;
+  const html = '<option value="">학생 선택</option>' +
+    list.map(s => `<option value="${escapeAttr(s.id)}" data-name="${escapeAttr(s.name)}">${escapeHTML(s.name)} (${escapeHTML(s.id)})</option>`).join('');
+  ['targetStudentSelect', 'weeklyStudentSelect', 'adminVocabStudentSelect'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const keep = el.value;
+    el.innerHTML = html;
+    el.value = keep;
+    if (el.selectedIndex < 0) el.value = '';   // 고르던 학생이 목록에서 빠졌으면 '학생 선택'으로
+  });
+  if (typeof _wkRenderList === 'function') { try { _wkRenderList(); } catch (e) {} }
+  if (typeof AV !== 'undefined' && AV.on) { try { avRenderList(); avLoadOverview(); } catch (e) {} }
 }
 
 // [수정된 관리자 페이지 초기화 함수 - 불필요한 초기 블로킹 통신 제거]
@@ -950,17 +974,34 @@ function restorePageFromHash(user) {
       loadEl.classList.add('active');
     }
     const adminReady = ensureAdminReady();
-    google.script.run.withSuccessHandler(list => adminReady.then(() => {
+    const hideLoad = () => { if (loadEl) loadEl.classList.remove('active'); };
+    const page = ADMIN_PAGES.includes(mode) ? mode : 'admin-create';
+    const open = list => adminReady.then(() => {
       if (CURRENT_USER !== user) return;
-      if (loadEl) loadEl.classList.remove('active');
-      MANAGED_STUDENTS = list || [];
+      hideLoad();
+      MANAGED_STUDENTS = Array.isArray(list) ? list : [];
       initAdminPage();
-      goTo(ADMIN_PAGES.includes(mode) ? mode : 'admin-create');
-    }).catch(() => { if (loadEl) loadEl.classList.remove('active'); })).withFailureHandler(err => {
-      if (loadEl) loadEl.classList.remove('active');
+      goTo(page);
+    }).catch(hideLoad);
+    // [속도] 저장해 둔 목록이 있으면 서버를 기다리지 않고 바로 엽니다.
+    const saved = swrRead(MANAGED_KEY, user.id);
+    const fresh = swrFetch(MANAGED_KEY, user.id, 'getManagedStudents', [user.id]);
+    if (saved && Array.isArray(saved.v)) {
+      open(saved.v);
+      fresh.then(list => adminReady.then(() => { if (CURRENT_USER === user) applyManagedStudents(list); }, () => {}), err => {
+        if (CURRENT_USER !== user) return;
+        const msg = String(err && err.message ? err.message : err);
+        if (msg.indexOf('인증') >= 0) showCustomAlert('학생 목록 로드 실패: ' + msg);   // 비밀번호가 바뀐 경우 등: 다시 로그인해야 함
+        else showToast('학생 목록을 새로 받지 못해 저장된 목록을 표시합니다.', 'error');
+      });
+      return;
+    }
+    fresh.then(open, err => {
+      hideLoad();
+      if (CURRENT_USER !== user) return;
       showCustomAlert('학생 목록 로드 실패: ' + err);
-      goTo(ADMIN_PAGES.includes(mode) ? mode : 'admin-create');
-    }).getManagedStudents(user.id);
+      goTo(page);
+    });
     return;
   }
 
