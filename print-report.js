@@ -1186,12 +1186,61 @@ function fitReportToOnePage() {
     inner.style.transform = `scale(${k})`;
 }
 
+/* ---------- 이번 주 한눈에 보기: 짧은 문장 ----------
+ * 이번 결과를 지난 평가와 비교해(reportFacts) 정해 둔 문장(RPT_SAY)에 유형 이름을 넣습니다. 서버·AI는 쓰지 않습니다.
+ *  - 보완할 유형: 이번 정답률 50% 미만 / 오른·낮아진 유형: 50% 이상이면서 지난 평가와 정답률이 다른 것
+ *  - 같은 뜻의 표현이 여러 개라 과제마다 하나를 고릅니다(같은 리포트는 다시 열어도 같은 문장). {} 자리에 'OO, OO 유형'이 들어갑니다. */
+const RPT_SAY = {
+    up: ['{}이 지난 평가보다 올랐습니다.', '지난 평가와 비교해 {}에서 더 좋은 결과를 보였습니다.', '{}의 정답률이 지난 평가보다 높아졌습니다.'],
+    full: ['{}은 모두 맞혔습니다.', '{}에서는 틀린 문항이 없었습니다.'],
+    weak: ['{}은 보완이 필요해 다음 주 수업과 과제에서 집중적으로 다루겠습니다.', '다음 주에는 {}을 중심으로 수업과 과제에서 보완하겠습니다.', '{}은 아직 연습이 더 필요해 다음 주 과제에서 꾸준히 다루겠습니다.'],
+    down: ['{}은 지난 평가보다 낮아져 다시 살펴보겠습니다.', '지난 평가보다 낮아진 {}을 다시 점검하겠습니다.'],
+    none: ['이번 평가에서 특별히 보완할 유형은 없습니다.']
+};
+
+function reportFacts(labels, now, before) {
+    const rate = s => (s && s.total ? s.correct / s.total : null);
+    const up = [], full = [], weak = [], down = [];
+    labels.forEach(t => {
+        const a = rate(now[t]), b = rate(before[t]);
+        if (a == null) return;
+        if (a < 0.5) weak.push(t);
+        else if (b != null && a < b) down.push(t);
+        else if (b != null && a > b) up.push(t);
+        if (a === 1) full.push(t);
+    });
+    const gap = t => rate(now[t]) - (rate(before[t]) || 0);
+    up.sort((x, y) => gap(y) - gap(x));
+    weak.sort((x, y) => rate(now[x]) - rate(now[y]) || now[y].total - now[x].total);
+    const cut = (l, n) => ({ list: l.slice(0, n), more: l.length > n });
+    return { up: cut(up, 4), full: cut(up.length ? [] : full, 4), weak: cut(weak, 4), down: cut(weak.length >= 4 ? [] : down, 2) };
+}
+function reportSentences(f, seed) {
+    let n = 0;
+    String(seed || '').split('').forEach(c => { n = (n * 31 + c.charCodeAt(0)) % 9973; });
+    const say = (k, g) => RPT_SAY[k][n % RPT_SAY[k].length].replace('{}', g ? g.list.join(', ') + (g.more ? ' 등의' : '') + ' 유형' : '');
+    const good = f.up.list.length ? say('up', f.up) : f.full.list.length ? say('full', f.full) : '';
+    const fix = [];
+    if (f.weak.list.length) fix.push(say('weak', f.weak));
+    if (f.down.list.length) fix.push(say('down', f.down));
+    return { good: good, fix: fix.join(' ') || say('none') };
+}
+// 유형 이름에 색을 입힙니다(오른·잘한 유형 초록, 보완할 유형 빨강).
+function reportSentenceHtml(s, f) {
+    const paint = (text, names, cls) => {
+        const l = names.slice().sort((a, b) => b.length - a.length).map(t => escapeHTML(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
+        const h = escapeHTML(text);
+        return l.length ? h.replace(new RegExp(l.join('|'), 'g'), m => `<b class="${cls}">${m}</b>`) : h;
+    };
+    return (s.good ? `<p>${paint(s.good, f.up.list.concat(f.full.list), 'rp-good')}</p>` : '') +
+        `<p>${paint(s.fix, f.weak.list.concat(f.down.list), 'rp-fix')}</p>`;
+}
 function openWeeklyReport(assignmentId, isSharedMode = false) {
     const printZone = document.getElementById('printSection');
 // 로딩 표시
     const loadEl = document.getElementById('loadingOverlay');
 if(loadEl) { 
-        loadEl.querySelector('.loading-text').innerHTML = '학습 리포트를 생성 중입니다...';
+        loadEl.querySelector('.loading-text').innerHTML = '주간 평가 리포트를 생성 중입니다...';
         loadEl.classList.add('active');
 }
 
@@ -1207,7 +1256,7 @@ if(loadEl) {
         if (isSharedMode) {
             controlsHTML = `
               <div class="print-controls no-print" style="position: fixed; top: 0; left: 0; right: 0; background: #374151; color: white; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; z-index: 10000; box-shadow: 0 2px 10px rgba(0,0,0,0.2);">
-                <div style="font-size: 16px; font-weight: bold;">📊 케이투학원 주간평가 리포트</div>
+                <div style="font-size: 16px; font-weight: bold;">📊 케이투학원 주간 평가 리포트</div>
               </div>
               <div class="print-controls no-print" style="height: 60px;"></div>
             `;
@@ -1272,15 +1321,13 @@ if(loadEl) {
         }
 
         // [유형별 결과] 이번 시험에 실제로 나온 유형만 보여 줍니다(시험마다 유형 구성이 다르므로 고정 축을 쓰지 않습니다).
-        // 누적 = 최근 주간평가(이번 포함, 최대 5회)에서 같은 유형을 합산한 정답률. 서버가 주지 않으면(옛 Code.gs) 이번 시험만 씁니다.
+        // 굵은 색 막대 = 이번 평가, 가는 회색 막대 = 바로 앞 주간평가의 같은 유형. 지난 평가에 없던 유형은 이번 막대만 나옵니다.
         const prev = res.prev || null;
         let typeStats = res.typeStats;
         if (!typeStats) {
             typeStats = {};
             res.questions.forEach(q => { const t = q.type || '기타'; (typeStats[t] = typeStats[t] || { total: 0, correct: 0 }).total++; if (q.isCorrect) typeStats[t].correct++; });
         }
-        const typeCum = res.typeCum || null;
-        const cumCount = res.cumCount || 0;
         const TYPE_ORDER = ['목적','심경','주장','함축','요지','주제','제목','도표','내용일치','실용문','어법','어휘','빈칸','무관','흐름','순서','삽입','요약','장문'];
         const typeRank = t => { if (/장문/.test(t)) return TYPE_ORDER.length - 1; const i = TYPE_ORDER.findIndex(k => String(t).indexOf(k) >= 0); return i < 0 ? 99 : i; };
         const typeLabels = Object.keys(typeStats).sort((a, b) => typeRank(a) - typeRank(b) || a.localeCompare(b));
@@ -1295,30 +1342,26 @@ if(loadEl) {
             prevScoreHtml = `<div class="rp-prev">지난 평가(${escapeHTML(prev.date)}) ${prev.score}점 <strong style="color:${col};">${arrow}${d ? Math.abs(d) : ''}</strong></div>`;
         }
 
-        const showCum = typeCum && cumCount > 1;
+        const prevTypes = (prev && prev.typeStats) || {};
+        const prevOf = t => (prevTypes[t] && prevTypes[t].total) ? prevTypes[t] : null;
+        const typeBar = (s, cls, color) => `<span class="rp-line ${cls}"><span class="rp-bar"><b style="width:${Math.max(pct(s), 2)}%; background:${color};"></b></span><span class="rp-type-cnt"><b>${s.correct}</b>/${s.total}</span></span>`;
         const typeRowsHtml = typeLabels.map(t => {
-            const s = typeStats[t], v = pct(s);
-            const cs = showCum ? typeCum[t] : null, cv = pct(cs);
-            const cumHtml = showCum ? `<span class="rp-cum">${cv == null ? '-' : cv + '%'}</span>` : '';
-            const cumMark = (showCum && cv != null) ? `<i class="rp-cum-mark" style="left:${cv}%;" title="누적 ${cv}%"></i>` : '';
+            const s = typeStats[t], ps = prevOf(t);
             return `<div class="rp-type-row">
                 <span class="rp-type-name">${escapeHTML(t)}</span>
-                <span class="rp-bar"><b style="width:${Math.max(v, 2)}%; background:${barColor(v)};"></b>${cumMark}</span>
-                <span class="rp-type-cnt"><b>${s.correct}</b>/${s.total}</span>
-                ${cumHtml}
+                <span class="rp-lines">${typeBar(s, 'rp-now', barColor(pct(s)))}${ps ? typeBar(ps, 'rp-was', '#9ca3af') : ''}</span>
             </div>`;
         }).join('');
-        const typeHeadHtml = `<div class="rp-type-row rp-type-head"><span class="rp-type-name">유형</span><span style="flex:1;">이번 평가 정답률</span><span class="rp-type-cnt" style="color:#6b7280;">맞힘</span>${showCum ? '<span class="rp-cum" style="color:#6b7280; font-weight:600;">누적</span>' : ''}</div>`;
-        const typeLegendHtml = `<div class="rp-legend">이번 평가에 나온 유형만 표시합니다. 막대 = 이번 평가 정답률${showCum ? ` · <i class="rp-cum-mark rp-cum-mark-inline"></i> 및 오른쪽 % = 최근 ${cumCount}회 누적 정답률` : ''}</div>`;
+        const dayLv = (d, lv) => `${escapeHTML(d)}${lv ? ` Lv.${lv}` : ''}`;
+        const nowDay = String(res.meta.date || '').slice(5).replace('-', '/');
+        const typeLegendHtml = `<div class="rp-legend">
+            <span><i style="background:#10b981;"></i><i style="background:#f59e0b;"></i><i style="background:#ef4444;"></i>이번 평가 ${dayLv(nowDay, levelVal)}</span>
+            ${typeLabels.some(prevOf) ? `<span><i class="rp-was-key"></i>지난 평가 ${dayLv(prev.date, prev.level)}</span>` : ''}
+            <span>숫자 = 맞은 개수/문항 수</span></div>`;
 
-        // 잘한 유형 / 보완할 유형 자동 요약 (이번 평가 기준)
-        const strong = typeLabels.filter(t => typeStats[t].total && typeStats[t].correct === typeStats[t].total);
-        const weak = typeLabels.filter(t => { const v = pct(typeStats[t]); return v != null && v < 50; });
-        const listOrDash = arr => arr.length ? arr.map(t => `<span class="rp-tag">${escapeHTML(t)}</span>`).join(' ') : '<span style="color:#9ca3af;">-</span>';
-        const summaryHtml = `
-            <div class="rp-sum-row"><div class="rp-sum-k" style="color:#059669;">잘한 유형</div><div>${listOrDash(strong)}</div></div>
-            <div class="rp-sum-row"><div class="rp-sum-k" style="color:#dc2626;">보완할 유형</div><div>${listOrDash(weak)}</div></div>
-            <div class="rp-sum-note">보완할 유형은 다음 주 수업과 과제에서 집중적으로 다룹니다.</div>`;
+        // 이번 주 한눈에 보기: 결과에 맞는 문장을 조립합니다.
+        const facts = reportFacts(typeLabels, typeStats, prevTypes);
+        const summaryHtml = `<div class="rp-say">${reportSentenceHtml(reportSentences(facts, assignmentId), facts)}</div>`;
 
         // 문항별 결과: 좌우 두 칸으로 나눠 한 장에 들어가게 합니다.
         const qRow = q => `<tr class="${q.isCorrect ? '' : 'rp-wrong'}">
@@ -1336,23 +1379,26 @@ if(loadEl) {
              #reportPaper .rp-score { background:#f1f5f9; border-radius:10px; padding:12px 20px; display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
              #reportPaper .rp-prev { font-size:13px; color:#4b5563; white-space:nowrap; }
              #reportPaper .rp-types { display:grid; grid-template-columns:1fr 1fr; gap:6px 28px; }
-             #reportPaper .rp-type-head { font-size:10.5px; color:#6b7280; height:14px; border-bottom:1px solid #e5e7eb; padding-bottom:3px; }
-             #reportPaper .rp-type-head .rp-type-name { font-weight:600; color:#6b7280; }
-             #reportPaper .rp-type-row { display:flex; align-items:center; gap:8px; font-size:12.5px; height:20px; }
+             #reportPaper .rp-type-row { display:flex; align-items:center; gap:8px; font-size:12.5px; min-height:30px; }
+             #reportPaper .rp-lines { flex:1; min-width:0; }
+             #reportPaper .rp-line { display:flex; align-items:center; gap:8px; }
+             #reportPaper .rp-was { font-size:10.5px; line-height:13px; }
+             #reportPaper .rp-now { line-height:16px; }
+             #reportPaper .rp-was .rp-bar { height:6px; }
+             #reportPaper .rp-was .rp-type-cnt b { color:#6b7280; font-weight:600; }
              #reportPaper .rp-type-name { width:74px; flex-shrink:0; font-weight:700; color:#111827; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
              #reportPaper .rp-bar { flex:1; height:10px; background:#e5e7eb; border-radius:5px; position:relative; overflow:visible; }
              #reportPaper .rp-bar > b { display:block; height:100%; border-radius:5px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-             #reportPaper .rp-cum-mark { position:absolute; top:-3px; width:3px; height:16px; background:#003755; border-radius:1px; transform:translateX(-50%); -webkit-print-color-adjust:exact; print-color-adjust:exact; }
-             #reportPaper .rp-cum-mark-inline { position:relative; display:inline-block; top:3px; height:12px; transform:none; }
              #reportPaper .rp-type-cnt { width:34px; text-align:right; color:#6b7280; flex-shrink:0; }
              #reportPaper .rp-type-cnt b { color:#111827; }
-             #reportPaper .rp-cum { width:36px; text-align:right; color:#003755; font-size:11px; font-weight:700; flex-shrink:0; }
-             #reportPaper .rp-legend { font-size:10.5px; color:#6b7280; margin-top:8px; }
+             #reportPaper .rp-legend { font-size:11px; color:#4b5563; margin-bottom:8px; display:flex; flex-wrap:wrap; gap:2px 18px; }
+             #reportPaper .rp-legend i { display:inline-block; width:16px; height:8px; border-radius:4px; margin-right:4px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+             #reportPaper .rp-legend i.rp-was-key { height:6px; background:#9ca3af; }
              #reportPaper .rp-box { border:1px solid #e5e7eb; border-radius:10px; padding:12px 14px; box-sizing:border-box; }
-             #reportPaper .rp-tag { display:inline-block; border:1px solid #d1d5db; border-radius:10px; padding:0 7px; margin:0 2px 4px 0; font-size:11.5px; background:#f9fafb; }
-             #reportPaper .rp-sum-row { display:flex; gap:10px; margin-bottom:8px; font-size:12px; }
-             #reportPaper .rp-sum-k { width:70px; flex-shrink:0; font-weight:800; padding-top:2px; }
-             #reportPaper .rp-sum-note { font-size:11px; color:#6b7280; border-top:1px dashed #e5e7eb; padding-top:8px; margin-top:4px; }
+             #reportPaper .rp-say { font-size:13px; line-height:1.75; color:#111827; word-break:keep-all; }
+             #reportPaper .rp-say p { margin:0 0 8px; }
+             #reportPaper .rp-say .rp-good { color:#047857; }
+             #reportPaper .rp-say .rp-fix { color:#b91c1c; }
              #reportPaper .rp-qtable { width:100%; border-collapse:collapse; font-size:12px; text-align:center; }
              #reportPaper .rp-qtable thead tr { background:#f1f5f9; border-top:2px solid #003755; border-bottom:1px solid #003755; height:26px; }
              #reportPaper .rp-qtable tbody tr { border-bottom:1px solid #eee; height:22px; }
@@ -1378,7 +1424,7 @@ if(loadEl) {
               <div class="rp-head-band" style="background:#003755; border-radius:10px; padding:14px 20px; display:flex; justify-content:space-between; align-items:center; color:#fff;">
                   <div>
                       <div style="font-size:11px; font-weight:700; letter-spacing:3px; opacity:.8;">K2 WEEKLY REPORT</div>
-                      <div style="font-size:25px; font-weight:900; letter-spacing:-1px; margin-top:2px;">주간 학습 리포트${weekMatch ? ` <span style="font-size:17px; font-weight:700; opacity:.85;">${escapeHTML(weekMatch[0])}</span>` : ''}</div>
+                      <div style="font-size:25px; font-weight:900; letter-spacing:-1px; margin-top:2px;">주간 평가 리포트${weekMatch ? ` <span style="font-size:17px; font-weight:700; opacity:.85;">${escapeHTML(weekMatch[0])}</span>` : ''}</div>
                   </div>
                   <div style="text-align:right;">
                       <div style="font-size:11px; opacity:.8;">${escapeHTML(res.meta.date || '')}</div>
@@ -1400,15 +1446,15 @@ if(loadEl) {
               <div style="margin-bottom:18px;">
                   <div class="rp-sec">유형별 결과</div>
                   <div class="rp-box">
-                      <div class="rp-types">${typeHeadHtml}${typeLabels.length > 1 ? typeHeadHtml : ''}${typeRowsHtml}</div>
                       ${typeLegendHtml}
+                      <div class="rp-types">${typeRowsHtml}</div>
                   </div>
               </div>
 
               <div style="display:flex; gap:16px; margin-bottom:18px; align-items:stretch;">
                   <div class="rp-box" style="width:55%;">
                       <div class="rp-sec" style="margin-bottom:4px;">최근 성적 변화</div>
-                      <div style="height:150px; position:relative;"><canvas id="chartLine"></canvas></div>
+                      <div style="height:170px; position:relative;"><canvas id="chartLine"></canvas></div>
                   </div>
                   <div class="rp-box" style="width:45%;">
                       <div class="rp-sec">이번 주 한눈에 보기</div>
@@ -1435,18 +1481,37 @@ if(loadEl) {
         if(chartLineInst) chartLineInst.destroy();
         // 차트 라이브러리는 리포트를 처음 열 때 받습니다(k2NeedLib).
         k2NeedLib('chart').then(() => {
+        // 점마다 바로 위에 점수를 적습니다(이미지로 받아도 바로 읽히게). 이번 점수는 더 크게. 100점도 잘리지 않게 위쪽 여백(layout.padding)을 둡니다.
+        const last = res.trend.length - 1;
+        const scoreText = { id: 'k2ScoreText', afterDatasetsDraw(chart) {
+            const c = chart.ctx;
+            c.save();
+            c.textAlign = 'center'; c.textBaseline = 'bottom'; c.lineJoin = 'round'; c.lineWidth = 4; c.strokeStyle = '#fff';
+            chart.getDatasetMeta(0).data.forEach((pt, i) => {
+                const v = res.trend[i].score;
+                if (v == null) return;
+                c.font = `${i === last ? '800 17px' : '700 13px'} 'Noto Sans KR', 'Malgun Gothic', sans-serif`;
+                c.fillStyle = i === last ? '#0a7bb0' : '#003755';
+                const y = pt.y - (i === last ? 8 : 6);
+                c.strokeText(v + '점', pt.x, y); c.fillText(v + '점', pt.x, y);
+            });
+            c.restore();
+        } };
         const ctxLine = document.getElementById('chartLine').getContext('2d');
         chartLineInst = new Chart(ctxLine, {
             type: 'line',
+            plugins: [scoreText],
             data: {
                 labels: res.trend.map(t => t.label),
                 datasets: [{
                     label: '점수',
                     data: res.trend.map(t => t.score),
-                    borderColor: '#003755', backgroundColor: '#003755', borderWidth: 2, tension: 0.1, pointRadius: 4
+                    borderColor: '#003755', backgroundColor: '#003755', borderWidth: 2, tension: 0.1, clip: 10,
+                    pointRadius: res.trend.map((t, i) => i === last ? 6 : 4),
+                    pointBackgroundColor: res.trend.map((t, i) => i === last ? '#0a7bb0' : '#003755')
                 }]
             },
-            options: { animation: false, responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, grid: { borderDash: [2, 2] } }, x: { grid: { display: false } } }, plugins: { legend: { display: false } } }
+            options: { animation: false, responsive: true, maintainAspectRatio: false, layout: { padding: { top: 26 } }, scales: { y: { beginAtZero: true, max: 100, ticks: { stepSize: 50 }, grid: { borderDash: [2, 2] } }, x: { offset: true, grid: { display: false } } }, plugins: { legend: { display: false } } }
         });
         }).catch(() => {});
 
@@ -1482,7 +1547,7 @@ function shareKakao(assignmentId, studentName, score) {
         Kakao.Share.sendDefault({
           objectType: 'feed',
           content: {
-            title: '케이투학원 주간 학습 리포트',
+            title: '케이투학원 주간 평가 리포트',
             description: studentName + ' 학생의 이번 주 평가 결과가 도착했습니다. (점수: ' + score + '점)',
             imageUrl: 'https://i.imgur.com/aXAiKUV.jpeg', // 현재 난이도 가이드용 이미지를 임시 썸네일로 사용
             link: {
