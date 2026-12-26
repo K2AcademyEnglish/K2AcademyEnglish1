@@ -2015,6 +2015,7 @@ function renderHistWeeklyMain() {
     </div>`;
   const openRows = w.rows.filter(r => !_hsDone(r));
   const wrongRows = w.rows.filter(r => r.answeredCount > 0 && (r.strictCorrectCount || 0) < r.totalCount);
+  const tookRows = rows.filter(r => r.answeredCount > 0);   // 시험을 본(답을 낸) 학생
   const card = r => {
     const st = _HS_ST[r.displayStatus] || _HS_ST['완료'];
     const d = _hsTime(r) ? new Date(_hsTime(r)) : null;
@@ -2050,16 +2051,41 @@ function renderHistWeeklyMain() {
       <b>학생별 결과</b>
       <div class="hs-seg">${[['name', '이름순'], ['rate', '점수 낮은 순']].map(([k, t]) => `<button type="button" class="${HW_SORT === k ? 'on' : ''}" onclick="setHwSort('${k}')">${t}</button>`).join('')}</div>
       <span class="hs-sp"></span>
+      <button type="button" class="hs-btn pri" id="hwImgAll" ${tookRows.length ? '' : 'disabled'} title="시험을 본 학생들의 리포트를 학생마다 그림 파일 하나로 저장">🖼️ 리포트 이미지 모두 저장 (${tookRows.length})</button>
       <button type="button" class="hs-btn" data-hw-bulk="open" ${openRows.length ? '' : 'disabled'}>🖨️ 안 끝난 시험 재출력 (${openRows.length})</button>
       <button type="button" class="hs-btn red" data-hw-bulk="wrong" ${wrongRows.length ? '' : 'disabled'} title="틀린 문항이 있는 시험들의 오답만 모아 한 번에 인쇄">오답 모아 출력 (${wrongRows.length})</button>
     </div><div class="hs-tl">${rows.map(card).join('')}</div></div>`;
   box.innerHTML = head + bar;
+  const imgBtn = document.getElementById('hwImgAll');
+  if (imgBtn) imgBtn.onclick = () => _hwPickImages(tookRows, w.rows.length - tookRows.length);
   box.querySelectorAll('[data-hw-bulk]').forEach(b => b.onclick = () => {
     const ids = (b.dataset.hwBulk === 'open' ? openRows : wrongRows).map(r => r.id);
     if (ids.length > BATCH_PRINT_MAX) { showCustomAlert(`한 번에 ${BATCH_PRINT_MAX}개까지 인쇄할 수 있습니다. [전체 표]에서 나눠 골라 주십시오.`); return; }
     batchPrintAssignments(ids, b.dataset.hwBulk === 'wrong');
   });
   _hsBindItems(box);
+}
+
+// 리포트 이미지 모두 저장: 저장할 학생을 확인하고 시작합니다. 빈칸이 남은 학생은 꺼 둡니다.
+function _hwPickImages(took, notYet) {
+  showCustomConfirm(`<b>리포트 이미지를 저장할 학생</b><br><div class="hw-img-pick" style="text-align:left; max-height:46vh; overflow:auto; margin:10px 0; border:1px solid #e2e8f0; border-radius:8px; padding:4px 12px;">` +
+    `<label style="display:flex; gap:8px; align-items:center; padding:7px 0; border-bottom:1px solid #e2e8f0; font-weight:bold; cursor:pointer;"><input type="checkbox" data-all style="width:16px; height:16px; margin:0;"> 모두 선택</label>` +
+    took.map((r, i) => {
+      const part = r.displayStatus === '진행 중';
+      return `<label style="display:flex; gap:8px; align-items:center; padding:6px 0; cursor:pointer;"><input type="checkbox" data-i="${i}" ${part ? '' : 'checked'} style="width:16px; height:16px; margin:0;">
+        <span>${escapeHTML(String(r.student || '(이름 없음)'))}</span><span style="margin-left:auto; font-size:13px; color:${part ? '#b45309' : '#64748b'};">${part ? `빈칸 ${r.totalCount - r.answeredCount}개` : _hsRate(r) + '점'}</span></label>`;
+    }).join('') + `</div><span style="font-size:13px; color:#64748b;">학생마다 그림 파일 하나로 저장됩니다.${notYet > 0 ? ` 아직 안 본 ${notYet}건은 뺐습니다.` : ''}</span>`, () => {
+      const list = boxes.filter(b => b.checked).map(b => took[+b.dataset.i]).map(r => ({ id: r.id, name: String(r.student || '') }));
+      if (!list.length) { showToast('고른 학생이 없습니다.', 'info'); return; }
+      k2Need('print').then(() => saveWeeklyReportImages(list));
+    });
+  const pick = [...document.querySelectorAll('.hw-img-pick')].pop();
+  pick.closest('.popup-box').querySelector('.popup-btn.yes').textContent = '저장';
+  const all = pick.querySelector('[data-all]'), boxes = [...pick.querySelectorAll('[data-i]')];
+  const sync = () => { const n = boxes.filter(b => b.checked).length; all.checked = n === boxes.length; all.indeterminate = n > 0 && n < boxes.length; };
+  all.onchange = () => { boxes.forEach(b => { b.checked = all.checked; }); };
+  boxes.forEach(b => { b.onchange = sync; });
+  sync();
 }
 
 function _hsRenderGrid(el, r) {
@@ -2096,7 +2122,8 @@ function _hsRenderGrid(el, r) {
   }).catch(err => {
     HS_RESULT.set(r.id, { error: String(err && err.message || err) });
   }).finally(() => {
-    const cur = document.querySelector(`#hsMain .hs-item[data-id="${CSS.escape(r.id)}"]`);
+    // 지금 보고 있는 보기(학생별·주간평가)의 카드를 다시 그립니다. 다른 보기는 옮겨 갈 때 새로 그려집니다.
+    const cur = document.querySelector(`#${HIST_VIEW === 'weekly' ? 'hwMain' : 'hsMain'} .hs-item[data-id="${CSS.escape(r.id)}"]`);
     if (cur) _hsRenderGrid(cur, r);
   });
 }

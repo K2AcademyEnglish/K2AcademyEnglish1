@@ -1186,18 +1186,10 @@ function fitReportToOnePage() {
     inner.style.transform = `scale(${k})`;
 }
 
-/* ---------- 이번 주 한눈에 보기: 짧은 문장 ----------
- * 이번 결과를 지난 평가와 비교해(reportFacts) 정해 둔 문장(RPT_SAY)에 유형 이름을 넣습니다. 서버·AI는 쓰지 않습니다.
- *  - 보완할 유형: 이번 정답률 50% 미만 / 오른·낮아진 유형: 50% 이상이면서 지난 평가와 정답률이 다른 것
- *  - 같은 뜻의 표현이 여러 개라 과제마다 하나를 고릅니다(같은 리포트는 다시 열어도 같은 문장). {} 자리에 'OO, OO 유형'이 들어갑니다. */
-const RPT_SAY = {
-    up: ['{}이 지난 평가보다 올랐습니다.', '지난 평가와 비교해 {}에서 더 좋은 결과를 보였습니다.', '{}의 정답률이 지난 평가보다 높아졌습니다.'],
-    full: ['{}은 모두 맞혔습니다.', '{}에서는 틀린 문항이 없었습니다.'],
-    weak: ['{}은 보완이 필요해 다음 주 수업과 과제에서 집중적으로 다루겠습니다.', '다음 주에는 {}을 중심으로 수업과 과제에서 보완하겠습니다.', '{}은 아직 연습이 더 필요해 다음 주 과제에서 꾸준히 다루겠습니다.'],
-    down: ['{}은 지난 평가보다 낮아져 다시 살펴보겠습니다.', '지난 평가보다 낮아진 {}을 다시 점검하겠습니다.'],
-    none: ['이번 평가에서 특별히 보완할 유형은 없습니다.']
-};
-
+/* ---------- 이번 주 한눈에 보기 ----------
+ * 이번 결과를 바로 앞 주간평가와 비교해 유형을 나눕니다. 한 유형은 한 줄에만 나옵니다.
+ *  - 보완할 유형: 이번 정답률 50% 미만(지난번보다 올랐거나 내렸어도 여기에)
+ *  - 오른·내린 유형: 이번 정답률 50% 이상이면서 지난 평가와 다른 것 / 모두 맞힌 유형: 오른 유형이 없을 때만 */
 function reportFacts(labels, now, before) {
     const rate = s => (s && s.total ? s.correct / s.total : null);
     const up = [], full = [], weak = [], down = [];
@@ -1213,30 +1205,15 @@ function reportFacts(labels, now, before) {
     up.sort((x, y) => gap(y) - gap(x));
     weak.sort((x, y) => rate(now[x]) - rate(now[y]) || now[y].total - now[x].total);
     const cut = (l, n) => ({ list: l.slice(0, n), more: l.length > n });
-    return { up: cut(up, 4), full: cut(up.length ? [] : full, 4), weak: cut(weak, 4), down: cut(weak.length >= 4 ? [] : down, 2) };
+    return { up: cut(up, 5), full: cut(up.length ? [] : full, 5), down: cut(down, 5), weak: cut(weak, 5) };
 }
-function reportSentences(f, seed) {
-    let n = 0;
-    String(seed || '').split('').forEach(c => { n = (n * 31 + c.charCodeAt(0)) % 9973; });
-    const say = (k, g) => RPT_SAY[k][n % RPT_SAY[k].length].replace('{}', g ? g.list.join(', ') + (g.more ? ' 등의' : '') + ' 유형' : '');
-    const good = f.up.list.length ? say('up', f.up) : f.full.list.length ? say('full', f.full) : '';
-    const fix = [];
-    if (f.weak.list.length) fix.push(say('weak', f.weak));
-    if (f.down.list.length) fix.push(say('down', f.down));
-    return { good: good, fix: fix.join(' ') || say('none') };
+function reportGlanceHtml(f) {
+    const row = (g, cls, icon, name) => g.list.length ? `<div class="rp-gl ${cls}"><span class="rp-gl-k"><i>${icon}</i>${name}</span><span class="rp-gl-v">${escapeHTML(g.list.join(', ') + (g.more ? ' 등' : ''))}</span></div>` : '';
+    return row(f.up, 'rp-gl-up', '▲', '오른 유형') + row(f.full, 'rp-gl-up', '●', '모두 맞힌 유형') + row(f.down, 'rp-gl-down', '▼', '내린 유형') + row(f.weak, 'rp-gl-weak', '!', '보완할 유형') +
+        `<div class="rp-gl-note">${f.weak.list.length ? '보완할 유형은 다음 주 수업과 과제에서 집중적으로 다룹니다.' : '이번 평가에서 특별히 보완할 유형은 없습니다.'}</div>`;
 }
-// 유형 이름에 색을 입힙니다(오른·잘한 유형 초록, 보완할 유형 빨강).
-function reportSentenceHtml(s, f) {
-    const paint = (text, names, cls) => {
-        const l = names.slice().sort((a, b) => b.length - a.length).map(t => escapeHTML(t).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'));
-        const h = escapeHTML(text);
-        return l.length ? h.replace(new RegExp(l.join('|'), 'g'), m => `<b class="${cls}">${m}</b>`) : h;
-    };
-    return (s.good ? `<p>${paint(s.good, f.up.list.concat(f.full.list), 'rp-good')}</p>` : '') +
-        `<p>${paint(s.fix, f.weak.list.concat(f.down.list), 'rp-fix')}</p>`;
-}
+
 function openWeeklyReport(assignmentId, isSharedMode = false) {
-    const printZone = document.getElementById('printSection');
 // 로딩 표시
     const loadEl = document.getElementById('loadingOverlay');
 if(loadEl) { 
@@ -1247,9 +1224,6 @@ if(loadEl) {
     google.script.run.withSuccessHandler(res => {
         if(loadEl) loadEl.classList.remove('active');
         if(res.error) { showCustomAlert(res.error); return; }
-        
-        // 1. 인쇄 영역(printSection) 보이기 및 스타일 초기화
-        printZone.style.cssText = "display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#f3f4f6; z-index:9999; overflow-y:auto;";
         
         // 2. 상단 컨트롤 바 (공유 모드일 때는 버튼 숨김, 관리자일 때는 카톡 버튼 추가)
         let controlsHTML = '';
@@ -1275,6 +1249,19 @@ if(loadEl) {
               <div class="print-controls no-print" style="height: 60px;"></div>
             `;
         }
+        drawWeeklyReport(res, controlsHTML);
+
+    }).withFailureHandler(err => {
+        if(loadEl) loadEl.classList.remove('active');
+        showCustomAlert('리포트 생성 실패: ' + err);
+    }).getWeeklyReportData(assignmentId);
+}
+
+// 받은 자료(res)로 리포트 한 장을 화면(printSection)에 그립니다. 그래프까지 그려지면 끝나는 Promise를 돌려줍니다.
+// 한 명씩 열 때(openWeeklyReport)와 여러 명 이미지 저장(saveWeeklyReportImages)이 함께 씁니다.
+function drawWeeklyReport(res, controlsHTML) {
+        const printZone = document.getElementById('printSection');
+        printZone.style.cssText = "display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#f3f4f6; z-index:9999; overflow-y:auto;";
 
 // [추가] 과제 제목에서 'N월 N주차' 정보만 추출
         const weekMatch = String(res.meta.title).match(/\d+월\s*\d+주차/);
@@ -1360,9 +1347,7 @@ if(loadEl) {
             ${typeLabels.some(prevOf) ? `<span><i class="rp-was-key"></i>지난 평가 ${dayLv(prev.date, prev.level)}</span>` : ''}
             <span>숫자 = 맞은 개수/문항 수</span></div>`;
 
-        // 이번 주 한눈에 보기: 결과에 맞는 문장을 조립합니다.
-        const facts = reportFacts(typeLabels, typeStats, prevTypes);
-        const summaryHtml = `<div class="rp-say">${reportSentenceHtml(reportSentences(facts, assignmentId), facts)}</div>`;
+        const summaryHtml = reportGlanceHtml(reportFacts(typeLabels, typeStats, prevTypes));
 
         // 문항별 결과: 좌우 두 칸으로 나눠 한 장에 들어가게 합니다.
         const qRow = q => `<tr class="${q.isCorrect ? '' : 'rp-wrong'}">
@@ -1403,10 +1388,14 @@ if(loadEl) {
              #reportPaper .rp-legend i { display:inline-block; width:16px; height:8px; border-radius:4px; margin-right:4px; -webkit-print-color-adjust:exact; print-color-adjust:exact; }
              #reportPaper .rp-legend i.rp-was-key { height:6px; background:#9ca3af; }
              #reportPaper .rp-box { border:1px solid #e5e7eb; border-radius:10px; padding:12px 14px; box-sizing:border-box; }
-             #reportPaper .rp-say { font-size:13px; line-height:1.75; color:#111827; word-break:keep-all; }
-             #reportPaper .rp-say p { margin:0 0 8px; }
-             #reportPaper .rp-say .rp-good { color:#047857; }
-             #reportPaper .rp-say .rp-fix { color:#b91c1c; }
+             #reportPaper .rp-gl { display:flex; gap:8px; padding:8px 0; border-bottom:1px solid #eef2f6; font-size:13px; line-height:1.5; word-break:keep-all; }
+             #reportPaper .rp-gl-k { width:104px; flex-shrink:0; font-weight:800; white-space:nowrap; }
+             #reportPaper .rp-gl-k i { display:inline-block; width:16px; font-style:normal; }
+             #reportPaper .rp-gl-v { flex:1; min-width:0; font-weight:600; color:#111827; }
+             #reportPaper .rp-gl-up .rp-gl-k { color:#047857; }
+             #reportPaper .rp-gl-down .rp-gl-k { color:#92400e; }
+             #reportPaper .rp-gl-weak .rp-gl-k { color:#b91c1c; }
+             #reportPaper .rp-gl-note { font-size:11.5px; line-height:1.5; color:#4b5563; margin-top:10px; word-break:keep-all; }
              #reportPaper .rp-qtable { width:100%; border-collapse:collapse; font-size:12px; text-align:center; }
              #reportPaper .rp-qtable thead tr { background:#f1f5f9; border-top:2px solid #003755; border-bottom:1px solid #003755; height:26px; }
              #reportPaper .rp-qtable tbody tr { border-bottom:1px solid #eee; height:22px; }
@@ -1487,7 +1476,7 @@ if(loadEl) {
         if(chartRadarInst) { chartRadarInst.destroy(); chartRadarInst = null; }
         if(chartLineInst) chartLineInst.destroy();
         // 차트 라이브러리는 리포트를 처음 열 때 받습니다(k2NeedLib).
-        k2NeedLib('chart').then(() => {
+        const chartReady = k2NeedLib('chart').then(() => {
         // 점마다 바로 위에 점수를 적습니다(이미지로 받아도 바로 읽히게). 이번 점수는 더 크게. 100점도 잘리지 않게 위쪽 여백(layout.padding)을 둡니다.
         const last = res.trend.length - 1;
         const scoreText = { id: 'k2ScoreText', afterDatasetsDraw(chart) {
@@ -1524,11 +1513,7 @@ if(loadEl) {
 
         // 7. 한 장 맞춤: 유형·문항이 많아 A4(여백 제외 277mm)를 넘으면 내용 전체를 비율대로 줄입니다.
         fitReportToOnePage();
-
-    }).withFailureHandler(err => {
-        if(loadEl) loadEl.classList.remove('active');
-        showCustomAlert('리포트 생성 실패: ' + err);
-    }).getWeeklyReportData(assignmentId);
+        return chartReady;
 }
 
 
@@ -1576,6 +1561,87 @@ function shareKakao(assignmentId, studentName, score) {
     }).catch(() => showCustomAlert('카카오 공유 기능을 불러오지 못했습니다.'));
 }
 
+// 지금 그려진 리포트를 그림(canvas)으로. 리포트와 상관없는 화면 요소는 빼고 그려 빠르게 합니다.
+function reportCanvas() {
+    const target = document.getElementById('reportPaper');
+    return k2NeedLib('html2canvas').then(() => html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff',
+        ignoreElements: el => el.parentNode === document.body && !el.contains(target) && !/^(STYLE|LINK)$/.test(el.tagName) }));
+}
+function reportFileName(title, studentName) {
+    const m = String(title).match(/(\d+)주차/), t = new Date(), p = n => String(n).padStart(2, '0');
+    const day = String(t.getFullYear()).slice(-2) + p(t.getMonth() + 1) + p(t.getDate());
+    return `${m ? m[1] + '주차' : ''}주간평가리포트_${String(studentName).replace(/[\\/:*?"<>|]/g, ' ').trim()}(${day}).png`;
+}
+
+/* ---------- 여러 학생 리포트 이미지 한꺼번에 저장 (배부기록 → 주간평가) ----------
+ * list: [{ id: 과제ID, name: 학생 이름 }]. 한 명씩 화면에 그려 PNG로 저장합니다(학생마다 파일 하나).
+ * 자료는 앞으로 볼 2명 것까지 미리 받습니다. 실패한 학생은 끝난 뒤 그 학생들만 다시 받을 수 있습니다. */
+let WR_BATCH = null;   // { stop } 저장 중일 때만
+async function saveWeeklyReportImages(list) {
+    if (WR_BATCH || !list.length) return;
+    const job = WR_BATCH = { stop: false }, user = CURRENT_USER;
+    const wait = ms => new Promise(r => setTimeout(r, ms));
+    const bar = document.createElement('div');
+    bar.id = 'wrBatchBar';
+    bar.className = 'no-print';
+    bar.style.cssText = 'position:fixed; top:0; left:0; right:0; z-index:10001; background:#374151; color:#fff; padding:10px 15px; display:flex; justify-content:space-between; align-items:center; gap:12px; box-shadow:0 2px 10px rgba(0,0,0,.2);';
+    bar.innerHTML = '<div style="font-size:15px; font-weight:bold;" aria-live="polite"></div><button type="button" style="width:88px; margin:0; padding:6px 0; border:none; border-radius:6px; cursor:pointer; font-weight:bold; font-size:12px; background:#dc2626; color:#fff;">중지</button>';
+    const say = t => { bar.firstChild.textContent = t; };
+    bar.lastChild.onclick = () => { job.stop = true; bar.lastChild.disabled = true; bar.lastChild.textContent = '중지하는 중'; };
+    document.body.appendChild(bar);
+    const zone = document.getElementById('printSection');
+    zone.innerHTML = '';
+    zone.style.cssText = 'display:block; position:fixed; top:0; left:0; width:100%; height:100%; background:#f3f4f6; z-index:9999; overflow-y:auto;';
+
+    const got = [];   // 순번 → Promise({ res } | { err })
+    const load = i => {
+        if (i >= list.length || got[i]) return got[i];
+        return got[i] = Promise.race([gsCall('getWeeklyReportData', [list[i].id]), wait(120000).then(() => { throw new Error('응답이 너무 늦음'); })])
+            .then(res => (res && res.success ? { res } : { err: (res && res.error) || '자료 없음' }), e => ({ err: String(e && e.message || e) }));
+    };
+    const failed = [], used = new Set();
+    let saved = 0, fatal = '';
+    try {
+        say('리포트 이미지 저장 준비 중...');
+        await Promise.all([k2NeedLib('chart'), k2NeedLib('html2canvas')]);
+        for (let i = 0; i < list.length && !job.stop; i++) {
+            say(`리포트 이미지 저장 중 ${i + 1}/${list.length} · ${list[i].name}`);
+            load(i); load(i + 1); load(i + 2);
+            const r = await load(i);
+            if (CURRENT_USER !== user) { fatal = 'logout'; break; }
+            if (job.stop) break;
+            if (r.err) { failed.push(Object.assign({ why: r.err }, list[i])); continue; }
+            try {
+                await drawWeeklyReport(r.res, '<div style="height:60px;"></div>');
+                if (!chartLineInst || chartLineInst.canvas !== document.getElementById('chartLine')) throw new Error('그래프를 그리지 못함');
+                if (document.fonts && document.fonts.ready) await Promise.race([document.fonts.ready, wait(3000)]);
+                await wait(60);
+                const canvas = await reportCanvas();
+                const blob = await new Promise(ok => canvas.toBlob(ok, 'image/png'));
+                if (!blob) throw new Error('이미지를 만들지 못함');
+                let name = reportFileName(r.res.meta.title, r.res.meta.name);
+                for (let k = 2; used.has(name); k++) name = reportFileName(r.res.meta.title, r.res.meta.name + '_' + k);   // 이름이 같은 학생
+                used.add(name);
+                const a = document.createElement('a'), url = URL.createObjectURL(blob);
+                a.download = name; a.href = url; a.click();
+                setTimeout(() => URL.revokeObjectURL(url), 60000);
+                saved++;
+                await wait(350);   // 너무 빨리 이어서 받으면 브라우저가 파일을 빠뜨립니다
+            } catch (e) { failed.push(Object.assign({ why: String(e && e.message || e) }, list[i])); }
+        }
+    } catch (e) { fatal = '필요한 파일을 불러오지 못했습니다. 인터넷 연결을 확인하고 다시 눌러 주십시오.'; }
+    WR_BATCH = null;
+    bar.remove();
+    closePrintPreview();
+    if (fatal === 'logout') return;
+    if (fatal) { showCustomAlert(fatal); return; }
+    const done = `리포트 이미지 <b>${saved}개</b>를 저장했습니다.` + (saved > 1 ? '<br><span style="font-size:13px; color:#64748b;">다운로드 폴더에 파일이 모자라면 주소창 오른쪽에서 "여러 파일 다운로드"를 허용한 뒤 다시 저장해 주십시오.</span>' : '');
+    if (failed.length) {
+        showCustomConfirm(`${done}<br><br><b>${failed.length}명은 실패했습니다.</b> 이 학생들만 다시 저장할까요?<br><span style="font-size:13px;">` +
+            failed.map(x => `${escapeHTML(x.name)} (${escapeHTML(x.why)})`).join('<br>') + '</span>', () => saveWeeklyReportImages(failed.map(x => ({ id: x.id, name: x.name }))));
+    } else showCustomAlert((job.stop && saved < list.length ? '중지했습니다. ' : '') + done);
+}
+
 function downloadReportImage(title, studentName, btnEl) {
     const target = document.getElementById('reportPaper');
     if (!target) return;
@@ -1586,18 +1652,9 @@ function downloadReportImage(title, studentName, btnEl) {
     btn.innerHTML = '⏳ 처리 중...';
     btn.disabled = true;
 
-    const weekMatch = String(title).match(/(\d+)주차/);
-    const weekStr = weekMatch ? weekMatch[1] + '주차' : '';
+    const fileName = reportFileName(title, studentName);
 
-    const today = new Date();
-    const yy = String(today.getFullYear()).slice(-2);
-    const mm = String(today.getMonth() + 1).padStart(2, '0');
-    const dd = String(today.getDate()).padStart(2, '0');
-    const dateStr = yy + mm + dd;
-
-    const fileName = `${weekStr}주간평가리포트_${studentName}(${dateStr}).png`;
-
-    k2NeedLib('html2canvas').then(() => html2canvas(target, { scale: 2, useCORS: true, backgroundColor: '#ffffff' })).then(canvas => {
+    reportCanvas().then(canvas => {
         const link = document.createElement('a');
         link.download = fileName;
         link.href = canvas.toDataURL('image/png');
