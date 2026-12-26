@@ -1334,12 +1334,14 @@ if(loadEl) {
         const pct = s => (s && s.total ? Math.round(s.correct / s.total * 100) : null);
         const barColor = v => v >= 80 ? '#10b981' : v >= 50 ? '#f59e0b' : '#ef4444';
 
-        let prevScoreHtml = '';
+        // 이번 주 성취도: 지난 점수 → 이번 점수 → 변화 세 칸. 첫 평가면 이번 점수만.
+        const nowDay = String(res.meta.date || '').slice(5).replace('-', '/');
+        const scoreCell = (k, v, cls) => `<div class="rp-cell ${cls || ''}"><div class="rp-cell-k">${k}</div><div class="rp-cell-v">${v}</div></div>`;
+        let scoreCells = scoreCell(`이번 ${escapeHTML(nowDay)}`, `${res.meta.score}점`, 'rp-cell-now');
         if (prev) {
             const d = res.meta.score - prev.score;
-            const col = d > 0 ? '#059669' : d < 0 ? '#dc2626' : '#6b7280';
-            const arrow = d > 0 ? '▲' : d < 0 ? '▼' : '-';
-            prevScoreHtml = `<div class="rp-prev">지난 평가(${escapeHTML(prev.date)}) ${prev.score}점 <strong style="color:${col};">${arrow}${d ? Math.abs(d) : ''}</strong></div>`;
+            scoreCells = scoreCell(`지난 ${escapeHTML(prev.date)}`, `${prev.score}점`) + scoreCells +
+                scoreCell('변화', d > 0 ? `▲ ${d}점` : d < 0 ? `▼ ${-d}점` : '같음', d > 0 ? 'rp-cell-up' : d < 0 ? 'rp-cell-down' : '');
         }
 
         const prevTypes = (prev && prev.typeStats) || {};
@@ -1353,7 +1355,6 @@ if(loadEl) {
             </div>`;
         }).join('');
         const dayLv = (d, lv) => `${escapeHTML(d)}${lv ? ` Lv.${lv}` : ''}`;
-        const nowDay = String(res.meta.date || '').slice(5).replace('-', '/');
         const typeLegendHtml = `<div class="rp-legend">
             <span><i style="background:#10b981;"></i><i style="background:#f59e0b;"></i><i style="background:#ef4444;"></i>이번 평가 ${dayLv(nowDay, levelVal)}</span>
             ${typeLabels.some(prevOf) ? `<span><i class="rp-was-key"></i>지난 평가 ${dayLv(prev.date, prev.level)}</span>` : ''}
@@ -1377,7 +1378,14 @@ if(loadEl) {
              #reportPaper .rp-sec { font-size:15px; font-weight:800; color:#003755; margin:0 0 8px; display:flex; align-items:baseline; gap:8px; }
              #reportPaper .rp-sec:before { content:''; display:inline-block; width:4px; height:14px; background:#003755; border-radius:2px; transform:translateY(2px); }
              #reportPaper .rp-score { background:#f1f5f9; border-radius:10px; padding:12px 20px; display:flex; justify-content:space-between; align-items:center; margin-bottom:18px; }
-             #reportPaper .rp-prev { font-size:13px; color:#4b5563; white-space:nowrap; }
+             #reportPaper .rp-cells { display:flex; gap:8px; }
+             #reportPaper .rp-cell { background:#fff; border:1px solid #dbe3ec; border-radius:8px; padding:6px 10px; min-width:98px; box-sizing:border-box; text-align:center; white-space:nowrap; }
+             #reportPaper .rp-cell-k { font-size:12px; color:#4b5563; }
+             #reportPaper .rp-cell-v { font-size:20px; line-height:32px; font-weight:700; color:#4b5563; }
+             #reportPaper .rp-cell-now { border:2px solid #0a7bb0; padding:5px 9px; }
+             #reportPaper .rp-cell-now .rp-cell-v { font-size:27px; font-weight:900; color:#0a7bb0; }
+             #reportPaper .rp-cell-up .rp-cell-v { color:#047857; }
+             #reportPaper .rp-cell-down .rp-cell-v { color:#b91c1c; }
              #reportPaper .rp-types { display:grid; grid-template-columns:1fr 1fr; gap:6px 28px; }
              #reportPaper .rp-type-row { display:flex; align-items:center; gap:8px; font-size:12.5px; min-height:30px; }
              #reportPaper .rp-lines { flex:1; min-width:0; }
@@ -1435,12 +1443,11 @@ if(loadEl) {
               ${levelUIHtml || '<div style="height:18px;"></div>'}
 
               <div class="rp-score">
-                  <div style="font-size:17px; font-weight:800; color:#003755;">이번 주 성취도</div>
-                  <div style="display:flex; align-items:baseline; gap:16px;">
-                      <div style="font-size:14px; color:#4b5563;">맞은 개수 <strong style="color:#111827;">${res.meta.correctCount}</strong> / ${res.meta.totalCount}</div>
-                      <div style="font-size:30px; font-weight:900; color:#0a7bb0;">${res.meta.score}<span style="font-size:16px;">점</span></div>
-                      ${prevScoreHtml}
+                  <div>
+                      <div style="font-size:17px; font-weight:800; color:#003755;">이번 주 성취도</div>
+                      <div style="font-size:13px; color:#4b5563; margin-top:3px;">${res.meta.totalCount}문항 중 <strong style="color:#111827;">${res.meta.correctCount}문항</strong> 정답</div>
                   </div>
+                  <div class="rp-cells">${scoreCells}</div>
               </div>
 
               <div style="margin-bottom:18px;">
