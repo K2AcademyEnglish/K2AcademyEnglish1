@@ -69,11 +69,46 @@
   function open() {
     if (!me() || me().role === 'manager') return;
     ensureOverlay().classList.add('active');
+    checkOwner();
     if (S.view === 'game' && S.game && !S.done) { render(); return; }   // 풀던 판으로 돌아옴
-    S.view = 'loading'; render();
-    call('getWordQuizStatus', [me().id]).then(st => {
-      S.status = st; S.view = 'start'; render();
-    }).catch(e => { S.err = e.message; S.view = 'error'; render(); });
+    if (S.view === 'result' && (S.busy || (S.result && S.result.error))) { render(); return; }   // 저장 중이거나 저장에 실패한 결과
+    if (S.busy) { S.view = 'start'; render(); return; }                 // 단어를 고르는 중에 닫았다가 다시 연 경우
+    // 전에 받아 둔 상태가 있으면 바로 보여 주고, 새 상태는 뒤에서 받아 바꿔 넣습니다.
+    S.view = S.status ? 'start' : 'loading'; render();
+    const p = pre && Date.now() - pre.at < 30000 ? pre : loadStatus();
+    p.req.then(() => {
+      if (pre !== p || (S.view !== 'loading' && S.view !== 'start')) return;
+      S.view = 'start'; render();
+    }).catch(e => {
+      if (pre === p) pre = null;
+      if (S.view !== 'loading') return;
+      S.err = e.message; S.view = 'error'; render();
+    });
+  }
+
+  /* ---------- 미리 받기 (서버는 한 번 부를 때마다 2초쯤 걸림) ----------
+   * [⭐ 포인트 쓰기] 창이 열릴 때 prefetch()로 퀴즈 상태를 미리 받아 둡니다. */
+  let pre = null;       // 마지막으로 부른 상태 요청 { at, req }. 판을 시작하거나 끝내면 버립니다(횟수·포인트가 바뀌므로)
+  let owner = '';
+  function checkOwner() {   // 다른 학생으로 로그인했으면 앞 학생 것을 지움
+    if (owner === me().id) return;
+    owner = me().id; pre = null;
+    Object.assign(S, { view: 'loading', status: null, game: null, rows: [], cur: '', keys: {}, done: false, busy: false, result: null });
+  }
+  function loadStatus() {
+    const p = { at: Date.now() };
+    p.req = call('getWordQuizStatus', [me().id]).then(st => { if (pre === p) S.status = st; });
+    pre = p;
+    return p;
+  }
+  function prefetch() {
+    if (!me() || me().role === 'manager') return;
+    checkOwner();
+    if (S.busy || (S.game && !S.done)) return;
+    const p = loadStatus();
+    p.req.catch(() => { if (pre === p) pre = null; });
+    // 서버가 단어장을 10분 동안 기억해 두게 해서 '시작하기'가 단어장 시트를 다시 읽지 않게 함
+    call('getVocabulary', [{ id: me().id, name: me().name }]).catch(() => {});
   }
 
   /* ---------- 진행 ---------- */
@@ -81,25 +116,41 @@
     const st = S.status;
     if (!st || S.busy) return;
     ask(`<b>${st.cost}pt</b>를 내고 단어 퀴즈를 시작할까요?`, () => {
-      S.busy = true; render();
+      const who = owner;
+      S.busy = true; pre = null; render();
       call('startWordQuiz', [me().id]).then(res => {
+        if (who !== owner) return;
         S.busy = false;
         st.points = res.points; st.left = res.left;
         S.game = res.game; S.rows = []; S.cur = ''; S.keys = {}; S.done = false; S.result = null;
         S.view = 'game'; render();
         refreshHome();
-      }).catch(e => { S.busy = false; toast(e.message, 'error'); render(); });
+      }).catch(e => { if (who !== owner) return; S.busy = false; toast(e.message, 'error'); render(); });
     });
+  }
+
+  // 자리까지 맞은 글자는 다음 줄에 미리 채워 두고, 학생은 남은 칸만 씁니다. (S.cur = 남은 칸에 쓴 글자만)
+  function keptLetters() {
+    const kept = Array(S.game.len).fill('');
+    S.rows.forEach(r => r.res.forEach((v, i) => { if (v === 'hit') kept[i] = r.g[i]; }));
+    return kept;
+  }
+  const openSlots = () => keptLetters().map((ch, i) => ch ? -1 : i).filter(i => i >= 0);
+  // 지금 줄에 보일 글자들 (빈 칸은 '')
+  function curLetters() {
+    const out = keptLetters();
+    openSlots().forEach((slot, i) => { out[slot] = S.cur[i] || ''; });
+    return out;
   }
 
   function press(k) {
     if (S.view !== 'game' || S.done || !S.game) return;
-    const n = S.game.len;
     if (k === 'Backspace') { S.cur = S.cur.slice(0, -1); paintCur(); return; }
     if (k === 'Enter') { submit(); return; }
-    if (/^[a-z]$/.test(k) && S.cur.length < n) {
+    const open = openSlots();
+    if (/^[a-z]$/.test(k) && S.cur.length < open.length) {
       S.cur += k; paintCur();
-      const t = rowEl(S.rows.length).children[S.cur.length - 1];
+      const t = rowEl(S.rows.length).children[open[S.cur.length - 1]];
       t.classList.remove('pop'); void t.offsetWidth; t.classList.add('pop');
     }
   }
@@ -107,16 +158,22 @@
   function paintCur() {
     const row = rowEl(S.rows.length);
     if (!row) return;
-    [...row.children].forEach((t, i) => { t.textContent = S.cur[i] || ''; t.classList.toggle('filled', !!S.cur[i]); });
+    const kept = keptLetters(), now = curLetters();
+    [...row.children].forEach((t, i) => {
+      t.textContent = now[i];
+      t.classList.toggle('keep', !!kept[i]);
+      t.classList.toggle('filled', !kept[i] && !!now[i]);
+    });
   }
   function submit() {
     const word = S.game.word, row = rowEl(S.rows.length);
-    if (S.cur.length < word.length) {
-      toast(word.length + '글자를 모두 써 주세요');
+    const g = curLetters().join('');
+    if (g.length < word.length) {
+      toast('빈칸을 모두 채워 주세요');
       row.classList.remove('shake'); void row.offsetWidth; row.classList.add('shake');
       return;
     }
-    const g = S.cur, res = judge(g, word);
+    const res = judge(g, word);
     S.rows.push({ g: g, res: res });
     S.cur = '';
     [...row.children].forEach((t, i) => setTimeout(() => t.classList.add(res[i]), i * 90));
@@ -129,6 +186,7 @@
     } else {
       const tr = box().querySelector('.wq-try');
       if (tr) tr.textContent = (S.rows.length + 1) + ' / 6번째';
+      setTimeout(() => { if (S.view === 'game' && S.game && !S.done) paintCur(); }, word.length * 90);   // 색칠이 끝나면 다음 줄에 맞은 글자 채우기
     }
   }
   function paintKeys() {
@@ -139,22 +197,32 @@
     });
   }
 
+  // 저장을 기다리지 않고 먼저 보여 줄 결과. 서버 답이 오면 그 값(주간 한도로 줄어든 보상 등)으로 바꿉니다.
+  function guessResult() {
+    const n = S.rows.length, win = n > 0 && S.rows[n - 1].g === S.game.word;
+    return { saving: true, win: win, tries: n, reward: win && S.status ? Number(S.status.reward[n - 1]) || 0 : 0,
+             word: S.game.word, meaning: S.game.meaning };
+  }
+
   // 서버에 결과 보내기. quiet = 창을 닫으면서 보내는 경우(결과 화면 없음)
   function finish(quiet) {
     if (!S.game) return;
     S.done = true;
-    const game = S.game, guesses = S.rows.map(r => r.g);
-    if (!quiet) { S.view = 'result'; S.result = null; S.busy = true; render(); }
+    const game = S.game, guesses = S.rows.map(r => r.g), who = owner;
+    pre = null;
+    if (quiet) { S.game = null; S.view = 'start'; }
+    else { S.view = 'result'; S.result = guessResult(); S.busy = true; render(); }
     call('finishWordQuiz', [me().id, game.id, guesses]).then(res => {
+      if (who !== owner) return;
+      if (quiet) { forgetVocabLogs(); refreshHome(); return; }   // 다시 열면 상태를 새로 받음
       S.busy = false;
       if (S.status) { S.status.points = res.points; S.status.left = res.left; }
-      if (quiet) { S.game = null; S.view = 'start'; return; }
       S.result = res; render();
       forgetVocabLogs();
       refreshHome();
     }).catch(e => {
+      if (quiet || who !== owner) return;   // 다음 판을 시작하면 서버가 '중단'으로 정리
       S.busy = false;
-      if (quiet) { S.view = 'start'; S.game = null; return; }   // 다음 판을 시작하면 서버가 '중단'으로 정리
       S.result = { error: e.message }; render();
     });
   }
@@ -201,7 +269,7 @@
     if (!st.left) btn = `<button class="wq-btn primary" disabled>오늘 ${st.daily}판을 다 했어요 · 내일 또 만나요</button>`;
     else if (!enough) btn = `<button class="wq-btn primary" disabled>포인트가 부족해요 (${st.cost}pt 필요)</button>`;
     else btn = `<button class="wq-btn primary" data-wq="start" ${S.busy ? 'disabled' : ''}>${S.busy ? '단어 고르는 중…' : st.cost + 'pt로 시작하기'}</button>`;
-    return `<p class="wq-lead">뜻을 보고 영어 철자를 맞혀 보세요. 기회는 6번!<br><small>문제는 내 단어장에서 나와요</small></p>
+    return `<p class="wq-lead">뜻을 보고 영어 철자를 맞혀 보세요. 기회는 6번!<br><small>문제는 내 단어장에서 나와요 · 자리까지 맞은 글자는 다음 줄에 자동으로 채워져요</small></p>
       <div class="wq-left"><span class="wq-pips">${pips}</span> 오늘 남은 판 <b>${st.left}</b>/${st.daily} · 한 판 ${st.cost}pt</div>
       <table class="wq-reward"><tr><th>맞힌 횟수</th><th>받는 포인트</th><th>손익</th></tr>${rows}</table>
       <div class="wq-foot col">${btn}</div>`;
@@ -211,13 +279,14 @@
     const g = S.game, n = g.len;
     const w = Math.min(window.innerWidth || 400, 520);
     const t = Math.max(26, Math.min(50, Math.floor((w - 60) / n) - 6));
+    const kept = keptLetters(), now = curLetters();
     let board = '';
     for (let r = 0; r < 6; r++) {
       const done = S.rows[r];
       let cells = '';
       for (let c = 0; c < n; c++) {
-        const ch = done ? done.g[c] : (r === S.rows.length ? (S.cur[c] || '') : '');
-        cells += `<div class="wq-tile ${done ? done.res[c] : (ch ? 'filled' : '')}">${esc(ch)}</div>`;
+        const ch = done ? done.g[c] : (r === S.rows.length ? now[c] : '');
+        cells += `<div class="wq-tile ${done ? done.res[c] : (ch ? (kept[c] ? 'keep' : 'filled') : '')}">${esc(ch)}</div>`;
       }
       board += `<div class="wq-row" style="grid-template-columns:repeat(${n},var(--t))">${cells}</div>`;
     }
@@ -236,7 +305,6 @@
 
   function resultHtml() {
     const r = S.result, st = S.status;
-    if (!r) return '<div class="wq-msg">결과를 저장하는 중…</div>';
     if (r.error) {
       return `<div class="wq-msg">😢 결과를 저장하지 못했어요.<br><small>${esc(r.error)}</small></div>
         <div class="wq-foot"><button class="wq-btn primary" data-wq="retry">다시 보내기</button></div>`;
@@ -245,7 +313,8 @@
     const title = r.win ? (r.tries === 1 ? '한 번에 맞혔어요!' : r.tries + '번 만에 맞혔어요!') : '아쉬워요, 정답은 이거예요';
     const enough = st && (st.points.balance - st.points.pending) >= st.cost;
     let again = '';
-    if (st && st.left && enough) again = `<button class="wq-btn primary" data-wq="start">한 판 더 <small>(${st.cost}pt · ${st.left}판 남음)</small></button>`;
+    if (r.saving) again = '<button class="wq-btn primary" disabled>저장하는 중…</button>';
+    else if (st && st.left && enough) again = `<button class="wq-btn primary" data-wq="start">한 판 더 <small>(${st.cost}pt · ${st.left}판 남음)</small></button>`;
     else if (st && !st.left) again = `<button class="wq-btn primary" disabled>오늘 ${st.daily}판을 다 했어요</button>`;
     else if (st) again = `<button class="wq-btn primary" disabled>포인트가 부족해요</button>`;
     return `<div class="wq-badge">${r.win ? (r.tries <= 2 ? '🏆' : '🎉') : '📘'}</div>
@@ -314,6 +383,7 @@
       @keyframes wqShake { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
       ${B} .wq-tile { width: var(--t); height: var(--t); border: 2px solid #d6e2ea; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: calc(var(--t) * .5); font-weight: 800; background: #fff; color: #003755; transition: background .2s, border-color .2s; box-sizing: border-box; }
       ${B} .wq-tile.filled { border-color: #7aa6c2; }
+      ${B} .wq-tile.keep { background: #e3f1f8; border-color: #005c82; color: #005c82; }
       ${B} .wq-tile.hit { background: #005c82; border-color: #005c82; color: #fff; }
       ${B} .wq-tile.near { background: #e7b119; border-color: #e7b119; color: #003755; }
       ${B} .wq-tile.miss { background: #e2e8f0; border-color: #e2e8f0; color: #64748b; }
@@ -341,5 +411,5 @@
     document.head.appendChild(css);
   }
 
-  window.K2WordQuiz = { open: open, close: tryClose, _judge: judge };
+  window.K2WordQuiz = { open: open, close: tryClose, prefetch: prefetch, _judge: judge };
 })();
