@@ -2021,6 +2021,11 @@ function _checkWordSelection() {
   const node = sel.anchorNode;
   const el = node && (node.nodeType === 1 ? node : node.parentElement);
   if (!el || !el.closest('#quizPage, #omrPaper, #ocrText') || el.closest('input, textarea, button, .omr-options-wrap, .op-opt, .op-font-bar')) return;
+  // 주간평가를 푸는 동안(처음 제출하기 전)에는 뜻이 힌트가 되므로 띄우지 않습니다. (student-quiz.js wkWordLock)
+  if (typeof WK_WORD_LOCK !== 'undefined' && WK_WORD_LOCK && el.closest('#quizPage, #omrPaper')) {
+    if (Date.now() - _wkLockToastAt > 20000) { _wkLockToastAt = Date.now(); showToast('주간평가는 제출한 뒤에 단어 뜻을 볼 수 있어요.', 'info'); }
+    return;
+  }
   // 이미 같은 선택으로 카드가 떠 있으면 그대로 둡니다(새로 채우면 고른 뜻·입력이 지워짐).
   const range = sel.getRangeAt(0);
   const sig = text + '|' + range.startOffset + '|' + range.endOffset;
@@ -2029,7 +2034,7 @@ function _checkWordSelection() {
   showWordPopover(text, range);
 }
 
-let _wordPopSig = '', _wordPopNode = null;
+let _wordPopSig = '', _wordPopNode = null, _wkLockToastAt = 0;
 function initPassageWordPicker() {
   const schedule = (delay) => { clearTimeout(_wordPickTimer); _wordPickTimer = setTimeout(_checkWordSelection, delay); };
   const inPop = e => !!(e && e.target && e.target.closest && e.target.closest('#wordPopover'));

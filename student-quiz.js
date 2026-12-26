@@ -72,6 +72,7 @@ function renderQuestions(qs){
   const quizPage = document.getElementById('quizPage');
   quizPage.removeAttribute('data-assign-id');
   quizPage.classList.remove('wk-omr');
+  wkWordLock(false);
   quizPage.innerHTML = '';
 
   // 지문 세트(groupHash)별로 묶기
@@ -1870,6 +1871,16 @@ function omrRetryMsg(wrong, blank) {
   return `${parts.join('와 ')}만 다시 풀면 돼요. 맞은 문제는 잠겨 있어요.`;
 }
 
+/* 주간평가는 시험이라, 처음 제출하기 전에는 지문 단어 카드(추천 뜻)와 상단 [단어](미니 단어장·사전)를 막습니다.
+ * 한 번 제출하면(오답 다시 풀기·결과 보기) 풀립니다. 단어 카드 쪽 확인은 vocab.js의 _checkWordSelection. */
+let WK_WORD_LOCK = false;
+function wkWordLock(on) {
+  WK_WORD_LOCK = !!on;
+  if (!WK_WORD_LOCK) return;
+  if (typeof hideWordPopover === 'function') hideWordPopover();
+  if (typeof isVocabDrawerOpen === 'function' && isVocabDrawerOpen()) closeVocabDrawer();
+}
+
 function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
   (qs || []).forEach(_applyFullDetail);          // 이미 받아 둔 본문이 있으면 바로 채움
   setTimeout(() => prefetchOMRDetails(qs), 1200); // 나머지 본문은 뒤에서 한 번에
@@ -2195,9 +2206,10 @@ function renderOMRSheet(qs, history, isReviewMode, assignmentId) {
   // 8. 번호 리스트 + 하단 답안 패널 (카드·입력칸은 그대로 두고 그 위에 얹습니다)
   if (window.OMRL) OMRL.init(omrContainer, { review: !!isReviewMode, retry: !!isRetry });
 
-  // OMR 화면(과제 풀이) 진입 시 상단 단어장 버튼 노출
+  // OMR 화면(과제 풀이) 진입 시 상단 단어장 버튼 노출 (주간평가는 처음 제출한 뒤부터)
+  wkWordLock(isWeeklyOMR && !isReviewMode && !isRetry);
   const btnVocab = document.getElementById('btnOpenVocab');
-  if (btnVocab) btnVocab.style.display = 'inline-flex';
+  if (btnVocab) btnVocab.style.display = WK_WORD_LOCK ? 'none' : 'inline-flex';
 }
 
 /* [보조 함수] 하단 버튼 바 관리 */
@@ -2257,6 +2269,12 @@ function updateOMRFooterButtons(isReviewMode, isRetry, wrongCount, assignmentId,
 // [수정] 제출 안 한 문제와 고쳐서 맞은 문제를 제외하고 '계속 틀린 문제'로만 이동 (다 맞으면 최상단 이동)
 function enterInstantRetryMode(assignmentId, qs) {
     CURRENT_ASSIGNMENT_ID = assignmentId;
+    // 주간평가를 처음 제출함 → 단어 카드·단어장을 다시 쓸 수 있게 (답을 하나도 안 쓰고 누른 제출은 빼고)
+    if (WK_WORD_LOCK && document.querySelector('.question-card[data-graded="1"], .question-card[data-already-correct="true"]')) {
+        wkWordLock(false);
+        const bv = document.getElementById('btnOpenVocab');
+        if (bv) bv.style.display = 'inline-flex';
+    }
     
     // 1. 헤더 변경 (OMR 모드인 경우)
     const header = document.querySelector('.omr-header');
