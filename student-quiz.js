@@ -1288,18 +1288,18 @@ function schedulePrefetchFirstActive(list) {
   }, 700);
 }
 // [Firestore 2단계] 문항 본문: 학생이면 Firestore 복사본에서 먼저 읽고, 없는 것만 서버에서 받습니다.
-// 복사본이 없거나 오래됐으면 서버에 '그 시트 복사본을 새로 써 달라'(3번째 인자 true)고 함께 알립니다.
+// 복사본이 없거나 오래됐으면 본문을 받은 뒤에 서버에 '그 시트 복사본을 새로 써 달라'(refill)고 따로 알립니다.
 function qBodies(qids) {
   const want = (qids || []).map(String);
-  const server = (ids, fill) => gsCall('getQuestionsByQids', fill ? [ids, false, true] : [ids]);
+  const server = ids => gsCall('getQuestionsByQids', [ids]);
   const fs = _omrFs();
   if (!want.length) return Promise.resolve([]);
   if (!fs || !fs.questions) return server(want);
   return fs.questions(want).catch(() => ({ got: new Map(), fill: false })).then(r => {
     const miss = want.filter(id => !r.got.has(id));
     if (!miss.length) return want.map(id => r.got.get(id));
-    return server(miss, r.fill).then(rows => {
-      if (r.fill && fs.forgetSheets) fs.forgetSheets(miss);
+    return server(miss).then(rows => {
+      if (r.fill && fs.refill) fs.refill(miss);
       const m = new Map(r.got);
       (rows || []).forEach(q => { if (q && q.qid) m.set(String(q.qid), q); });
       return want.map(id => m.get(id)).filter(Boolean);

@@ -103,6 +103,7 @@
    * 한 번에(batchGet) 필요한 시트 문서와 qb/_ver를 읽습니다. 읽은 시트는 10분 동안 이 화면에 기억(읽기 횟수 줄이기).
    * 복사본이 없거나, 버전이 다르거나, 쓴 지 6시간이 넘으면 '채워 달라'(fill)고 알려 줍니다 → 서버가 새로 써 둠. */
   const QB_MEM = new Map();          // 시트 이름 → { at, v, t, big, cols }
+  const REFILL_AT = new Map();       // 시트 이름 → 복사본을 새로 써 달라고 알린 시각
   const QB_MEM_MS = 10 * 60e3, QB_MAX_AGE = 6 * 3600e3;
   // 선생님은 문제은행에서 고친 문항을 바로 다시 보는 일이 많아 15초만 기억합니다(연속으로 누를 때만 묶임). 학생은 10분.
   const memMs = () => { const u = cur(); return u && u.role === 'manager' ? 15e3 : QB_MEM_MS; };
@@ -168,6 +169,15 @@
         else fill = true;
       });
       return { got, fill };
+    },
+    /* 없거나 오래된 시트 복사본을 새로 써 달라고 서버에 따로 알립니다. 화면은 기다리지 않습니다(문항 본문을 받은 뒤에 부름).
+     * 같은 시트는 1분 안에 다시 부르지 않습니다. 실패해도 조용히(다음에 다시 알림). */
+    refill(qids) {
+      const now = Date.now();
+      const ids = [...new Set((qids || []).map(String))].filter(id => { const s = sheetOf(id); return s && now - (REFILL_AT.get(s.n) || 0) > 60e3; });
+      if (!ids.length || typeof gsCall !== 'function') return;
+      ids.forEach(id => REFILL_AT.set(sheetOf(id).n, now));
+      gsCall('fillQuestionCopies', [ids]).then(() => window.K2FS.forgetSheets(ids)).catch(() => {});
     },
     // 서버가 시트 복사본을 새로 썼을 것이므로 기억한 것을 버립니다(다음에 다시 읽음).
     forgetSheets(qids) { (qids || []).forEach(id => { const s = sheetOf(id); if (s) QB_MEM.delete(s.n); }); },

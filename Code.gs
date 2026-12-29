@@ -44,7 +44,7 @@ const PUBLIC_API_ = new Set([
   'getVocabulary', 'addWordToFormAndSheet', 'editWord', 'deleteWord', 'setWordMemorized', 'setWordsMemorized',
   'getTypoCorrections', 'getWordTranslation', 'suggestEnglishWords', 'getDailyLogs', 'getConfusingWordsFromSheet', 'getVocabOverview', 'logVocabTest',
   // 문제 풀이 / 오답 / 과제(학생)
-  'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'logAttempt',
+  'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'fillQuestionCopies', 'logAttempt',
   'getWrongStats', 'getWrongNote', 'getAllMyAssignments', 'loadRetryData', 'getAssignmentResult',
   // 관리자
   'getAdminQuestionInventory', 'createAssignment', 'createBulkAssignments',
@@ -115,7 +115,7 @@ const STUDENT_API_ = {
 };
 // 로그인만 되어 있으면 되는 기능 (문제·사전 조회)
 const LOGIN_API_ = new Set([
-  'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids',
+  'getSourceFiltersAndTypes', 'getQuestionsByFilter', 'getQuestionsByQids', 'fillQuestionCopies',
   'getTypoCorrections', 'getWordTranslation', 'suggestEnglishWords', 'getConfusingWordsFromSheet'
 ]);
 
@@ -600,8 +600,14 @@ function _getVocabCacheKey(user) {
   return 'VOCAB_LIST_v1_' + (user.id || user.name || 'unknown'); 
 }
 
+// 학생 단어장 시트를 고친 뒤에는 꼭 부릅니다(단어장 · 선생님 단어장조회의 단어 수 기억을 버림).
 function _invalidateVocabCache(user) {
-  CacheService.getScriptCache().remove(_getVocabCacheKey(user));
+  const cache = CacheService.getScriptCache();
+  cache.remove(_getVocabCacheKey(user));
+  const id = (user && typeof user === 'object') ? String(user.id || '').trim() : '';
+  if (!id) return;
+  try { SpreadsheetApp.flush(); } catch (e) {}   // 시트에 적힌 뒤에 버전을 바꿔야, 그 사이 읽은 옛 값이 남지 않습니다
+  try { cache.put('VCNT_VER_' + id, Utilities.getUuid(), 21600); } catch (e) {}
 }
 
 function getVocabulary(user) {
@@ -970,6 +976,8 @@ function logVocabTest(user, info) {
 
 // [선생님] 단어장조회 왼쪽 학생 목록용 요약: 학생마다 단어 수 · 외운 수 · 마지막 활동일 · 최근 7일 추가/외움 수.
 // 읽기만 합니다(시트 이름 바꾸기 등 쓰기 없음). 5분 동안 캐시합니다.
+// [속도] 단어 수·외운 수는 학생별로 6시간 기억하고, 사이트에서 그 학생 단어장이 바뀌면(_invalidateVocabCache) 그 학생만 다시 읽습니다.
+// (예전에는 볼 때마다 학생마다 시트를 네 번씩 읽어 10초가 넘었습니다. 단어장 시트를 직접 고친 내용은 최대 6시간 뒤에 반영)
 function getVocabOverview(students) {
   _guardDirect_();
   const list = (Array.isArray(students) ? students : []).filter(s => s && s.id).slice(0, 300)
@@ -980,25 +988,11 @@ function getVocabOverview(students) {
   if (hit) { try { return JSON.parse(hit); } catch (e) {} }
   const ss = SpreadsheetApp.openById(VOCAB_SHEET_ID);
   const tz = Session.getScriptTimeZone();
-  const sheets = ss.getSheets();
-  const byName = new Map(sheets.map(sh => [sh.getName(), sh]));
   const out = {};
+  const counts = _vocabCounts_(ss, list);
   list.forEach(st => {
-    const r = { words: 0, memorized: 0, last: '', add7: 0, memo7: 0, test7: 0, q7: 0, ok7: 0, streak: 0, d7: [] };
-    out[st.id] = r;
-    let sh = byName.get(st.id + '(' + st.name + ')');
-    if (!sh) {   // 이름을 바꾼 학생: "ID(" 로 시작하는 옛 시트 중 가장 긴 것
-      const pre = st.id + '(';
-      const old = sheets.filter(x => { const n = x.getName(); return n.indexOf(pre) === 0 && n.charAt(n.length - 1) === ')'; });
-      old.sort((a, b) => b.getLastRow() - a.getLastRow());
-      sh = old[0];
-    }
-    if (!sh) return;
-    const last = sh.getLastRow(), lastCol = Math.max(sh.getLastColumn(), 1);
-    if (last < 2) return;
-    r.words = last - 1;
-    const memoCol = sh.getRange(1, 1, 1, lastCol).getValues()[0].indexOf('외움') + 1;
-    if (memoCol) r.memorized = sh.getRange(2, memoCol, last - 1, 1).getValues().filter(v => v[0] === 'O').length;
+    const c = counts[st.id] || [0, 0];
+    out[st.id] = { words: c[0], memorized: c[1], last: '', add7: 0, memo7: 0, test7: 0, q7: 0, ok7: 0, streak: 0, d7: [] };
   });
   // 기록 시트는 한 번만 읽어 학생별로 모읍니다. (ID가 비어 있는 예전 기록은 이름으로 맞춤)
   const log = ss.getSheetByName(VOCAB_LOG_SHEET);
@@ -1010,7 +1004,15 @@ function getVocabOverview(students) {
       const ids = new Set(list.map(s => s.id));
       const nameToId = new Map();
       list.forEach(s => { if (s.name && !nameToId.has(s.name)) nameToId.set(s.name, s.id); });
-      const dayOf = n => Utilities.formatDate(new Date(Date.now() - n * 86400000), tz, 'yyyy-MM-dd');
+      // [속도] 날짜 글자로 바꾸기(formatDate)는 느려서, 같은 15분 안의 시각은 한 번만 바꿉니다.
+      const now = Date.now(), days = new Map();
+      const dayText = ms => {
+        const k = Math.floor(ms / 900000);
+        let v = days.get(k);
+        if (v === undefined) { v = Utilities.formatDate(new Date(ms), tz, 'yyyy-MM-dd'); days.set(k, v); }
+        return v;
+      };
+      const dayOf = n => dayText(now - n * 86400000);
       const since = dayOf(6);
       const active = {};   // 학생 ID → { 날짜: true } (추가·외움·시험 기록이 있는 날)
       const week = {};     // 학생 ID → { 날짜: {a, m, t} } (최근 7일)
@@ -1019,7 +1021,7 @@ function getVocabOverview(students) {
         const id = rid ? (ids.has(rid) ? rid : '') : (nameToId.get(String(row[ni] || '').trim()) || '');
         if (!id) return;
         const t = row[ti];
-        const d = t instanceof Date ? Utilities.formatDate(t, tz, 'yyyy-MM-dd') : String(t || '').substring(0, 10);
+        const d = t instanceof Date ? dayText(t.getTime()) : String(t || '').substring(0, 10);
         if (!d) return;
         const r = out[id];
         if (d > r.last) r.last = d;
@@ -1050,6 +1052,51 @@ function getVocabOverview(students) {
   const res = { ok: true, at: Utilities.formatDate(new Date(), tz, 'yyyy-MM-dd HH:mm'), students: out };
   try { cache.put(key, JSON.stringify(res), 300); } catch (e) {}
   return res;
+}
+
+// 학생별 [단어 수, 외운 수]. 기억한 것이 없는 학생의 시트만, 한 명에 한 번씩 읽습니다. → { 학생ID: [단어 수, 외운 수] }
+function _vocabCounts_(ss, list) {
+  const out = {}, cache = CacheService.getScriptCache();
+  const verKey = id => 'VCNT_VER_' + id, cntKey = st => 'VCNT_' + st.id;
+  // 버전은 시트를 읽기 '전'에 받습니다. 읽는 사이에 단어장이 바뀌면 기억한 것이 저절로 무효가 됩니다.
+  let got = {};
+  const made = {}, ver = {};
+  try { got = cache.getAll([].concat(...list.map(st => [verKey(st.id), cntKey(st)]))) || {}; } catch (e) { got = {}; }
+  list.forEach(st => { const k = verKey(st.id); ver[st.id] = got[k] || made[k] || (made[k] = Utilities.getUuid()); });
+  try { if (Object.keys(made).length) cache.putAll(made, 21600); } catch (e) {}
+  const need = list.filter(st => {
+    try {
+      const v = JSON.parse(got[cntKey(st)] || 'null');
+      if (v && v.v === ver[st.id] && v.n === st.name) { out[st.id] = v.c; return false; }
+    } catch (e) {}
+    return true;
+  });
+  if (!need.length) return out;
+  const sheets = ss.getSheets().map(sh => ({ sh: sh, name: sh.getName() }));
+  const byName = new Map(sheets.map(x => [x.name, x.sh]));
+  const put = {};
+  need.forEach(st => {
+    let sh = byName.get(st.id + '(' + st.name + ')');
+    if (!sh) {   // 이름을 바꾼 학생: "ID(" 로 시작하는 옛 시트 중 가장 긴 것
+      const pre = st.id + '(';
+      const old = sheets.filter(x => x.name.indexOf(pre) === 0 && x.name.charAt(x.name.length - 1) === ')').map(x => x.sh);
+      if (old.length > 1) old.sort((a, b) => b.getLastRow() - a.getLastRow());
+      sh = old[0];
+    }
+    const c = [0, 0];
+    if (sh) {
+      const data = sh.getDataRange().getValues();
+      if (data.length > 1) {
+        c[0] = data.length - 1;
+        const m = data[0].indexOf('외움');
+        if (m !== -1) for (let i = 1; i < data.length; i++) if (data[i][m] === 'O') c[1]++;
+      }
+    }
+    out[st.id] = c;
+    put[cntKey(st)] = JSON.stringify({ v: ver[st.id], n: st.name, c: c });
+  });
+  try { cache.putAll(put, 21600); } catch (e) {}
+  return out;
 }
 
 // 단어 삭제 (선생님 전용: 단어장조회 화면에서 학생의 단어를 지울 때). user = 대상 학생 {id, name}
@@ -1614,7 +1661,14 @@ function _bumpQcacheVer_() {
   _QCACHE_VER_ = v;
 }
 
-// fsFill === true (학생 화면): Firestore에 없거나 오래된 시트가 있다는 뜻 → 그 시트의 문항 복사본을 새로 써 둡니다.
+// [화면이 기다리지 않는 요청] Firestore에 없거나 오래된 시트의 문항 복사본을 새로 써 둡니다.
+// 화면(fs.js refill)이 문항 본문을 받은 '뒤에' 따로 부릅니다. (예전에는 본문을 보내기 전에 써서 그만큼 늦었습니다)
+function fillQuestionCopies(qids) {
+  _fsQbFill_(_arr(qids).map(String));
+  return { ok: true };
+}
+
+// fsFill === true: 새로고침하지 않은 예전 화면만 보냅니다(지금 화면은 fillQuestionCopies를 따로 부름).
 function getQuestionsByQids(qids, omrOnly, fsFill) {
   const want = _arr(qids).map(String);
   if (!want.length) return [];
@@ -1634,6 +1688,20 @@ function getQuestionsByQids(qids, omrOnly, fsFill) {
       if (k && hits[k]) { try { found.set(qid, JSON.parse(hits[k])); } catch (e) {} }
     });
   }
+  // [속도] 채점용('R')은 OMR용('L')·전체('F')로 이미 기억한 문항에서 꺼냅니다(학생이 방금 연 과제를 제출할 때 문제은행을 다시 열지 않음).
+  // 여기서 꺼낸 것은 'R'로 다시 기억하지 않습니다(기억 기간이 1시간보다 길어지지 않게).
+  if (cache && mode === 'R') {
+    const rest = uniq.filter(qid => !found.has(qid) && keyOf(qid));
+    if (rest.length) {
+      const alt = (qid, m) => 'QC_' + _qcacheVer_() + '_' + m + '_' + qid;
+      let hits = {};
+      try { hits = cache.getAll(rest.map(qid => alt(qid, 'L')).concat(rest.map(qid => alt(qid, 'F')))) || {}; } catch (e) { hits = {}; }
+      rest.forEach(qid => {
+        const v = hits[alt(qid, 'L')] || hits[alt(qid, 'F')];
+        if (v) { try { found.set(qid, _qResultOf_(JSON.parse(v))); } catch (e) {} }
+      });
+    }
+  }
   const missing = uniq.filter(qid => !found.has(qid));
   if (missing.length) {
     const loaded = _loadQuestionsByQids_(missing, omrOnly);
@@ -1647,6 +1715,12 @@ function getQuestionsByQids(qids, omrOnly, fsFill) {
   }
   // 호출한 쪽이 문항 객체를 고쳐도 서로 영향이 없도록 복사본을 돌려줍니다.
   return want.map(qid => found.get(qid)).filter(Boolean).map(q => JSON.parse(JSON.stringify(q)));
+}
+
+// OMR용·전체 문항 → 채점용('result')과 같은 모양 (발문·지문·보기·해설 없음)
+function _qResultOf_(q) {
+  return { qid: q.qid, extId: q.extId, source: q.source, type: q.type, grade: q.grade, year: q.year, month: q.month,
+    detail: q.detail, difficulty: q.difficulty, question: '', answer: q.answer, groupHash: q.groupHash };
 }
 
 function _loadQuestionsByQids_(qids, omrOnly) {
@@ -2160,11 +2234,15 @@ function logAttempt(payload) {
       _S(a.correctAnswer),_S(a.selected),a.isCorrect===true]);
     // 결과표 상태 확인 · DIRTY 표시 · 로그 추가를 한 잠금 안에서 처리합니다.
     // (동시에 들어온 제출이 서로의 답안을 빠뜨리지 않도록 순서를 고정)
-    let stamp='', wasReady=false;
+    let stamp='', wasReady=false, firstEver=false;
     _withLock_(() => {
       if (entry) {
         entry.values=entry.sheet.getRange(entry.rowNumber,1,1,8).getValues()[0];
         wasReady=String(entry.values[6])==='READY';
+        // [속도] 색인 줄이 막 만들어진 그대로(갱신 표식 없음 · 결과 자리 없음)면 이 과제에 답을 낸 적이 없습니다.
+        // 잠금 안에서 보므로, 다른 기기의 제출이 먼저 들어왔다면 표식이 남아 있어 아래의 로그 검색으로 갑니다.
+        firstEver=ctx.assignedYmd>=RIDX_RELIABLE_FROM && String(entry.values[6])==='DIRTY'
+          && String(entry.values[7]||'')==='' && !(Number(entry.values[4])>0);
         stamp=_markResultDirty_(entry);
       }
       if(rows.length) {
@@ -2187,11 +2265,12 @@ function logAttempt(payload) {
         answers:answers.map(a=>({qid:_S(a.qid),sel:String(a.selected)}))});
     }
     if(ctx) {
-      // [속도] 직전 결과표가 최신(READY)이면 그 위에 이번 답안만 더합니다. 전체 로그 검색은 결과표가 없을 때만.
+      // [속도] 직전 결과표가 최신(READY)이면 그 위에, 첫 제출이면 빈 기록 위에 이번 답안만 더합니다.
+      // 전체 로그 검색은 둘 다 아닐 때만(갱신 중 DIRTY, 예전 과제).
       const stored=wasReady?_storedResultRows_(ctx,entry):null;
       let history;
-      if (stored) {
-        history=_historyFromResultRows_(stored,ctx.qids);
+      if (stored || firstEver) {
+        history=stored?_historyFromResultRows_(stored,ctx.qids):_emptyHistory_(ctx.qids);
         answers.forEach(a=>{
           const qid=_S(a.qid);
           if(!Object.prototype.hasOwnProperty.call(history,qid)) return;
@@ -5774,7 +5853,7 @@ function adminDeleteStudent(auth, id, opts) {
     const vs = _stVocabSheets_(id);
     done.vocabWords = 0;
     vs.forEach(v => { done.vocabWords += Math.max(0, v.getLastRow() - 1); v.getParent().deleteSheet(v); });
-    try { CacheService.getScriptCache().remove(_getVocabCacheKey({ id: id })); } catch (e) {}
+    try { _invalidateVocabCache({ id: id }); } catch (e) {}
     try { CacheService.getScriptCache().put('VLOG_VER_' + id, Utilities.getUuid(), 21600); } catch (e) {}   // getDailyLogs 기억 무효화
   }
   _withLock_(() => {
@@ -6973,7 +7052,7 @@ function _fsPrewriteOMR_(pairs, qids) {
  * 문서: qb/{시트이름 UTF-8 16진수} = { j: {열번호: 전체 문항} JSON, v: 복사본 버전, t: 쓴 시각, n: 시트 이름 }
  *       너무 크면(900KB 넘음) { big: true } 만 → 화면은 그 시트를 늘 서버로 받습니다.
  *       qb/_ver = { v } : [문제 목록 인덱스 갱신]을 누르면 바뀜 → 그 전에 쓴 복사본은 모두 '오래됨'.
- * 쓰는 때: 사이트 문제은행에서 저장·순서 바꾸기·옮기기(_qbSyncIndex_) / 학생 화면이 없거나 오래됐다고 알릴 때(getQuestionsByQids 3번째 인자).
+ * 쓰는 때: 사이트 문제은행에서 저장·순서 바꾸기·옮기기(_qbSyncIndex_) / 화면이 없거나 오래됐다고 알릴 때(fillQuestionCopies).
  * 화면은 쓴 지 6시간 넘은 복사본도 오래된 것으로 봅니다(구글 시트에서 직접 고친 내용이 늦어도 반나절 안에 반영).
  */
 function _fsQbVer_() { return _pushProp_('FS_QB_VER') || ''; }
@@ -7015,7 +7094,7 @@ function _fsQbWriteSheets_(sheets) {
     _perfLog_('fs:qb-write', Date.now() - t0, true);
   } catch (e) { _fsErr_(e); }
 }
-// 학생 화면이 알린 시트들(요청한 문항의 시트, 최대 5개)을 새로 씁니다. 같은 시트는 10분에 한 번만.
+// 화면이 알린 시트들(요청한 문항의 시트, 최대 5개)을 새로 씁니다. 같은 시트는 10분에 한 번만.
 function _fsQbFill_(qids) {
   try {
     if (!_fsOn_()) return;

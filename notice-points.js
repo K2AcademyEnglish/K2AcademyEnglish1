@@ -752,7 +752,7 @@
   /* ---------- 관리자: 속도 기록 ---------- */
   const PERF_NAMES = {
     doLogin: '로그인', getStudentHome: '학생 홈 (알림·포인트)', getStudentBootstrap: '학생 로그인 묶음', getAllMyAssignments: '과제 목록',
-    loadRetryData: '과제 OMR 열기', logAttempt: '답안 저장', getQuestionsByQids: '문항 본문 불러오기',
+    loadRetryData: '과제 OMR 열기', logAttempt: '답안 저장', getQuestionsByQids: '문항 본문 불러오기', fillQuestionCopies: '문항 복사본 새로 쓰기 (기다리지 않음)', getVocabOverview: '단어장 요약 (관리자)',
     getAssignmentResult: '과제 결과 (관리자)', getVocabulary: '단어장', getWrongStats: '오답 통계', getWrongNote: '오답노트',
     getQuestionsByFilter: '문제 뽑기', getSourceFiltersAndTypes: '문제 범위 목록', markNoticesRead: '알림 읽음 표시',
     getMyPoints: '내 포인트', getAllAssignmentsForAdmin: '배부 기록 (관리자)', getAdminQuestionInventory: '문제 목록 (관리자)',

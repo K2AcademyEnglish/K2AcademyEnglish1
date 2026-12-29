@@ -50,13 +50,13 @@ function mkForgetStats(ids) {
 }
 
 /* [속도] 문항 본문(쪽 미리보기·인쇄·재출력·문항 보기): Firestore의 문제은행 복사본에서 먼저 읽고, 없는 것만 서버에서 받습니다.
- * 복사본이 없거나 오래됐으면 서버에 '그 시트 복사본을 새로 써 달라'(3번째 인자 true)고 함께 알립니다.
+ * 복사본이 없거나 오래됐으면 본문을 받은 뒤에 서버에 '그 시트 복사본을 새로 써 달라'(refill)고 따로 알립니다.
  * Firestore가 꺼져 있거나 실패하면 예전처럼 서버(getQuestionsByQids)로 받습니다. 돌려주는 순서·모양은 서버와 같습니다.
  */
 function mkQBodies(qids) {
     const want = (qids || []).map(String);
     if (!want.length) return Promise.resolve([]);
-    const server = (ids, fill) => gsCall('getQuestionsByQids', fill ? [ids, false, true] : [ids]);
+    const server = ids => gsCall('getQuestionsByQids', [ids]);
     const fs = window.K2FS;
     if (!fs || !fs.questions) return server(want);
     return fs.questions(want).catch(() => ({ got: new Map(), fill: false })).then(r => {
@@ -64,8 +64,8 @@ function mkQBodies(qids) {
         // 문항마다 새 복사본을 돌려줍니다(같은 문항이 두 번 들어 있어도 서로 영향이 없도록 — 서버와 같게).
         const copy = q => JSON.parse(JSON.stringify(q));
         if (!miss.length) return want.map(id => copy(r.got.get(id)));
-        return server([...new Set(miss)], r.fill).then(rows => {
-            if (r.fill && fs.forgetSheets) fs.forgetSheets(miss);
+        return server([...new Set(miss)]).then(rows => {
+            if (r.fill && fs.refill) fs.refill(miss);
             const m = new Map(r.got);
             (rows || []).forEach(q => { if (q && q.qid) m.set(String(q.qid), q); });
             return want.map(id => m.get(id)).filter(Boolean).map(copy);
