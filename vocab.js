@@ -1988,7 +1988,7 @@ function hideWordPopover() {
       const sel = window.getSelection();
       const node = sel && sel.anchorNode;
       const el = node && (node.nodeType === 1 ? node : node.parentElement);
-      if (el && el.closest('#quizPage, #omrPaper, #ocrText')) sel.removeAllRanges();
+      if (el && el.closest(WORD_PICK_AREA)) sel.removeAllRanges();
     } catch (e) {}
   }
 }
@@ -2005,29 +2005,43 @@ function _saveFromPopover() {
   hideWordPopover();
 }
 
-// 지문(문제 풀이 화면) 안에서 영어 단어가 선택되면 단어 카드를 띄웁니다.
-function _checkWordSelection() {
-  if (!CURRENT_USER) return;
+// 드래그한 단어를 찾아 주는 곳: 문제 풀이 화면 · 태블릿 시험지(지문 / OMR 위 선택지 칸) · 사진에서 단어
+const WORD_PICK_AREA = '#quizPage, #omrPaper, #omrOpts, #ocrText';
+
+// 지금 드래그해 둔 단어(없으면 null): { text, range, el, opt: 선택지 칸 또는 null }
+function _pickedWord() {
+  if (!CURRENT_USER) return null;
   // 선생님은 사진에서 단어 창(#ocrText)에서만 (단어장조회에서 고른 학생 단어장에 저장)
-  if (CURRENT_USER.role === 'manager' && !document.body.classList.contains('ocr-on')) return;
+  if (CURRENT_USER.role === 'manager' && !document.body.classList.contains('ocr-on')) return null;
+  const sel = window.getSelection();
+  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null;
+  const text = sel.toString().replace(/[’‘]/g, "'").trim().replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
+  if (!text || text.length > 40 || !WORD_PICK_RE.test(text)) return null;
+  const node = sel.anchorNode;
+  const el = node && (node.nodeType === 1 ? node : node.parentElement);
+  if (!el || !el.closest(WORD_PICK_AREA) || el.closest('input, textarea, button, .omr-options-wrap, .op-font-bar')) return null;
+  const opt = el.closest('.op-opt');
+  // 선택지는 누르면 답이 되는 칸이라, 마우스는 분명히 끌었을 때만(누르다 살짝 흔들린 것·두 번 누르기는 빼고) 단어로 봅니다.
+  if (opt && (text.length < 2 || (_optPress.mouse && !_optPress.moved))) return null;
+  return { text: text, range: sel.getRangeAt(0), el: el, opt: opt };
+}
+const _wordLocked = () => typeof WK_WORD_LOCK !== 'undefined' && WK_WORD_LOCK;
+
+// 지문·선택지 안에서 영어 단어가 선택되면 단어 카드를 띄웁니다.
+function _checkWordSelection() {
   // 단어 카드 안(뜻 입력·추천 뜻·버튼)을 쓰는 중이면 지문 선택을 다시 읽지 않습니다.
   const pop = document.getElementById('wordPopover');
   const popOpen = pop && pop.style.display !== 'none';
   if (popOpen && document.activeElement && pop.contains(document.activeElement)) return;
-  const sel = window.getSelection();
-  if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return;
-  const text = sel.toString().replace(/[’‘]/g, "'").trim().replace(/^[^A-Za-z]+|[^A-Za-z]+$/g, '');
-  if (!text || text.length > 40 || !WORD_PICK_RE.test(text)) return;
-  const node = sel.anchorNode;
-  const el = node && (node.nodeType === 1 ? node : node.parentElement);
-  if (!el || !el.closest('#quizPage, #omrPaper, #ocrText') || el.closest('input, textarea, button, .omr-options-wrap, .op-opt, .op-font-bar')) return;
+  const picked = _pickedWord();
+  if (!picked) return;
+  const { text, range, el } = picked;
   // 주간평가를 푸는 동안(처음 제출하기 전)에는 뜻이 힌트가 되므로 띄우지 않습니다. (student-quiz.js wkWordLock)
-  if (typeof WK_WORD_LOCK !== 'undefined' && WK_WORD_LOCK && el.closest('#quizPage, #omrPaper')) {
+  if (_wordLocked() && !el.closest('#ocrText')) {
     if (Date.now() - _wkLockToastAt > 20000) { _wkLockToastAt = Date.now(); showToast('주간평가는 제출한 뒤에 단어 뜻을 볼 수 있어요.', 'info'); }
     return;
   }
   // 이미 같은 선택으로 카드가 떠 있으면 그대로 둡니다(새로 채우면 고른 뜻·입력이 지워짐).
-  const range = sel.getRangeAt(0);
   const sig = text + '|' + range.startOffset + '|' + range.endOffset;
   if (popOpen && _wordPopSig === sig && range.startContainer === _wordPopNode) return;
   _wordPopSig = sig; _wordPopNode = range.startContainer;
@@ -2035,7 +2049,24 @@ function _checkWordSelection() {
 }
 
 let _wordPopSig = '', _wordPopNode = null, _wkLockToastAt = 0;
+const _optPress = { x: 0, y: 0, mouse: false, moved: false };   // 마지막으로 누른 자리와, 떼기까지 끌었는지
+// 선택지의 단어를 드래그하면 손을 떼는 순간 '클릭'이 되어 답이 눌립니다. 단어를 찾으려고 끈 것이면 그 클릭을 막습니다.
+// (주간평가 제출 전에는 단어 카드가 안 뜨므로 막지 않고 예전처럼 답으로 받습니다)
+function _bindOptionDrag() {
+  document.addEventListener('pointerdown', e => {
+    Object.assign(_optPress, { x: e.clientX, y: e.clientY, mouse: e.pointerType === 'mouse', moved: false });
+  }, true);
+  document.addEventListener('pointerup', e => {
+    _optPress.moved = Math.hypot(e.clientX - _optPress.x, e.clientY - _optPress.y) >= 6;
+  }, true);
+  document.addEventListener('click', e => {
+    if (!_optPress.moved || !e.detail || !e.target.closest || !e.target.closest('.op-opt') || _wordLocked()) return;   // detail 0 = 키보드·코드가 누른 것
+    const picked = _pickedWord();
+    if (picked && picked.opt) { e.preventDefault(); e.stopPropagation(); }
+  }, true);
+}
 function initPassageWordPicker() {
+  _bindOptionDrag();
   const schedule = (delay) => { clearTimeout(_wordPickTimer); _wordPickTimer = setTimeout(_checkWordSelection, delay); };
   const inPop = e => !!(e && e.target && e.target.closest && e.target.closest('#wordPopover'));
   document.addEventListener('mouseup', e => { if (!inPop(e)) schedule(200); });
