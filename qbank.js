@@ -2356,6 +2356,7 @@ function qbMissing(w) {
 
 const QB = {
   missCount: {}, multi: new Set(), anchor: null, drag: null,
+  noDiff: null, noDiffOnly: false, noDiffErr: false,
   sheets: [], sheet: null, sel: null, work: {}, drafts: [], seq: 0, busy: false, showAns: true, bound: false, focus: null, prevMode: 'print'
 };
 
@@ -2494,6 +2495,7 @@ function qbRenderShell() {
             <input type="search" id="qbSheetFind" placeholder="시트 찾기" aria-label="시트 찾기">
             <button type="button" class="qb-btn" data-qb="reload-sheets" data-qb-busy title="시트 목록 새로 받기">↻</button>
           </div>
+          <div id="qbNoDiffBar" class="qb-side-row"></div>
           <select id="qbSheetSelect" aria-label="시험지 선택" hidden><option value="">시험지(시트) 선택</option></select>
           <div id="qbSheetTree" class="qb-sheet-tree"></div>
           <button type="button" class="qb-btn qb-btn-sm" data-qb="new-sheet" data-qb-busy>＋ 새 시험지</button>
@@ -2561,6 +2563,7 @@ function qbLoadSheets(keepSel) {
   return qbCall('qbListSheets').then(res => {
     QB.sheets = (res && res.sheets) || [];
     qbRenderSheetSelect(keepSel);
+    qbLoadNoDiff();
   }).catch(err => showToast('시트 목록을 받지 못했습니다: ' + qbEsc(err.message || err), 'error'))
     .finally(() => qbBusy(false));
 }
@@ -2586,6 +2589,39 @@ function qbRecentSheets(add) {
   if (add) { r = [add].concat(r.filter(x => x !== add)).slice(0, 4); try { localStorage.setItem('k2qbRecent', JSON.stringify(r)); } catch (e) {} }
   return r;
 }
+/* ---------- 난이도 없는 시트 ----------
+ * 문항 목록(과제출제와 함께 쓰는 loadQuestionMeta)에서 시트마다 난이도가 빈 문항을 셉니다. 분류 시트·숨긴 문항은 그 목록에 없어 빠집니다.
+ * 지금 열어 둔 시트는 화면이 가진 저장된 값으로 세어, 난이도를 넣고 저장하면 바로 줄어듭니다.
+ * QB.noDiff: { 시트이름: [빈 문항 수, 전체 문항 수] } · null = 아직 모름
+ */
+function qbLoadNoDiff() {
+  QB.noDiffErr = false;
+  try { QMETA_MEM = null; } catch (e) {}   // 서버에 목록이 바뀌었는지 다시 확인(안 바뀌었으면 저장해 둔 것을 씀)
+  return loadQuestionMeta().then(rows => {
+    const m = {};
+    rows.forEach(r => {   // r: [qid, 학년, 연도, 월, 세부, 유형, 난이도, …]
+      const q = String(r[0]), n = q.slice(0, q.lastIndexOf('!')), c = m[n] || (m[n] = [0, 0]);
+      c[1]++;
+      if (!String(r[6] == null ? '' : r[6]).trim()) c[0]++;
+    });
+    QB.noDiff = m;
+  }).catch(() => { QB.noDiffErr = true; }).then(qbRenderSheetTree);
+}
+function qbNoDiffSheets() {
+  if (!QB.noDiff) return [];
+  if (QB.sheet && !qbIsStaging(QB.sheet.name)) {
+    const real = QB.sheet.cols.filter(c => !c.hidden && !c.empty && (c.v[1] || c.f[1] || c.v[5]));
+    QB.noDiff[QB.sheet.name] = [real.filter(qbNoDiff).length, real.length];
+  }
+  return QB.sheets.filter(s => !qbIsStaging(s.name) && (QB.noDiff[s.name] || [0])[0] > 0);
+}
+function qbRenderNoDiffBar(list) {
+  const bar = document.getElementById('qbNoDiffBar');
+  if (!bar) return;
+  bar.innerHTML = QB.noDiffErr ? '<button type="button" class="qb-lf" data-qb="nodiff-retry">난이도 없는 시트를 확인하지 못했습니다 · 다시</button>'
+    : !QB.noDiff ? '<span class="qb-muted">난이도 없는 시트 확인 중…</span>'
+    : `<button type="button" class="qb-lf${QB.noDiffOnly ? ' on' : ''}" data-qb="nodiff" aria-pressed="${!!QB.noDiffOnly}" title="난이도가 빈 문항이 있는 시트만 보기 (분류 시트·숨긴 문항 제외)">난이도 없는 시트 <b>${list.length}</b></button>`;
+}
 function qbRenderSheetTree() {
   const box = document.getElementById('qbSheetTree');
   const nm = document.getElementById('qbSheetName');
@@ -2593,11 +2629,26 @@ function qbRenderSheetTree() {
   if (!box || (document.getElementById('qbSheetPanel') || {}).hidden) return;
   const find = ((document.getElementById('qbSheetFind') || {}).value || '').trim().toLowerCase();
   const cur = QB.sheet ? QB.sheet.name : '';
+  const noDiff = qbNoDiffSheets();
+  qbRenderNoDiffBar(noDiff);
   const item = s => {
     const chk = qbChkSheetCount(s.name), miss = QB.missCount[s.name];
     return `<button type="button" class="qb-st-item${s.name === cur ? ' on' : ''}" data-qb="sheet-open" data-name="${qbAttr(s.name)}" title="${qbAttr(s.name)}">
       <span class="qb-st-n">${qbEsc(s.name)}</span>${chk ? `<span class="qb-chip qb-chip-chk">${chk}</span>` : ''}${miss ? '<span class="qb-miss-dot" title="빈 칸 있음"></span>' : ''}<span class="qb-st-c">${s.count}</span></button>`;
   };
+  if (QB.noDiffOnly && QB.noDiff) {
+    const hits = noDiff.filter(s => !find || s.name.toLowerCase().indexOf(find) >= 0);
+    const row = s => {
+      const [n, all] = QB.noDiff[s.name];
+      return `<button type="button" class="qb-st-item${s.name === cur ? ' on' : ''}" data-qb="sheet-open" data-name="${qbAttr(s.name)}" title="${qbAttr(s.name)}: ${all}문항 중 ${n}문항 난이도 없음">
+      <span class="qb-st-n">${qbEsc(s.name)}</span><span class="qb-chip ${n === all ? 'qb-chip-off' : 'qb-chip-dirty'}">${n === all ? n : n + ' / ' + all}</span></button>`;
+    };
+    const sec = (t, l) => l.length ? `<div class="qb-st-sec">${t} · ${l.length}개</div>${l.map(row).join('')}` : '';
+    const isAll = s => QB.noDiff[s.name][0] === QB.noDiff[s.name][1];
+    box.innerHTML = sec('모든 문항에 난이도 없음', hits.filter(isAll)) + sec('일부 문항만 없음 (없는 수 / 전체)', hits.filter(s => !isAll(s)))
+      || `<div class="qb-empty">${find && noDiff.length ? '난이도 없는 시트 중에 찾는 이름이 없습니다.' : '난이도가 빈 시트가 없습니다.'}</div>`;
+    return;
+  }
   if (find) {
     const hits = QB.sheets.filter(s => s.name.toLowerCase().indexOf(find) >= 0);
     box.innerHTML = hits.length ? hits.slice(0, 80).map(item).join('') : '<div class="qb-empty">찾는 시트가 없습니다.</div>';
@@ -2645,7 +2696,7 @@ function qbOpenSheet(name) {
     qbBusy(true, name + ' 시트를 여는 중...');
     qbCall('qbLoadSheet', [name]).then(sh => {
       QB.sheet = sh;
-      QB.listFilter = 'all'; QB.groupClosed = {};
+      QB.listFilter = QB.noDiffOnly ? 'diff' : 'all'; QB.groupClosed = {};   // '난이도 없는 시트'에서 열면 빈 문항만 먼저
       qbRecentSheets(name);
       qbSheetPanel(false);
       qbRenderSheetTree();
@@ -5165,6 +5216,8 @@ function qbBind() {
     else if (act === 'step') qbStep(b.dataset.step);
     else if (act === 'sheet-toggle') qbSheetPanel((document.getElementById('qbSheetPanel') || {}).hidden);
     else if (act === 'sheet-open') { const sel = document.getElementById('qbSheetSelect'); if (sel) sel.value = b.dataset.name; qbOpenSheet(b.dataset.name); }
+    else if (act === 'nodiff') { QB.noDiffOnly = !QB.noDiffOnly; qbRenderSheetTree(); }
+    else if (act === 'nodiff-retry') { QB.noDiffErr = false; QB.noDiff = null; qbRenderSheetTree(); qbLoadNoDiff(); }
     else if (act === 'grp-toggle') { QB.groupClosed = QB.groupClosed || {}; QB.groupClosed[b.dataset.g] = !QB.groupClosed[b.dataset.g]; qbRenderList(); }
     else if (act === 'prev-toggle') { QB.prevClosed = !QB.prevClosed; try { localStorage.setItem('k2qbPrevClosed', QB.prevClosed ? '1' : '0'); } catch (e) {} qbApplyLayoutState(); if (!QB.prevClosed) qbRenderPreview(); }
     else if (act === 'view') { QB.view = b.dataset.v === 'table' ? 'table' : 'list'; qbApplyLayoutState(); qbRenderList(); qbRenderForm(); }

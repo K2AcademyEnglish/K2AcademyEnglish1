@@ -3947,7 +3947,7 @@ function renderWeeklySummary() {
 
 /* ---------- 오른쪽 '나갈 시험지' (시안 B) ----------
  * 고른 문항(WK_SEL)을 실제 인쇄 순서대로 번호를 붙여 보여 줍니다.
- * [↻ 바꾸기]: 같은 유형·가까운 난이도의 범위 안 후보 3개 중 하나로 바로 바꿉니다(안 푼 것·배부 적은 것 먼저).
+ * [↻ 바꾸기]: 다른 유형·같은 레벨의 범위 안 후보 3개 중 하나로 바로 바꿉니다(시험지에 적은 유형·안 푼 것·배부 적은 것 먼저).
  * 순서: 출처 순(기본) / 쉬운 것부터(지문 세트는 함께). 배부·인쇄도 이 순서를 따릅니다.
  */
 
@@ -4019,19 +4019,34 @@ function _wkOrderedRows(given) {
     return rows.sort((a, b) => (gd(a) - gd(b)) || _wkCompareSource(a, b));
 }
 
+// 유형 묶음: '빈칸'과 '빈칸 추론'처럼 이름만 다른 같은 유형은 하나로 봅니다.
+function _wkTypeKey(row) { const t = String(row.type || ''), k = mkTypeRank(t); return k === 999 ? t : k; }
+// ↻ 후보 3개: 다른 유형 · 같은 레벨. 유형이 겹치지 않게 하나씩 고르고, 시험지에 적게 들어간 유형을 먼저 권합니다.
+// 같은 레벨이 3개가 안 될 때만 한 단계 차이(±1)로 채웁니다.
 function _wkSwapCands(row) {
     const on = id => { const el = document.getElementById(id); return !!(el && el.checked); };
     const excludeSolved = on('chkWkExcludeSolved'), skipRecent = on('chkWkSkipRecent');
     const noDesc = !_wkIncludeDesc(), noSame = _wkNoSameOrigin();
-    const origins = new Set(_wkSelectedRows().filter(r => String(r.qid) !== String(row.qid)).map(_wkOriginId));
-    const d = _wkDiff(row), type = String(row.type || '');
-    return WEEKLY_INVENTORY_DATA.filter(r => {
-        if (WK_SEL.has(String(r.qid)) || _wkIsSet(r) || String(r.type || '') !== type || !_wkInScope(r)) return false;
+    const others = _wkSelectedRows().filter(r => String(r.qid) !== String(row.qid));
+    const origins = new Set(others.map(_wkOriginId));
+    const inPaper = new Map();      // 유형 → 시험지에 든 문항 수
+    others.forEach(r => { const k = _wkTypeKey(r); inPaper.set(k, (inPaper.get(k) || 0) + 1); });
+    const d = _wkDiff(row), type = _wkTypeKey(row);
+    const gap = r => Math.abs(_wkDiff(r) - d), cnt = r => inPaper.get(_wkTypeKey(r)) || 0;
+    const list = WEEKLY_INVENTORY_DATA.filter(r => {
+        if (WK_SEL.has(String(r.qid)) || _wkIsSet(r) || !r.type || _wkTypeKey(r) === type || gap(r) > 1 || !_wkInScope(r)) return false;
         if ((excludeSolved && r.isSolved) || (skipRecent && _wkIsRecent(r)) || (noDesc && _wkIsDesc(r))) return false;
         if (noSame && (origins.has(_wkOriginId(r)) || _wkOriginId(r) === _wkOriginId(row))) return false;
         return true;
-    }).sort((a, b) => (Math.abs(_wkDiff(a) - d) - Math.abs(_wkDiff(b) - d)) || ((a.isSolved ? 1 : 0) - (b.isSolved ? 1 : 0))
-        || ((a.assignCount || 0) - (b.assignCount || 0)) || _wkCompareSource(a, b)).slice(0, 3);
+    }).sort((a, b) => (gap(a) - gap(b)) || (cnt(a) - cnt(b)) || ((a.isSolved ? 1 : 0) - (b.isSolved ? 1 : 0))
+        || ((a.assignCount || 0) - (b.assignCount || 0)) || _wkCompareSource(a, b));
+    const out = [], seen = new Set();
+    [0, 1].forEach(g => {
+        const same = list.filter(r => gap(r) === g);
+        same.forEach(r => { const k = _wkTypeKey(r); if (out.length < 3 && !seen.has(k)) { seen.add(k); out.push(r); } });
+        same.forEach(r => { if (out.length < 3 && !out.includes(r)) out.push(r); });   // 유형이 모자라면 같은 레벨에서 더
+    });
+    return out;
 }
 
 function renderWkPaper() {
@@ -4061,15 +4076,18 @@ function renderWkPaper() {
             <div class="wk-pq-t">${weak.length && _wkIsWeak(r, weak) ? '<span class="wk-weak-dot" title="취약 유형">●</span>' : ''}${escapeHTML(r.type || '-')} <span class="wk-diff">${escapeHTML(String(r.difficulty || '-'))}</span> ${_wkStatHtml(r)}${recent ? ` <span class="wk-asg recent">${_wkDaysAgo(r.lastAssigned)} 배부</span>` : ''}</div>
             <div class="wk-pq-s">${escapeHTML(_wkSrcText(r))} · ${escapeHTML(String(r.number || ''))}${set ? ' <span class="wk-set">세트</span>' : ''}</div>
           </div>
-          <div class="wk-pq-acts">${set ? '' : `<button type="button" class="wk-pq-btn" data-wk-act="swap" title="같은 유형·비슷한 난이도로 바꾸기">↻ 바꾸기</button>`}<button type="button" class="wk-pq-btn x" data-wk-act="del" title="${set ? '세트 전체 빼기' : '빼기'}">✕</button></div>
+          <div class="wk-pq-acts">${set ? '' : `<button type="button" class="wk-pq-btn" data-wk-act="swap" title="다른 유형·같은 레벨 문항으로 바꾸기">↻ 바꾸기</button>`}<button type="button" class="wk-pq-btn x" data-wk-act="del" title="${set ? '세트 전체 빼기' : '빼기'}">✕</button></div>
         </div>`;
         if (WK_SWAP === qid) {
             const cands = _wkSwapCands(r);
-            html += `<div class="wk-swapbox"><div class="wk-swap-h"><b>비슷한 문항으로 바꾸기</b> <span>같은 유형 · 난이도 가까운 순 · 안 푼 것 먼저</span></div>` +
-                (cands.length ? cands.map(c => `<div class="wk-swap-opt"><span>${escapeHTML(_wkSrcText(c))} · ${escapeHTML(String(c.number || ''))} <span class="wk-diff">${escapeHTML(String(c.difficulty || '-'))}</span> ${_wkStatHtml(c)}${c.assignCount ? ` <span class="wk-asg">배부 ${c.assignCount}회</span>` : ''}</span>
+            html += `<div class="wk-swapbox"><div class="wk-swap-h"><b>다른 유형으로 바꾸기</b> <span>같은 레벨 · 시험지에 적은 유형 먼저 · 안 푼 것 먼저</span></div>` +
+                (cands.length ? cands.map(c => `<div class="wk-swap-opt"><div class="wk-pq-main">
+                      <div class="wk-pq-t">${weak.length && _wkIsWeak(c, weak) ? '<span class="wk-weak-dot" title="취약 유형">●</span>' : ''}${escapeHTML(c.type || '-')} <span class="wk-diff">${escapeHTML(String(c.difficulty || '-'))}</span> ${_wkStatHtml(c)}${c.assignCount ? ` <span class="wk-asg">배부 ${c.assignCount}회</span>` : ''}</div>
+                      <div class="wk-pq-s">${escapeHTML(_wkSrcText(c))} · ${escapeHTML(String(c.number || ''))}</div>
+                    </div>
                     <button type="button" class="wk-pq-btn pri" data-wk-act="pick" data-new="${escapeHTML(String(c.qid))}">이걸로</button></div>`).join('')
-                  : '<div class="wk-swap-none">범위 안에 바꿀 같은 유형 문항이 없습니다. 범위를 넓히거나 조건을 풀어 보십시오.</div>') +
-                `<div class="wk-swap-more"><button type="button" class="wk-pq-btn" data-wk-act="more" data-type="${escapeHTML(String(r.type || ''))}">후보 표에서 이 유형 모두 보기</button></div></div>`;
+                  : '<div class="wk-swap-none">범위 안에 바꿀 같은 레벨의 다른 유형 문항이 없습니다. 범위를 넓히거나 조건을 풀어 보십시오.</div>') +
+                `<div class="wk-swap-more"><button type="button" class="wk-pq-btn" data-wk-act="more" data-type="${escapeHTML(String(r.type || ''))}">같은 유형은 후보 표에서 고르기</button></div></div>`;
         }
         return html;
     }).join('');
